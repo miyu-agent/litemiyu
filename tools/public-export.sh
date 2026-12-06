@@ -29,7 +29,7 @@ PUBLIC=(
   LICENSE
   THIRD-PARTY-LICENSES.txt
   README.md
-  README.zh-CN.md
+  README.en.md
   install.sh            # 一键安装脚本：README 里的安装命令取的就是公开仓库 main 上的这一份
   bench
   crates
@@ -57,7 +57,7 @@ REQUIRED=(
   LICENSE
   THIRD-PARTY-LICENSES.txt
   README.md
-  README.zh-CN.md
+  README.en.md
   docs/00-设计.md
   .github/workflows/ci.yml
   .github/workflows/release.yml
@@ -266,7 +266,7 @@ if pointing:
                 hits.append(("指着不导出的文件", path, number, m.group(0)))
 
 broken = []
-for doc in [f for f in files if f == "README.md" or (f.startswith("docs/") and f.count("/") == 1 and f.endswith(".md"))]:
+for doc in [f for f in files if f in ("README.md", "README.en.md") or (f.startswith("docs/") and f.count("/") == 1 and f.endswith(".md"))]:
     for number, line in enumerate(open(os.path.join(out, doc), encoding="utf-8"), 1):
         for target in re.findall(r"\]\(([^)\s]+)\)", line):
             if re.match(r"[a-z][a-z0-9+.-]*:|#", target):
