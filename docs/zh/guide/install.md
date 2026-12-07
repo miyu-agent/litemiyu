@@ -52,12 +52,13 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 | Arch 系，并且装了 `base-devel` | 从 [AUR](#arch-linuxaur) 下载 `litemiyu-bin` 的打包文件，用 `makepkg -si` 装成系统包。安装进系统那一步会用到 `sudo` |
 | macOS，并且装了 Homebrew | 运行 `brew install miyu-agent/tap/litemiyu` |
 | 其他情况 | 下载[发行包](#下载发行包linuxmacos)，核对校验和，把程序放在 `~/.local/lib/litemiyu`，命令是 `~/.local/bin/litemiyu`。不需要管理员权限 |
+| 用 root 运行（live 环境这类只有 root 的地方，或者 `sudo sh`） | 不管是哪种系统，都下载发行包，把程序放在 `/usr/local/lib/litemiyu`，命令是 `/usr/local/bin/litemiyu`，这台电脑上的所有用户都能使用。脚本不修改任何 shell 的配置文件 |
 
-- 请用普通用户运行，脚本拒绝用 root 运行。
+- 给自己一个人安装时，请用普通用户运行。用 root 运行时安装到 `/usr/local`；用 `sudo` 运行时，脚本不在任何家目录里写文件，结尾印出的更新、卸载命令前面会带上 `sudo`。
 - 已经安装过时，再运行一次就是更新到最新版。安装到 `~/.local` 的会保留上一个版本，更早的版本会被删除。
 - `PATH` 里没有 `~/.local/bin` 时，脚本会在 shell 的配置文件里加一段把它加进去，在新打开的终端里生效。不想让脚本修改配置文件的话，加上 `--no-modify-path`。
 - 电脑上已经有用别的方式安装的 LiteMiyu（系统包、npm）时，脚本不会再安装第二份，只说明那一份怎么更新和卸载。
-- 安装到 `~/.local` 时可以指定版本：把命令末尾的 `sh` 换成 `sh -s -- --version <版本>`。
+- 下载发行包安装时（`~/.local` 或者 `/usr/local`）可以指定版本：把命令末尾的 `sh` 换成 `sh -s -- --version <版本>`。
 - 没有预编译包的系统（Intel 芯片的 Mac、BSD、其他架构的 Linux）上，脚本只给出提示，不做任何改动。
 
 卸载：
@@ -68,6 +69,8 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge       # 卸载，�
 ```
 
 脚本会先列出将要删除和保留的内容，等你确认以后再执行；加上 `--yes` 可以跳过确认。卸载时脚本会一并移除 [shell 集成](shell.md)。`purge` 删除的是[数据放在哪](data.md)里列的四个目录，删除以后无法恢复；LiteMiyu 的全屏界面还开着时，`purge` 会拒绝执行。
+
+安装在 `/usr/local` 的，卸载时也要用 root 运行（把命令末尾的 `sh` 换成 `sudo sh`）。用 `sudo` 卸载时，脚本只删除 `/usr/local` 里的程序，不动任何用户的配置、数据和 shell 集成，并在结尾印出那个用户自己删除它们的命令；直接以 root 登录运行的 `purge` 照常删除 root 自己的配置和数据。
 
 ## deb（Debian、Ubuntu）
 

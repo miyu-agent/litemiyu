@@ -5,17 +5,23 @@
 #   curl -fsSL <这个脚本的地址> | sh -s -- uninstall    卸载（remove 是同义词），保留配置和数据
 #   curl -fsSL <这个脚本的地址> | sh -s -- purge        卸载，并删除配置和数据
 #
-# 选项：--version <版本> 安装指定的版本（只在安装到 ~/.local 时可用）；--yes 不询问，直接执行；
+# 选项：--version <版本> 安装指定的版本（只在下载发行包安装时可用）；--yes 不询问，直接执行；
 #       --no-modify-path 不修改 shell 的配置文件。
 #
-# 脚本不用 root 运行，按这台机器的情况选择安装方式：
+# 普通用户运行时，按这台机器的情况选择安装方式：
 #   Arch 系（有 pacman、makepkg、fakeroot）：下载 AUR 上 litemiyu-bin 的 PKGBUILD，用 makepkg 打包，再用 sudo pacman -U 装成系统包
 #             （没有 sudo 的用 su，和 makepkg -si 一样）。
 #   装了 Homebrew 的 macOS：brew install miyu-agent/tap/litemiyu。
 #   其他情况：程序放在 ~/.local/lib/litemiyu，命令是 ~/.local/bin/litemiyu（一个链接）。只有 PATH 里没有
 #             ~/.local/bin 时，脚本才在 shell 的配置文件里加一段；卸载时不删除这一段，因为别的程序也会用这个目录。
+# 用 root 运行时（live 环境这类只有 root 的地方，或者 sudo sh install.sh），一律下载发行包，程序放在 /usr/local/lib/litemiyu，
+#   命令是 /usr/local/bin/litemiyu，这台机器上的所有用户都能用。makepkg、Homebrew 都不许用 root 运行，所以不走那两种方式。
+#   脚本不修改任何 shell 的配置文件，也不在任何家目录里写文件：用 sudo 运行时 HOME 可能还是原来那个用户的，写进去的文件
+#   会变成 root 的。所以用 sudo 卸载时只删除 /usr/local 里的程序，各个用户的配置、数据和 shell 集成留给那个用户自己删；
+#   直接以 root 登录的（没有 SUDO_USER），卸载、purge 照常处理 root 自己的配置、数据和 shell 集成。
 # 装完以后真的运行一次装好的程序（--version），运行不了的算安装失败。
-# 环境变量 LITEMIYU_BIN_DIR、LITEMIYU_LIB_DIR 可以更换 ~/.local 下的这两个位置；卸载时要设成和安装时一样。
+# 环境变量 LITEMIYU_BIN_DIR、LITEMIYU_LIB_DIR 可以更换这两个位置（普通用户是 ~/.local 下的，root 是 /usr/local 下的）；
+# 卸载时要设成和安装时一样。
 #
 # 卸载时，脚本会先让 LiteMiyu 移除它加在 shell 启动文件里的 shell 集成，并让留在各终端后面的后台进程退出。
 #
@@ -38,8 +44,23 @@ REPO="miyu-agent/litemiyu"
 SCRIPT_URL="https://shorin.xyz/litemiyusetup"
 AUR_PKG="litemiyu-bin"
 BREW_FORMULA="miyu-agent/tap/litemiyu"
-BIN_DIR="${LITEMIYU_BIN_DIR:-$HOME/.local/bin}"
-LIB_DIR="${LITEMIYU_LIB_DIR:-$HOME/.local/lib/litemiyu}"
+# AS_ROOT：用 root 运行（装到 /usr/local）。SUDOED：用 sudo 从普通用户提权来的（HOME 可能还是那个用户的，不碰家目录）。
+AS_ROOT=0; SUDOED=0
+if [ "$(id -u)" = 0 ]; then
+  AS_ROOT=1
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then SUDOED=1; fi
+  # 装好的程序要让别的用户也能读、能运行：不跟着 root 的 umask（有的 live 环境是 077）。
+  umask 022
+fi
+ROOT_BIN_DIR=/usr/local/bin
+ROOT_LIB_DIR=/usr/local/lib/litemiyu
+if [ "$AS_ROOT" = 1 ]; then
+  BIN_DIR="${LITEMIYU_BIN_DIR:-$ROOT_BIN_DIR}"
+  LIB_DIR="${LITEMIYU_LIB_DIR:-$ROOT_LIB_DIR}"
+else
+  BIN_DIR="${LITEMIYU_BIN_DIR:-$HOME/.local/bin}"
+  LIB_DIR="${LITEMIYU_LIB_DIR:-$HOME/.local/lib/litemiyu}"
+fi
 RECEIPT="$LIB_DIR/receipt"
 MARK_BEGIN="# >>> added by the litemiyu installer: put ~/.local/bin on PATH >>>"
 MARK_END="# <<< added by the litemiyu installer <<<"
@@ -106,12 +127,13 @@ show_path() {
 # again <参数>：「现在就照着再跑一次」的完整的一行（参数是已经拼好的一串，可以是空的），照这一次的跑法：
 # 从文件跑的：sh <那个文件> <参数>；从管道跑的：curl -fsSL <短链> | sh -s -- <参数>，没有 curl、有 wget 的写 wget -qO-。
 # later <参数>：装完、卸完以后留给以后用的那几行（结尾的更新、卸载等），一律写短链的那一种：那个文件以后可能已经不在了。
-# 设了 LITEMIYU_BIN_DIR、LITEMIYU_LIB_DIR 的一起写上：卸载、更新时这两个要和安装时一样。
+# 设了 LITEMIYU_BIN_DIR、LITEMIYU_LIB_DIR 的一起写上：卸载、更新时这两个要和安装时一样。用 sudo 运行的，sh 前面写 sudo。
 again() { run_cmd "$SELF" "$1"; }
-later() { run_cmd "" "$1"; }
-run_cmd() { # run_cmd <脚本文件，空的写短链> <参数>
+later() { run_cmd "" "$1" "${2:-$SUDOED}"; } # later <参数> [前面写 sudo：0|1，默认照这一次]
+run_cmd() { # run_cmd <脚本文件，空的写短链> <参数> [前面写 sudo：0|1]
   pre=""
-  if [ -n "${LITEMIYU_BIN_DIR:-}" ]; then pre="LITEMIYU_BIN_DIR=$(shq "$LITEMIYU_BIN_DIR") "; fi
+  if [ "${3:-$SUDOED}" = 1 ]; then pre="sudo "; fi
+  if [ -n "${LITEMIYU_BIN_DIR:-}" ]; then pre="${pre}LITEMIYU_BIN_DIR=$(shq "$LITEMIYU_BIN_DIR") "; fi
   if [ -n "${LITEMIYU_LIB_DIR:-}" ]; then pre="${pre}LITEMIYU_LIB_DIR=$(shq "$LITEMIYU_LIB_DIR") "; fi
   if [ -n "$1" ]; then
     if [ -n "$2" ]; then printf '%ssh %s %s' "$pre" "$(show_path "$1")" "$2"; else printf '%ssh %s' "$pre" "$(show_path "$1")"; fi
@@ -146,8 +168,8 @@ usage() {
   hint_cmd "卸载，并删除配置和数据：" "Uninstall and delete the configuration and data:" "$(again purge)"
   printf '\n'
   msg "选项：" "Options:"
-  msg "  --version <版本>    安装指定的版本，只在安装到 ~/.local 时可用。" \
-      "  --version <ver>     install that version (only into ~/.local)."
+  msg "  --version <版本>    安装指定的版本，只在下载发行包安装时可用。" \
+      "  --version <ver>     install that version (only with the release archive)."
   msg "                      版本号在发行版页面上：" "                      The versions are listed at"
   printf '                      %s\n' "$RELEASES"
   msg "  --yes               不询问，直接执行" "  --yes               do not ask, go ahead"
@@ -517,9 +539,11 @@ refuse_source() {
   exit 1
 }
 
-# 这台机器走哪种装法：aur、brew、local。
+# 这台机器走哪种装法：aur、brew、local。root 一律 local（装到 /usr/local）：makepkg、brew 都不许用 root 运行。
 route() {
-  if command -v pacman >/dev/null 2>&1 && command -v makepkg >/dev/null 2>&1 && command -v fakeroot >/dev/null 2>&1; then
+  if [ "$AS_ROOT" = 1 ]; then
+    echo local
+  elif command -v pacman >/dev/null 2>&1 && command -v makepkg >/dev/null 2>&1 && command -v fakeroot >/dev/null 2>&1; then
     echo aur
   elif [ "$(uname -s)" = Darwin ] && command -v brew >/dev/null 2>&1; then
     echo brew
@@ -540,6 +564,16 @@ other_install() {
   case "$found" in "$LIB_DIR"/*) return 1 ;; esac
   how="?"; rm_cmd=""
   page="https://github.com/$REPO/releases/latest"
+  # 这个脚本用 root 装进 /usr/local 的：更新、卸载照样用这个脚本，前面加 sudo。
+  if [ "$AS_ROOT" = 0 ] && [ "$(sed -n 's/^bin=//p' "$ROOT_LIB_DIR/receipt" 2>/dev/null | head -n 1)" = "$found" ]; then
+    conclude note "${NOT_ZH}：LiteMiyu 已经由 root 装在 ${found}，" "$NOT_EN: LiteMiyu is already installed at $found by root,"
+    msg "  这台机器上的所有用户都能用。更新、卸载要用 root 运行这个脚本：" "  for every user of this machine. Update or remove it by running this script as root:"
+    printf '\n'
+    msg "  更新        $(later "" 1)" "  Update      $(later "" 1)"
+    msg "  卸载        $(later uninstall 1)" "  Uninstall   $(later uninstall 1)"
+    printf '\n'
+    return 0
+  fi
   if command -v pacman >/dev/null 2>&1 && pkg=$(pacman -Qqo "$found" 2>/dev/null); then
     how=$(t "pacman 包 $pkg" "pacman package $pkg"); rm_cmd="sudo pacman -R $pkg"
   elif command -v dpkg-query >/dev/null 2>&1 && pkg=$(dpkg-query -S "$found" 2>/dev/null | cut -d: -f1 | head -n 1) && [ -n "$pkg" ]; then
@@ -597,7 +631,10 @@ $(uninstall_hint)"
 # as_root <这一步的文字> <pacman 的参数…>
 as_root() {
   label="$1"; shift
-  if command -v sudo >/dev/null 2>&1; then
+  if [ "$AS_ROOT" = 1 ]; then
+    step "$label"
+    run pacman "$@"
+  elif command -v sudo >/dev/null 2>&1; then
     if sudo -n true >/dev/null 2>&1; then
       step "$label"
     else
@@ -746,9 +783,10 @@ brew_install() {
 }
 
 # PATH 里没有 BIN_DIR 的，在 shell 的配置文件里加一段带首尾标记的（fish 单独放一个文件）。卸载时不去掉。
+# root 运行的不改任何配置文件（用 sudo 时 HOME 可能是原来那个用户的），只印出加进 PATH 的那一条。
 add_to_path() {
   case ":$PATH:" in *":$BIN_DIR:"*) return 0 ;; esac
-  if [ "$MODIFY_PATH" != 1 ]; then PATH_STATE=manual; return 0; fi
+  if [ "$MODIFY_PATH" != 1 ] || [ "$AS_ROOT" = 1 ]; then PATH_STATE=manual; return 0; fi
   rc_file
   file="$rc"
   wrote=1
@@ -786,7 +824,9 @@ local_install() {
   fi
   detect_target
   # shellcheck disable=SC2088 # 只是印出来的字
-  if [ -z "${LITEMIYU_BIN_DIR:-}" ] && [ -z "${LITEMIYU_LIB_DIR:-}" ]; then where="~/.local"; else where=$(tilde "$LIB_DIR"); fi
+  if [ -n "${LITEMIYU_BIN_DIR:-}" ] || [ -n "${LITEMIYU_LIB_DIR:-}" ]; then where=$(tilde "$LIB_DIR")
+  elif [ "$AS_ROOT" = 1 ]; then where="/usr/local"
+  else where="~/.local"; fi
   header "$(t "下载发行包，安装到 ${where}" "release archive, installed into $where")"
   current=$(receipt_get version)
   if [ -n "$WANT" ]; then
@@ -835,7 +875,9 @@ $(hint_cmd "版本号没有错的话，请确认这台机器能打开 https://gi
   ok
 
   step "$(t "安装到 $(tilde "$LIB_DIR")" "Install into $(tilde "$LIB_DIR")")"
-  run tar -xzf "$tmp/$name.tar.gz" -C "$tmp" || die "解不开下载的压缩包" "could not unpack the download"
+  # root 解包时 tar 默认照包里记的属主改文件的属主（发行包是打包那台机器上的普通用户）：-o 一律归 root。
+  if [ "$AS_ROOT" = 1 ]; then untar=-xzof; else untar=-xzf; fi
+  run tar "$untar" "$tmp/$name.tar.gz" -C "$tmp" || die "解不开下载的压缩包" "could not unpack the download"
   [ -x "$tmp/$name/litemiyu" ] || die "压缩包里没有 litemiyu" "the archive has no litemiyu binary"
   CHANGED=1
   {
@@ -942,6 +984,16 @@ leftover_lines() {
 
 item() { printf '    %s\n' "$(tilde "$1")"; }
 
+# sudo_note：用 sudo 卸载时没有碰的：各个用户的配置、数据和 shell 集成。印出那个用户自己删除它们的命令（不带 sudo）。
+sudo_note() {
+  printf '\n'
+  msg "  用 sudo 运行时脚本不动家目录：各个用户的配置、数据和 shell 集成都还在。" \
+      "  Run with sudo, the script leaves every home directory alone: each user's"
+  [ "$ZH" = 1 ] || printf '  %s\n' "configuration, data and shell integration are still there."
+  hint_cmd "要删除 ${SUDO_USER} 的这些东西，请用 ${SUDO_USER} 运行下面这一条（前面不要加 sudo）：" \
+           "To delete them for $SUDO_USER, run this as $SUDO_USER (without sudo):" "$(later "$(args purge "" 0)" 0)"
+}
+
 do_uninstall() { # do_uninstall <purge: 0|1>
   purge="$1"
   kind=none
@@ -957,7 +1009,17 @@ do_uninstall() { # do_uninstall <purge: 0|1>
     fi
     if other_install; then other=1; fi
   fi
-  if [ "$purge" = 1 ] && running; then
+  # 用 sudo 运行的：HOME、XDG_* 可能还是原来那个用户的，配置、数据、shell 集成一律不碰，只删程序（结尾说明怎么删别的）。
+  keep_homes=0
+  if [ "$SUDOED" = 1 ]; then
+    keep_homes=1
+    if [ "$kind" = none ]; then
+      other_install || conclude note "${NOT_ZH}：没有找到用这个脚本安装的 LiteMiyu" "$NOT_EN: no LiteMiyu installed by this script was found"
+      sudo_note
+      exit 0
+    fi
+  fi
+  if [ "$purge" = 1 ] && [ "$keep_homes" = 0 ] && running; then
     {
       refuse_line "LiteMiyu 正在运行，请先退出它，再删除数据" "LiteMiyu is running; quit it before deleting its data"
       msg "  退出的办法：在 LiteMiyu 的界面里输入 /exit 再按回车，" "  To quit, type /exit in LiteMiyu and press Enter,"
@@ -974,7 +1036,9 @@ do_uninstall() { # do_uninstall <purge: 0|1>
   fi
 
   existing=""
-  for dir in $(data_dirs); do [ -e "$dir" ] && existing="$existing $dir"; done
+  if [ "$keep_homes" = 0 ]; then
+    for dir in $(data_dirs); do [ -e "$dir" ] && existing="$existing $dir"; done
+  fi
   if [ "$kind" = none ] && [ -z "$existing" ]; then
     if [ "$other" = 0 ]; then
       conclude note "${NOT_ZH}：没有找到用这个脚本安装的 LiteMiyu，也没有它的配置和数据" \
@@ -990,7 +1054,7 @@ do_uninstall() { # do_uninstall <purge: 0|1>
     *) prog=$(command -v litemiyu 2>/dev/null || true) ;;
   esac
   hooks=""
-  if [ -n "$prog" ] && [ -x "$prog" ]; then hooks=$(hook_files); fi
+  if [ "$keep_homes" = 0 ] && [ -n "$prog" ] && [ -x "$prog" ]; then hooks=$(hook_files); fi
 
   msg "  将要删除" "  Will delete"
   case "$kind" in
@@ -1031,7 +1095,7 @@ do_uninstall() { # do_uninstall <purge: 0|1>
     done
     IFS="$old_ifs"; set +f
   fi
-  # shell 集成留在各终端后面的进程：程序都要删了，让它们退出。
+  # shell 集成留在各终端后面的进程：程序都要删了，让它们退出（ps -u 只列这个用户的：用 sudo 时是 root 自己的）。
   for pid in $(workers); do kill "$pid" 2>/dev/null || true; done
 
   case "$kind" in
@@ -1060,7 +1124,7 @@ do_uninstall() { # do_uninstall <purge: 0|1>
   fi
 
   if [ "$kind" = none ]; then conclude ok "已删除 LiteMiyu 的配置和数据" "Deleted LiteMiyu's configuration and data"
-  elif [ "$purge" = 1 ]; then conclude ok "已卸载 LiteMiyu，并删除了配置和数据" "Uninstalled LiteMiyu and deleted its configuration and data"
+  elif [ "$purge" = 1 ] && [ "$keep_homes" = 0 ]; then conclude ok "已卸载 LiteMiyu，并删除了配置和数据" "Uninstalled LiteMiyu and deleted its configuration and data"
   else conclude ok "已卸载 LiteMiyu" "Uninstalled LiteMiyu"; fi
   if [ -n "$hooks" ]; then
     msg "  已经打开的终端要重新打开，shell 集成才会去掉。" "  Terminals that are already open keep the shell integration until you reopen them."
@@ -1069,6 +1133,7 @@ do_uninstall() { # do_uninstall <purge: 0|1>
     hint_cmd "配置和数据还留着。要把它们也删除，请运行：" "The configuration and data are kept. To delete them too, run:" \
              "$(later "$(args purge "" "$YES")")"
   fi
+  if [ "$keep_homes" = 1 ]; then sudo_note; return 0; fi
 
   left_hooks
   for rc in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.profile" \
@@ -1092,23 +1157,6 @@ do_uninstall() { # do_uninstall <purge: 0|1>
 if [ "$ACTION" = install ]; then title=$(t "LiteMiyu 安装程序" "LiteMiyu installer")
 else title=$(t "LiteMiyu 卸载程序" "LiteMiyu uninstaller"); fi
 printf '%s%s%s\n\n' "$BOLD" "$title" "$RESET"
-
-if [ "$(id -u)" = 0 ]; then
-  {
-    refuse_line "请不要用 root 运行这个脚本" "do not run this script as root"
-    printf '\n'
-    if [ "$ACTION" = install ]; then
-      hint_cmd "给一个用户安装：请用那个普通用户运行下面这一条（前面不要加 sudo）：" \
-               "To install for one user, run this as that normal user (without sudo):" "$(again "$(same_args)")"
-      hint_cmd "给整台机器安装：请使用发行版页面上的系统包：" "To install for the whole machine, use a system package from:" \
-               "https://github.com/$REPO/releases/latest"
-    else
-      hint_cmd "卸载一个用户的 LiteMiyu：请用那个普通用户运行下面这一条（前面不要加 sudo）：" \
-               "To uninstall it for one user, run this as that normal user (without sudo):" "$(again "$(same_args)")"
-    fi
-  } >&2
-  exit 1
-fi
 
 d="${TMPDIR:-/tmp}"
 LOG=$(mktemp "${d%/}/litemiyu-install.XXXXXX" 2>/dev/null) || LOG=/dev/null

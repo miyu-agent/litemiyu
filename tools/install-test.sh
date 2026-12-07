@@ -77,7 +77,8 @@ esac
 EOF
 fake "$W/bin" id <<'EOF'
 #!/bin/sh
-if [ -f "$FAKE/uid" ]; then cat "$FAKE/uid"; else echo 1000; fi
+# 假 id：假 sudo 起的（FAKE_SUDO）和夹具写了 uid 的照它答，别的是普通用户 1000。
+if [ -n "${FAKE_SUDO:-}" ]; then echo 0; elif [ -f "$FAKE/uid" ]; then cat "$FAKE/uid"; else echo 1000; fi
 EOF
 fake "$W/bin" ps <<'EOF'
 #!/bin/sh
@@ -132,12 +133,14 @@ echo 0
 EOF
 fake "$W/bin" sudo <<'EOF'
 #!/bin/sh
-# 假 sudo：记下调用，-n（不问密码）在夹具说要问密码时失败；别的照原样跑后面的命令（PATH 里只有假工具）。
+# 假 sudo：记下调用，-n（不问密码）在夹具说要问密码时失败；别的照原样跑后面的命令（PATH 里只有假工具），
+# 像真的 sudo 那样设上 SUDO_USER，假 id 答 0。
 echo "sudo $*" >>"$FAKE/calls"
 if [ "$1" = -n ]; then
   if [ -f "$FAKE/sudo-asks" ]; then exit 1; fi
   shift
 fi
+export FAKE_SUDO=1 SUDO_USER=tester
 exec "$@"
 EOF
 fake "$W/tools-arch" pacman <<'EOF'
@@ -292,7 +295,20 @@ new_case() {
     brew) TOOLS=$W/tools-brew:; echo Darwin >"$C/state/os"; echo arm64 >"$C/state/arch"; echo "$V_NEW" >"$C/state/brew-latest" ;;
     *) TOOLS="" ;;
   esac
-  LOCALE=(LANG=zh_CN.UTF-8); EXTRA=(); RUNS_IN_CASE=0; CBIN=""
+  LOCALE=(LANG=zh_CN.UTF-8); EXTRA=(); RUNS_IN_CASE=0; CBIN=""; CASE_BINDS=()
+}
+# as_root_case：这一组当 root 跑（用 bwrap 时另加 --unshare-user --uid 0）：/usr/local 换成沙箱里的 $C/usr-local
+# （bwrap 的 --bind，真的 /usr/local 不动）。没有 bwrap 的交回 1，这一组不跑（那时脚本会去写真的 /usr/local）。
+as_root_case() {
+  [ "${WRAP[0]:-}" = bwrap ] || { echo "  跳过  ${SHN}：${CASE}（没有 bwrap，不能把 /usr/local 换成沙箱里的）"; CASE=""; return 1; }
+  mkdir -p "$C/usr-local"
+  CASE_BINDS=(--unshare-user --uid 0 --gid 0 --bind "$C/usr-local" /usr/local)
+  echo 0 >"$C/state/uid"
+}
+# set_wrap：这一次用的外壳，放进 RUNWRAP（这一组要另挂的加在 bwrap 的 -- 前面）。
+set_wrap() {
+  RUNWRAP=("${WRAP[@]}")
+  if [ ${#CASE_BINDS[@]} -gt 0 ]; then RUNWRAP=("${WRAP[@]:0:${#WRAP[@]}-1}" "${CASE_BINDS[@]}" --); fi
 }
 # case_bin <不要的命令…>：这一组用自己的基本命令目录（$C/state/bin，假 apt-get 往这里装），去掉列出的几个。
 case_bin() {
@@ -319,7 +335,8 @@ sandbox_env() {
 inst() {
   : >"$C/state/calls"
   mapfile -t envs < <(sandbox_env)
-  "${WRAP[@]}" "$ENV_BIN" -i "${envs[@]}" "${SHCMD[@]}" "$D/install.sh" "$@" >"$C/out" 2>&1 </dev/null
+  set_wrap
+  "${RUNWRAP[@]}" "$ENV_BIN" -i "${envs[@]}" "${SHCMD[@]}" "$D/install.sh" "$@" >"$C/out" 2>&1 </dev/null
   RC=$?
   keep_out
 }
@@ -328,7 +345,8 @@ keep_out() { RUNS_IN_CASE=$((${RUNS_IN_CASE:-0} + 1)); cp "$C/out" "$C/out.$RUNS
 inst_pipe() {
   : >"$C/state/calls"
   mapfile -t envs < <(sandbox_env)
-  cat "$D/install.sh" | "${WRAP[@]}" "$ENV_BIN" -i "${envs[@]}" "${SHCMD[@]}" -s -- "$@" >"$C/out" 2>&1
+  set_wrap
+  cat "$D/install.sh" | "${RUNWRAP[@]}" "$ENV_BIN" -i "${envs[@]}" "${SHCMD[@]}" -s -- "$@" >"$C/out" 2>&1
   RC=$?
   keep_out
 }
@@ -338,7 +356,8 @@ run_line() {
   : >"$C/state/calls"
   mkdir -p "$C/work"
   mapfile -t envs < <(sandbox_env)
-  (cd "$C/work" && "${WRAP[@]}" "$ENV_BIN" -i "${envs[@]}" "${SHCMD[@]}" -c "$1") >"$C/out" 2>&1 </dev/null
+  set_wrap
+  (cd "$C/work" && "${RUNWRAP[@]}" "$ENV_BIN" -i "${envs[@]}" "${SHCMD[@]}" -c "$1") >"$C/out" 2>&1 </dev/null
   RC=$?
   keep_out
 }
@@ -918,29 +937,100 @@ run_suite() {
   end_is "$OK 已卸载 LiteMiyu，并删除了配置和数据"
   is_gone "$C/home/.config/litemiyu"
 
-  # ---- 用 root 跑：印出来的命令就是这一条（不带 sudo），换成普通用户原样跑能装上 ----
-  new_case root
-  echo 0 >"$C/state/uid"
-  inst --no-modify-path
-  rc_is 1
-  end_is "$NO 没有安装：请不要用 root 运行这个脚本"
-  [ ! -s "$C/state/calls" ] || no "用 root 跑时不该调任何工具：$(cat "$C/state/calls")"
-  is_gone "$C/home/.local"
-  printed "给一个用户安装：请用那个普通用户运行下面这一条（前面不要加 sudo）："; cmd_is "$FILE_CMD --no-modify-path"
-  user_cmd=$CMD
-  printed "给整台机器安装：请使用发行版页面上的系统包："; cmd_is "https://github.com/miyu-agent/litemiyu/releases/latest"
-  rm "$C/state/uid"
-  run_line "$user_cmd"
-  rc_is 0
-  end_is "$OK 安装成功：LiteMiyu $V_NEW"
-  echo 0 >"$C/state/uid"
-  inst uninstall --yes
-  rc_is 1
-  printed "卸载一个用户的 LiteMiyu：请用那个普通用户运行下面这一条（前面不要加 sudo）："; cmd_is "$FILE_CMD uninstall --yes"
-  rm "$C/state/uid"
-  run_line "$CMD"
-  rc_is 0
-  end_is "$OK 已卸载 LiteMiyu"
+  # ---- 以 root 登录跑（live 环境，没有 SUDO_USER）：装进 /usr/local，不碰家目录、不走 makepkg；root 的 umask 是 077 时
+  # 别的用户照样能运行；再跑一次是最新版；purge 照常删 root 自己的配置和数据 ----
+  U_BIN=/usr/local/bin/litemiyu
+  SUDO_PIPE="curl -fsSL https://shorin.xyz/litemiyusetup | sudo sh"
+  for root_case in root root-arch; do
+    if [ "$root_case" = root ]; then new_case root; else new_case root-arch arch; fi
+    if as_root_case; then
+      run_line "umask 077; $FILE_CMD"
+      rc_is 0
+      end_is "$OK 安装成功：LiteMiyu $V_NEW"
+      in_order "LiteMiyu 安装程序" "  方式    下载发行包，安装到 /usr/local" "  $OK 安装到 /usr/local/lib/litemiyu" \
+        "  $OK 建立命令 $U_BIN" "  $OK 试运行：litemiyu $V_NEW" "$OK 安装成功：LiteMiyu $V_NEW" \
+        "  开始使用    $U_BIN" "  更新        $PIPE_CMD" "  卸载        $PIPE_CMD -s -- uninstall"
+      # 沙箱的 PATH 里没有 /usr/local/bin：只印出加进 PATH 的那一条，不改配置文件
+      lacks "加进 PATH（"
+      has_text "/usr/local/bin 不在 PATH 里"
+      not_called "makepkg"; not_called "sudo"; not_called "pacman"
+      link_is "$C/usr-local/bin/litemiyu" "/usr/local/lib/litemiyu/current/litemiyu"
+      same "$(cat "$C/usr-local/lib/litemiyu/receipt" 2>&1)" \
+        "$(printf 'version=%s\nrelease=litemiyu-%s-linux-x86_64\nbin=%s' "$V_NEW" "$V_NEW" "$U_BIN")" "收据"
+      same "$(stat -c %a "$C/usr-local/lib/litemiyu" "$C/usr-local/lib/litemiyu/releases/litemiyu-$V_NEW-linux-x86_64" 2>&1 | tr '\n' ' ')" \
+        "755 755 " "umask 077 时程序目录的权限"
+      same "$(find "$C/home" -mindepth 1 | head -n 3)" "" "家目录里不该有东西"
+      inst
+      rc_is 0
+      end_is "$OK 已经是最新版：LiteMiyu $V_NEW"
+      mkdir -p "$C/home/.config/litemiyu"
+      inst purge --yes
+      rc_is 0
+      end_is "$OK 已卸载 LiteMiyu，并删除了配置和数据"
+      lacks "用 sudo 运行时"
+      is_gone "$C/usr-local/lib/litemiyu"; is_gone "$C/usr-local/bin/litemiyu"; is_gone "$C/home/.config/litemiyu"
+    fi
+  done
+
+  # ---- root 装的，普通用户再跑：不另装一份，印出带 sudo 的更新、卸载；照印出来的卸载（假 sudo）只删 /usr/local 里的程序，
+  # 那个用户的配置、数据和 shell 集成不动，印出那个用户自己删的命令（不带 sudo），原样跑能删掉 ----
+  new_case root-then-user
+  if as_root_case; then
+    inst
+    rc_is 0
+    rm "$C/state/uid"; CASE_BINDS=(--bind "$C/usr-local" /usr/local)
+    EXTRA=(PATH="$SBIN:/usr/local/bin")
+    mkdir -p "$C/home/.config/litemiyu"
+    printf '# mine\n%s\nlitemiyu shellhook init bash\n%s\n' "# >>> litemiyu shellhook >>>" "# <<< litemiyu shellhook <<<" >"$C/home/.bashrc"
+    cp "$C/home/.bashrc" "$C/bashrc.before"
+    inst
+    rc_is 0
+    end_is "! 没有安装：LiteMiyu 已经由 root 装在 ${U_BIN}，"
+    has "  更新        $SUDO_PIPE"
+    label_cmd "卸载"; cmd_is "$SUDO_PIPE -s -- uninstall"
+    is_gone "$C/home/.local"
+    if [ ${#WRAP[@]} -gt 0 ]; then
+      run_line "$CMD --yes"
+      rc_is 0
+      called "sudo sh -s -- uninstall --yes"
+      end_is "$OK 已卸载 LiteMiyu"
+      is_gone "$C/usr-local/lib/litemiyu"; is_gone "$C/usr-local/bin/litemiyu"
+      [ -d "$C/home/.config/litemiyu" ] || no "用 sudo 卸载时不该删用户的数据"
+      same "$(cat "$C/home/.bashrc")" "$(cat "$C/bashrc.before")" "用 sudo 卸载时用户的 .bashrc"
+      has "  用 sudo 运行时脚本不动家目录：各个用户的配置、数据和 shell 集成都还在。"
+      printed "要删除 tester 的这些东西，请用 tester 运行下面这一条（前面不要加 sudo）："
+      cmd_is "$PIPE_CMD -s -- purge"
+      run_line "$CMD --yes"
+      rc_is 0
+      end_is "$OK 已删除 LiteMiyu 的配置和数据"
+      is_gone "$C/home/.config/litemiyu"
+      has "  ~/.bashrc 里还有 LiteMiyu 的 shell 集成。请打开这个文件，"
+    fi
+  fi
+
+  # ---- sudo sh install.sh（SUDO_USER 有值、HOME 还是那个用户的）：装进 /usr/local，家目录里一个文件都不写，结尾的命令带
+  # sudo；sudo 的 purge 不删那个用户的数据 ----
+  new_case sudo
+  if as_root_case; then
+    EXTRA=(SUDO_USER=tester)
+    inst
+    rc_is 0
+    end_is "$OK 安装成功：LiteMiyu $V_NEW"
+    has "  方式    下载发行包，安装到 /usr/local"
+    has "  更新        $SUDO_PIPE"; has "  卸载        $SUDO_PIPE -s -- uninstall"
+    same "$(find "$C/home" -mindepth 1 | head -n 3)" "" "用 sudo 装时家目录里不该有东西"
+    mkdir -p "$C/home/.config/litemiyu"
+    inst purge --yes
+    rc_is 0
+    end_is "$OK 已卸载 LiteMiyu"
+    is_gone "$C/usr-local/lib/litemiyu"
+    [ -d "$C/home/.config/litemiyu" ] || no "用 sudo purge 时不该删 HOME 里的数据"
+    printed "要删除 tester 的这些东西，请用 tester 运行下面这一条（前面不要加 sudo）："
+    cmd_is "$PIPE_CMD -s -- purge"
+    # 从文件跑的：再运行的命令是 sudo sh <文件>
+    inst --bogus
+    printed "安装；已经安装过时，更新到最新版："; cmd_is "sudo $FILE_CMD"
+  fi
 
   # ---- 不认识的架构 ----
   new_case unsupported

@@ -42,7 +42,11 @@ case_run() { # case_run <名字> <镜像> <root 里先跑的准备> <用户里�
 ADDUSER_DEB='useradd -m -s /bin/bash u'
 ADDUSER_ARCH='useradd -m -s /bin/bash u'
 
-docker run --rm -v "$D/install.sh:/install.sh:ro" archlinux:latest sh /install.sh >"$R/root.log" 2>&1; echo "   [root 退出码 $?]" >>"$R/root.log"
+# root 运行（live 环境那样，没有 SUDO_USER）：装进 /usr/local，别的用户也能运行，再卸掉。
+ROOT_FLOW='sh /install.sh; echo "[root 退出码 $?]"
+ls -l /usr/local/bin/litemiyu; useradd -m u; su u -c "/usr/local/bin/litemiyu --version"; echo "[别的用户运行 $?]"
+sh /install.sh uninstall --yes; echo "[root 卸载退出码 $?]"; ls /usr/local/bin/litemiyu 2>&1'
+docker run --rm -v "$D/install.sh:/install.sh:ro" archlinux:latest sh -c "$ROOT_FLOW" >"$R/root.log" 2>&1
 
 case_run arch-aur archlinux:latest \
   "pacman -Sy --noconfirm --needed base-devel sudo curl >/dev/null; $ADDUSER_ARCH; echo 'u ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/u" \
@@ -89,8 +93,11 @@ marked() { # marked <情形> <说明> <ok|failed> <符号后面的字>
   else echo "   没过 $1：$2（记录里没有「$a $4」或「$b $4」）"; bad=1; fi
 }
 echo "== 核对（公开的最新正式版 $LATEST，仓库的版本号 $VER）"
-expect root "拒绝用 root 运行" "[root 退出码 1]"
-marked root "用 root 运行的结尾" failed "Not installed: do not run this script as root"
+expect root "用 root 运行能装上" "[root 退出码 0]"
+marked root "用 root 运行的结尾" ok "Installed: LiteMiyu $LATEST"
+expect root "装在 /usr/local" "release archive, installed into /usr/local"
+expect root "别的用户也能运行" "[别的用户运行 0]"
+expect root "root 卸载" "[root 卸载退出码 0]"
 for name in arch-aur arch-plain debian12-dash ubuntu24-wget alpine-busybox fedora; do
   expect "$name" "装上了这一版" "litemiyu $LATEST"
   marked "$name" "安装的结尾" ok "Installed: LiteMiyu $LATEST"

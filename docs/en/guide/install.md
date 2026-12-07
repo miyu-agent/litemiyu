@@ -52,12 +52,13 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 | Arch-based, with `base-devel` installed | Downloads the packaging files of `litemiyu-bin` from the [AUR](#arch-linux-aur) and installs a system package with `makepkg -si`. The step that installs into the system uses `sudo` |
 | macOS with Homebrew | Runs `brew install miyu-agent/tap/litemiyu` |
 | Anything else | Downloads the [release package](#download-a-release-package-linux-macos), verifies its checksum, and puts the program in `~/.local/lib/litemiyu` with the command at `~/.local/bin/litemiyu`. No administrator rights are needed |
+| Run as root (a live system where only root exists, or `sudo sh`) | On any system, downloads the release package and puts the program in `/usr/local/lib/litemiyu` with the command at `/usr/local/bin/litemiyu`, for every user of the computer. The script does not edit any shell startup file |
 
-- Run it as a normal user; the script refuses to run as root.
+- To install for yourself only, run it as a normal user. Run as root, it installs into `/usr/local`; run with `sudo`, it writes nothing into any home directory, and the update and uninstall commands it prints at the end start with `sudo`.
 - If LiteMiyu is already installed, running the script again updates it to the latest version. An installation in `~/.local` keeps the previous version and deletes older ones.
 - If `~/.local/bin` is not on your `PATH`, the script adds it in your shell's startup file; this takes effect in new terminals. Add `--no-modify-path` if you do not want the script to edit that file.
 - If LiteMiyu was already installed another way (a system package, npm), the script does not install a second copy; it only tells you how to update and uninstall that one.
-- An installation in `~/.local` can use a specific version: replace the final `sh` with `sh -s -- --version <version>`.
+- An installation from the release package (in `~/.local` or `/usr/local`) can use a specific version: replace the final `sh` with `sh -s -- --version <version>`.
 - On systems without a prebuilt package (Intel Macs, the BSDs, Linux on other architectures), the script only prints a notice and changes nothing.
 
 To uninstall:
@@ -68,6 +69,8 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge       # uninstall, 
 ```
 
 The script first lists what it will delete and what it will keep, and waits for you to confirm; add `--yes` to skip the question. Uninstalling also removes the [shell integration](shell.md). `purge` deletes the four directories listed in [Where your data lives](data.md), and they cannot be recovered afterwards; `purge` refuses to run while LiteMiyu's full-screen interface is still open.
+
+An installation in `/usr/local` must also be uninstalled as root (replace the final `sh` with `sudo sh`). Run with `sudo`, the script deletes only the program in `/usr/local`; it leaves every user's configuration, data and shell integration alone, and at the end prints the command that user can run to delete them. Run as root after logging in as root, `purge` deletes root's own configuration and data as usual.
 
 ## deb (Debian, Ubuntu)
 
