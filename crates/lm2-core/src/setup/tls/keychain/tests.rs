@@ -141,3 +141,25 @@ fn falling_back_leaves_one_line_with_the_reason() {
     assert!(lines[0].ends_with("原因：子进程到点没读完"), "{text}");
     assert!(lines[0].contains(env!("CARGO_PKG_VERSION")));
 }
+
+/// 子进程自成一组（KL-1）：给起它的进程那一组发的停止信号（全屏界面 `Ctrl+Z` 整组发的 `SIGTSTP`、在后台碰终端整组收到的
+/// `SIGTTIN`）停不住它。假的子进程比一比自己的组和起它的进程的组，同一组的不交回（Linux 上读 `/proc`，别的系统照 `ps`）。
+#[test]
+fn the_child_is_started_in_a_group_of_its_own() {
+    let dir = scratch("group");
+    let ders = two();
+    let refs: Vec<&[u8]> = ders.iter().map(Vec::as_slice).collect();
+    let answer = dir.join("answer");
+    std::fs::write(&answer, encode(&refs).expect("在上限里")).expect("写得进");
+    let apart = fake(
+        &dir,
+        &format!(
+            "group() {{ if [ -r /proc/$1/stat ]; then sed 's/.*) //' /proc/$1/stat | cut -d' ' -f3; \
+             else ps -o pgid= -p \"$1\" | tr -d ' '; fi; }}\n\
+             mine=$(group $$); theirs=$(group $PPID)\n\
+             [ -n \"$mine\" ] && [ \"$mine\" != \"$theirs\" ] || exit 7\ncat '{}'",
+            answer.display()
+        ),
+    );
+    assert_eq!(run_fake(&apart).expect("自成一组").len(), 2);
+}

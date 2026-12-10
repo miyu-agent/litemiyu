@@ -12,6 +12,11 @@
 //! 测试连接、拉模型列表）要用时当场起。起不来、子进程失败、到点没读完、交回的不对，都退回在这个进程里读（改前的做法，那几 MB
 //! 回来了），原因记一行在状态目录的 [`FALLBACK_LOG`]。单元测试的程序没有子进程的入口，直接在进程里读，不记。
 //!
+//! 子进程不跟着对话进程停、也不会一直留着（KL-1，2026-12-10 帮手一百八十二）：它自成一组（[`run`]），对话进程那一组收到的停止信号
+//! （全屏界面 `Ctrl+Z` 整组发的 `SIGTSTP`，在后台读写终端时整组收到的 `SIGTTIN`、`SIGTTOU`）停不住它。原来它和对话进程同组，
+//! 刚起来就碰上这种信号的话跟着停住；对话进程这时被杀掉、又没有人给那一组发 `SIGCONT`，它就一直停在那里（测试收尾时看到过）。
+//! 另外它起来满 [`LIFETIME`] 还没退的自己退（[`entry`]）：起的一方早就不等了（[`TIMEOUT`]），交回的没人要。
+//!
 //! 只在 macOS 上编进程序；格式和起子进程、读回来的那几段在别的系统上只给单元测试编（换成假的子进程演各种坏情况）。
 
 // 别的系统上只给单元测试编：起子进程、提前起的那几段只有 macOS 的程序走。
@@ -40,6 +45,8 @@ const MAX_CERT: usize = 64 * 1024;
 const MAX_TOTAL: usize = 8 * 1024 * 1024;
 /// 起的一方最多等多久（读一次钥匙串 84～91 ms，机器忙、`trustd` 慢时留足余量）。
 const TIMEOUT: Duration = Duration::from_secs(5);
+/// 子进程起来以后最多活多久：比起的一方等的 [`TIMEOUT`] 长一倍，到点还没退的（卡在读钥匙串里、写不出去）自己退。
+const LIFETIME: Duration = Duration::from_secs(10);
 /// 退回在这个进程里读时记原因的文件（状态目录里）。
 pub const FALLBACK_LOG: &str = "keychain-fallback.log";
 /// 测试的口子：起这个程序当读钥匙串的子进程（演起不来、子进程出错、交回的不对）。
@@ -73,12 +80,13 @@ pub fn entry() -> Option<std::process::ExitCode> {
         ENTRY.store(true, std::sync::atomic::Ordering::Relaxed);
         return None;
     }
-    // CPU 时间设个上限（起的一方另有到点杀掉）；设不上的照样读。
-    let cpu = rustix::process::Rlimit {
-        current: Some(30),
-        maximum: Some(30),
-    };
-    let _ = rustix::process::setrlimit(rustix::process::Resource::Cpu, cpu);
+    // 活够 [`LIFETIME`] 还没退的自己退（`SIGKILL` 给自己：卡在哪儿都停得下，也不跑退出时的收尾）。起的一方还在的话早就到点、
+    // 杀过它了；起的一方被杀掉的，没人再收它。看门的线程起不来的照样读。
+    drop(std::thread::Builder::new().stack_size(16 * 1024).spawn(|| {
+        std::thread::sleep(LIFETIME);
+        let _ =
+            rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::KILL);
+    }));
     // 两个框架打不开的当失败（起的一方退回在进程里读，那一路同样打不开就退回系统的证书库）。
     let Some(found) = lm2_macmem::trusted_roots() else {
         return Some(ExitCode::from(2));
@@ -207,10 +215,13 @@ fn own() -> PathBuf {
     }
 }
 
-/// 起 `program`（头一个参数 [`SUB`]）读、核对交回的：起不来、退出码不是 0、到点、读多了、格式不对的交回原因。
+/// 起 `program`（头一个参数 [`SUB`]）读、核对交回的：起不来、退出码不是 0、到点、读多了、格式不对的交回原因。子进程自成一组
+/// （见模块的说明）：给这个进程所在的组发的停止信号停不住它，终端上按的 `Ctrl+C` 也到不了它（它不碰终端；这边没了，它写不出去就退）。
 pub(super) fn run(program: &Path) -> Result<Certs, String> {
+    use std::os::unix::process::CommandExt;
     let mut child = Command::new(program)
         .arg(SUB)
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -85,6 +85,9 @@ mod interrupt;
 mod jobs_reopen;
 mod jobs_wait;
 mod keyboard;
+// 读钥匙串的子进程只在 macOS 上有（KL-1）。
+#[cfg(target_os = "macos")]
+mod keychain_child;
 mod keys_split;
 mod knock_lost;
 mod lifeline;
