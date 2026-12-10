@@ -1450,6 +1450,15 @@ try_shell() { # try_shell <名字> <基本命令的目录> <命令…>
   local name=$1 bin=$2; shift 2
   if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then return; fi
   if ! command -v "$1" >/dev/null 2>&1; then echo "  没有 ${name}，这一种 sh 没有跑"; return; fi
+  # 编的时候开了 FEATURE_SH_STANDALONE 的 busybox（例如 Ubuntu 的 busybox-static）：sh 里的命令先找它自带的 applet、不照 PATH，
+  # 沙箱里的假工具（uname、id、ps、su 这些）盖不住，install.sh 会调到真的，同没有这种 sh（CI-1，2026-12-10）。
+  if [ "$name" = busybox ]; then
+    applet=$("$ENV_BIN" -i PATH="$bin" "$@" -c 'command -v uname')
+    case "$applet" in
+      /*) ;;
+      *) echo "  这个 busybox 的 sh 先用自带的 applet、不照 PATH 找（FEATURE_SH_STANDALONE），假工具盖不住，这一种 sh 没有跑"; return ;;
+    esac
+  fi
   if [ "$name" = busybox ] && [ -n "$FROM_HOST" ]; then echo "  （busybox 里没有的 applet 用这台机器的：${FROM_HOST}）"; fi
   SHN=$name; SHCMD=("$(command -v "$1")" "${@:2}"); SHELLS=$((SHELLS + 1))
   # 印出来的命令里的 sh（curl … | sh、sh <文件>）要是正在测的这一种：基本命令目录另拷一份，sh 链到它

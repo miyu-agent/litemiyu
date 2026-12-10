@@ -78,10 +78,14 @@ fn retrying_by<T>(
     second: Duration,
 ) -> Result<T, Failure> {
     let mut tried = 0u32;
-    let mut first: Option<Instant> = None;
+    // 从头一次出错起花掉的：之后每一次请求本身用的时间，加上照表（或者供应商说的）等的时间。等的那几段照该等多久算，不照
+    // 系统实际睡了多久：忙的机器上一次 `sleep` 会多睡一截，表里的一秒缩成几毫秒的测试里，几十次多睡加起来吃掉了表外那
+    // 30 格的余量，最后一两次重试没发出去（CI-1，2026-12-10，GitHub 的 macOS 机器上）；真按秒等的时候这一截差不出什么。
+    let mut used: Option<Duration> = None;
     let budget = second.saturating_mul(BUDGET as u32);
     loop {
         tried += 1;
+        let began = Instant::now();
         let (f, partial) = match once() {
             Ok(answered) => return Ok(answered),
             Err(e) => e,
@@ -91,7 +95,7 @@ fn retrying_by<T>(
             tried -= 1;
             continue;
         }
-        let since = *first.get_or_insert_with(Instant::now);
+        let spent = used.map_or(Duration::ZERO, |used| used + began.elapsed());
         let table = backoff(f.class, tried, second);
         if (partial && !cut) || table.is_none() || cancel.is_cancelled() {
             return Err(f);
@@ -99,17 +103,22 @@ fn retrying_by<T>(
         let wait = f
             .wait_ms
             .map_or_else(|| table.unwrap_or_default(), Duration::from_millis);
-        if wait > Duration::from_millis(WAIT_LIMIT_MS) || since.elapsed() + wait > budget {
+        if wait > Duration::from_millis(WAIT_LIMIT_MS) || spent + wait > budget {
             return Err(f);
         }
+        used = Some(spent + wait);
         retry(tried, &f, partial);
-        // 等的时候被取消的，交回这一次的错（调的一方照取消算）。
+        // 等的时候被取消的，交回这一次的错（调的一方照取消算）。每次最多睡 20 毫秒看一眼取消，最后一截只睡剩下的。
         let until = Instant::now() + wait;
-        while Instant::now() < until {
+        loop {
             if cancel.is_cancelled() {
                 return Err(f);
             }
-            std::thread::sleep(Duration::from_millis(20));
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(Duration::from_millis(20)));
         }
     }
 }

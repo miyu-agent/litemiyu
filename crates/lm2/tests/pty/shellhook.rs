@@ -1,6 +1,6 @@
 //! shell 集成的 `say`（施工线 shellhook，SH-1）：照 shell 的脚本那样，在伪终端里把一句话从管道交给 `litemiyu shellhook say`。
-//! 不起真的 shell：脚本做的事只有「把话从标准输入交进来、带上这个终端的记号和放提前敲的字的文件」，这里用 `/bin/sh -c`
-//! 照做。终端是测试自己开的伪终端，不碰人的终端。
+//! 不起交互的 shell：脚本做的事只有「把话从标准输入交进来、带上这个终端的记号和放提前敲的字的文件」，这里用 `bash -c`
+//! 照做（不用 `/bin/sh`，见 `say_probed`）。终端是测试自己开的伪终端，不碰人的终端。
 //!
 //! 从 litemiyu `02f0b081` 的 `crates/litemiyu/tests/pty/shellhook.rs` 搬来（阶段 3，P17），旧文件 1851 行超过门禁的 500 行，
 //! 照先后切成五截。
@@ -135,13 +135,16 @@ fn say_probed(
         "printf '%s' \"$MESSAGE\" | \"$PROGRAM\" shellhook {hook} say --shell bash --shell-pid $$ --terminal {token} {}",
         extra.join(" ")
     );
-    let mut command = CommandBuilder::new("/bin/sh");
+    // 外面包的一层是 bash（同真用时集成跑在 bash 里），不是 `/bin/sh`：Debian、Ubuntu 的 `/bin/sh` 是 dash，按 `Ctrl+C` 时它自己
+    // 也收到 `SIGINT`、当场被打死，量到的是 dash 死于信号，不是程序照惯例的 130；bash 等前台的子进程退了再看它是不是死于
+    // 信号（CI-1，2026-12-10）。
+    let mut command = CommandBuilder::new("/bin/bash");
     command.args(["-c", &script]);
     command.env_clear();
     command.cwd(cwd);
     for (key, value) in [
         // `SHELL`、`HOME` 钉住：不给的话 portable-pty 调 `getpwuid` 去查（见 `support.rs`）。
-        ("SHELL", "/bin/sh"),
+        ("SHELL", "/bin/bash"),
         ("PATH", "/usr/bin:/bin"),
         ("LANG", "zh_CN.UTF-8"),
         ("TERM", "xterm-256color"),

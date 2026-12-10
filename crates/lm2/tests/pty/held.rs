@@ -82,9 +82,10 @@ fn a_new_window_clears_bells_left_by_killed_windows() {
     let home = Home::new(Some(&server.base_url));
     assert_eq!(home.run(&["ask", "第一句"], Input::Null).code, Some(0));
     let id = home.sessions().remove(0);
-    // 套接字的地址最多 103 个字节：放在短的地方。
-    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("b{}", std::process::id()));
+    // 套接字的地址最多 103 个字节：放在系统的临时目录（同 `shellhook/stay.rs` 的 `Runtime`）。`CARGO_TARGET_TMPDIR` 不一定短：
+    // 照目标编（`--target x86_64-unknown-linux-musl`）的在 `target/<目标>/tmp`，GitHub 的机器上门铃的地址到了 115 个字节，
+    // 绑不上（CI-1，2026-12-10）。
+    let tmp = std::env::temp_dir().join(format!("lmb-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&tmp));
     let uid = std::fs::metadata(&home.home).expect("在").uid();
     let own = tmp.join(format!("litemiyu-{uid}"));

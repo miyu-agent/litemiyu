@@ -182,7 +182,6 @@ pub fn run(
         rx,
         painter: Painter::new(io::stdout()),
         size: (80, 24),
-        started: Instant::now(),
         painted: Instant::now(),
         mark: (0, None),
         shown: None,
@@ -434,8 +433,6 @@ struct Run {
     painter: Painter<io::Stdout>,
     /// 终端多宽、多高。
     size: (u16, u16),
-    /// 起来的时刻：转圈转到第几帧照它算。
-    started: Instant,
     /// 上一帧什么时候画的。
     painted: Instant,
     /// 说话以前正文里最新一条的编号、开这一轮的那句话的编号（`App::lay_inline`）。

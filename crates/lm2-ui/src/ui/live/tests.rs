@@ -452,3 +452,23 @@ fn drawing_code_reads_time_only_through_live_画的代码不直接读钟() {
 fn the_mark_is_not_one_of_the_real_modifiers() {
     assert!(!ratatui::style::Modifier::all().intersects(MARK));
 }
+
+/// CI-1（2026-12-10）：晚醒的一帧转圈只走一格，起点跟着往后挪；没晚的照钟算（换了间隔变小的也照钟）。
+#[test]
+fn a_late_frame_steps_the_spinner_only_once_晚醒的一帧只走一格() {
+    let begun = Instant::now();
+    let mut started = begun;
+    let mut last = None;
+    let ms = |n: u64| begun + Duration::from_millis(n);
+    super::pace(&mut started, &mut last, ms(130), 120);
+    assert_eq!((last, started), (Some(1), begun), "头一帧照钟");
+    super::pace(&mut started, &mut last, ms(250), 120);
+    assert_eq!((last, started), (Some(2), begun), "下一格照钟");
+    // 晚了两格多：只走一格，起点挪后 240 毫秒，之后照挪过的起点对拍子。
+    super::pace(&mut started, &mut last, ms(610), 120);
+    assert_eq!((last, started), (Some(3), ms(240)));
+    super::pace(&mut started, &mut last, ms(720), 120);
+    assert_eq!((last, started), (Some(4), ms(240)));
+    super::pace(&mut started, &mut last, ms(730), 120);
+    assert_eq!((last, started), (Some(4), ms(240)), "同一格里再画一帧不动");
+}

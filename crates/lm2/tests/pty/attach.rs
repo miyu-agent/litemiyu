@@ -55,11 +55,15 @@ impl Clipboard {
             "wl-paste",
             "case \"$*\" in *--list-types*) cat \"$here/types\" ;; *) cat \"$here/data\" ;; esac",
         );
-        // macOS：`clipboard info` 答有一张图，取图答 `«data PNGf<十六进制>»`；`pbpaste` 交原样的字节。
+        // macOS：剪贴板里是图（`types` 里有 `image/png`）的，`clipboard info` 答有一张图，取图答 `«data PNGf<十六进制>»`；
+        // 不是图的同真的 `osascript`，取图出错（退出码 1），`clipboard info` 答是字。原来不管是什么都答有图，换成一大段字以后
+        // macOS 上读成了「不是支持的图片」（CI-1，2026-12-10）。`pbpaste` 交原样的字节。
         script(
             "osascript",
-            "case \"$*\" in *'clipboard info'*) printf '«class PNGf», 100' ;; \
-             *) printf '«data PNGf'; cat \"$here/hex\"; printf '»' ;; esac",
+            "picture=; grep -q '^image/png' \"$here/types\" && picture=1; \
+             case \"$*\" in \
+             *'clipboard info'*) if [ -n \"$picture\" ]; then printf '«class PNGf», 100'; else printf '«class utf8», 100'; fi ;; \
+             *) [ -n \"$picture\" ] || exit 1; printf '«data PNGf'; cat \"$here/hex\"; printf '»' ;; esac",
         );
         script("pbpaste", "cat \"$here/data\"");
         // 桌面真的剪贴板一律不问。

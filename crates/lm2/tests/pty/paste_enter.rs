@@ -33,6 +33,14 @@ fn enter_pressed_before_a_slow_clipboard_answers_sends_the_picture_and_the_words
             "case \"$*\" in *--list-types*) cat \"$here/types\" ;; *) sleep {SLOW}; cat \"$here/data\" ;; esac"
         ),
     );
+    // macOS 上读的是 `osascript`（`attach.rs`）：取图的那一下同样先等。
+    clipboard.script(
+        "osascript",
+        &format!(
+            "case \"$*\" in *'clipboard info'*) printf '«class PNGf», 100' ;; \
+             *) sleep {SLOW}; printf '«data PNGf'; cat \"$here/hex\"; printf '»' ;; esac"
+        ),
+    );
     let server = served(vec![says(&["看到了", "图😀"])]);
     let config = config("openai-chat", &server.base_url, true);
     let session = Session::launch_with(Some(&config), &[], &[], &clipboard.options());
@@ -73,6 +81,15 @@ fn enter_pressed_before_a_clipboard_that_fails_still_sends_the_words() {
             "case \"$*\" in *--list-types*) cat \"$here/types\" ;; *) sleep {SLOW}; exit 1 ;; esac"
         ),
     );
+    // macOS 上读的是 `osascript`、`pbpaste`：同样说有图、读的时候等一会儿再失败（原来只换了 `wl-paste`，macOS 上照旧读到图，
+    // CI-1，2026-12-10）。
+    clipboard.script(
+        "osascript",
+        &format!(
+            "case \"$*\" in *'clipboard info'*) printf '«class PNGf», 100' ;; *) sleep {SLOW}; exit 1 ;; esac"
+        ),
+    );
+    clipboard.script("pbpaste", &format!("sleep {SLOW}; exit 1"));
     let server = served(vec![says(&["好的", "🙂"])]);
     let config = config("openai-chat", &server.base_url, true);
     let session = Session::launch_with(Some(&config), &[], &[], &clipboard.options());

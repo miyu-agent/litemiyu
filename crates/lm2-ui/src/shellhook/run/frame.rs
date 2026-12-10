@@ -182,10 +182,14 @@ impl Run {
     pub(super) fn paint(&mut self, last: bool) {
         let (width, height) = self.size;
         // 这一帧的钟（`ui/live.rs`）：转圈和全屏界面同一个间隔（`timeline.spinner_ms`）；行内的不走快路径，不带记号。
+        // 起点、上一帧那一格记在 `app.screen` 里（同全屏界面）。
+        let (now, spin_ms) = (Instant::now(), self.app.config.timeline.spinner_ms);
+        let screen = &mut self.app.screen;
+        crate::ui::live::pace(&mut screen.started, &mut screen.spun, now, spin_ms);
         let clock = crate::ui::live::Clock {
-            now: Instant::now(),
-            started: self.started,
-            spin_ms: self.app.config.timeline.spinner_ms,
+            now,
+            started: screen.started,
+            spin_ms,
             marks: false,
         };
         // 每行前面两格槽，内容照终端宽减两格排（坑 P5）。

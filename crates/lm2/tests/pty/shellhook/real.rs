@@ -153,6 +153,16 @@ impl Real {
         ] {
             command.env(key, value);
         }
+        // Linux 上 shell 的语言环境用每台都有的 `C.UTF-8`，程序界面的中文改由 `LC_MESSAGES` 给（程序照 `LC_ALL`、
+        // `LC_MESSAGES`、`LANG` 选语言）。机器上没生成 `zh_CN.UTF-8` 的（GitHub 的 Ubuntu），`LANG=zh_CN.UTF-8` 让 shell 整个
+        // 退回 C：readline 把敲进去的中文、表情的高位字节当成 Meta 键（0xBF 是 M-?，列出全部补全）；只另设 `LC_CTYPE` 也不行，
+        // bash 一半照 C、一半照 UTF-8，`READLINE_POINT` 和取子串对不上（CI-1，2026-12-10）。`LC_MESSAGES` 找不到时 shell 只是
+        // 那一类退回 C。macOS 自带 `zh_CN.UTF-8`，照旧。
+        #[cfg(target_os = "linux")]
+        {
+            command.env("LANG", "C.UTF-8");
+            command.env("LC_MESSAGES", "zh_CN.UTF-8");
+        }
         command.env("HOME", &home.home);
         command.env("ZDOTDIR", &zdot);
         command.env("LITEMIYU_HOME", &home.data);

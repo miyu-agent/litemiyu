@@ -257,6 +257,14 @@ fn a_session_left_while_working_keeps_running_in_the_background() {
         "后台会话的回答不画进现在这个会话：{}",
         session.screen()
     );
+    // 后台的那一轮有了动静，它在「最近会话」里挪到最前面：等挪完了再找它在第几行。原来找完行就点，慢的机器上列表这时才
+    // 重排，点到的是挪下来的那一行（现在这个会话），没切过去（CI-1，2026-12-10，GitHub 的 macOS 上）。
+    session.wait_until("第一个会话挪到最近会话的最前面", |s| {
+        listed(s)
+            .0
+            .first()
+            .is_some_and(|name| name.ends_with("topic-a"))
+    });
     let row = session
         .row_of(SIDE, "topic-a")
         .expect("最近会话里列着第一个");

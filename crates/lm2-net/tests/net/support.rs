@@ -214,6 +214,14 @@ fn make_certs() -> Certs {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("lm2-net-certs-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    // `req` 不读系统的 openssl.cnf，只读这一份空的：系统的那份可能给 `-x509` 另配一套扩展（`x509_extensions = v3_ca`，里面也有
+    // basicConstraints），macOS 自带的 LibreSSL 不拿 `-addext` 的替换它、两份都写进证书，rustls 认重复的扩展是坏证书
+    // （`ExtensionValueInvalid`，GitHub 的 macOS 15 上 53 条全红，CI-1，2026-12-10；OpenSSL 3 是替换）。
+    std::fs::write(
+        dir.join("req.cnf"),
+        "[req]\ndistinguished_name = dn\n[dn]\n",
+    )
+    .unwrap();
     let ec = [
         "-newkey",
         "ec",
@@ -226,7 +234,7 @@ fn make_certs() -> Certs {
     ];
     let self_signed = |name: &str, cn: &str| {
         let (key, crt) = (format!("{name}.key"), format!("{name}.pem"));
-        let mut args = vec!["req", "-x509"];
+        let mut args = vec!["req", "-config", "req.cnf", "-x509"];
         args.extend(ec);
         args.extend(["-keyout", &key, "-out", &crt, "-days", "3650", "-subj", cn]);
         args.extend([
@@ -251,7 +259,7 @@ fn make_certs() -> Certs {
             format!("{name}.csr"),
             format!("{name}.pem"),
         );
-        let mut args = vec!["req"];
+        let mut args = vec!["req", "-config", "req.cnf"];
         args.extend(ec);
         args.extend(["-keyout", &key, "-out", &csr, "-subj", "/CN=lm2-test"]);
         openssl(&dir, &args);

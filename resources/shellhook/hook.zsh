@@ -229,11 +229,13 @@ zle -N accept-line __litemiyu_accept_line
 # `/tui`、`/config` 进全屏界面：是两个函数，回车钩子认得它们是命令，照普通命令执行（不在回车钩子的小部件里起全屏）。在小部件
 # 里起的全屏按 `Ctrl+Z` 停下以后，zsh 把命令行上的 `/tui` 又执行了一遍（报「没有那个文件或目录」，2026-11-28 实测 zsh 5.9）；照
 # 普通命令执行的是一个正常的作业：`Ctrl+Z` 一下回提示符，`jobs` 看得到，`fg` 回到全屏。
+# 那一句用 `<<<` 交（程序去掉结尾的换行），不用 `printf … |`：macOS 上的 zsh（5.9）里，函数里的管道停下以后，打头的 `printf`
+# 已经退了，`fg` 不把终端交还给这一组，全屏界面一改终端模式就被 `SIGTTOU` 停住，回不了全屏（CI-1，2026-12-10；Linux 上没事）。
 /tui() {
-    printf '%s' "/tui${1:+ $*}" | __litemiyu_shellhook say --shell zsh --shell-pid $$ --terminal $__litemiyu_terminal --reports
+    __litemiyu_shellhook say --shell zsh --shell-pid $$ --terminal $__litemiyu_terminal --reports <<<"/tui${1:+ $*}"
 }
 /config() {
-    printf '%s' "/config${1:+ $*}" | __litemiyu_shellhook say --shell zsh --shell-pid $$ --terminal $__litemiyu_terminal --reports
+    __litemiyu_shellhook say --shell zsh --shell-pid $$ --terminal $__litemiyu_terminal --reports <<<"/config${1:+ $*}"
 }
 
 # 在编辑的那一句：Ctrl+C 清了命令行、执行了别的命令（都开新的一行），就不算在编辑了。

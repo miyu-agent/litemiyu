@@ -29,8 +29,10 @@ pub struct Screen {
     pub pointer: Option<Position>,
     /// 按着鼠标时是哪一块的。
     pub grab: Option<Grab>,
-    /// 程序启动的时刻：转圈照它算第几帧。
+    /// 程序启动的时刻：转圈照它算第几帧。落下的拍子不追的时候往后挪（`ui/live.rs` 的 `pace`）。
     pub started: Instant,
+    /// 上一帧转圈转到第几格（`pace` 用）；还没画过的是 `None`。
+    pub spun: Option<u128>,
     /// 主循环要画的这一帧的时刻（`run.rs` 填，[`Screen::clock`] 取走）：填了的，转圈那一段字带记号（`ui/live.rs`）。
     pub at: Option<Instant>,
     /// 随时间变的画面留给快路径的（`ui/live.rs`）。
@@ -68,8 +70,10 @@ impl Screen {
     /// 这一帧的钟（`ui/live.rs`）：主循环填了时刻的照它、带记号；没填的（测试直接画）照现在。`spin_ms` 是转圈的间隔。
     pub fn clock(&mut self, spin_ms: u64) -> crate::ui::live::Clock {
         let at = self.at.take();
+        let now = at.unwrap_or_else(Instant::now);
+        crate::ui::live::pace(&mut self.started, &mut self.spun, now, spin_ms);
         crate::ui::live::Clock {
-            now: at.unwrap_or_else(Instant::now),
+            now,
             started: self.started,
             spin_ms,
             marks: at.is_some(),
@@ -114,6 +118,7 @@ impl Screen {
             agent_top: 0,
             agent_aim: (None, 0),
             started: Instant::now(),
+            spun: None,
             at: None,
             live: crate::ui::live::Live::default(),
             rng: crate::rng::Rng::from_clock(),

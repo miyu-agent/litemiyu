@@ -16,7 +16,8 @@
 //! `MADV_WIPEONFORK`（子进程会缺代码）。
 //!
 //! **范围从哪儿来。** `getauxval` 交的程序头（`AT_PHDR`、`AT_PHNUM`），找带执行权限的 `PT_LOAD`（按 [`SEGMENT`] 切）和纯只读的
-//! （`PF_R`，没有写、执行，按 [`RO_SEGMENT`] 切）；装载的偏移照 `PT_PHDR` 算。不分配、不读文件。任何一步拿不到、`madvise` 报错
+//! （`PF_R`，没有写、执行，按 [`RO_SEGMENT`] 切）；装载的偏移照 `PT_PHDR` 算，没有 `PT_PHDR` 的照 ELF 头算（`load_bias`）。
+//! 不分配、不读文件。任何一步拿不到、`madvise` 报错
 //! （比如映射段数到了 `vm.max_map_count`），就把整段的
 //! `MADV_DONTDUMP` 撤掉（内核把撤掉以后一样的相邻段重新并起来），照原样跑，什么都不印。
 
@@ -46,8 +47,7 @@ pub fn split_code() -> Option<usize> {
         return None;
     }
     let table = phdrs()?;
-    let phdr = table.iter().find(|p| p.p_type == PT_PHDR)?;
-    let bias = (table.as_ptr() as usize).wrapping_sub(usize::try_from(phdr.p_vaddr).ok()?);
+    let bias = load_bias(table, page)?;
     let mut total = 0usize;
     for p in table.iter().filter(|p| p.p_type == PT_LOAD) {
         let step = if p.p_flags & PF_X != 0 {
@@ -65,6 +65,56 @@ pub fn split_code() -> Option<usize> {
         }
     }
     (total > 0).then_some(total)
+}
+
+/// ELF 头开头到程序头项数为止的那一截（`Elf32_Ehdr`、`Elf64_Ehdr` 的前几项：地址、偏移在 32 位上是 4 字节、64 位上是 8 字节，
+/// 同 `usize`）。libc 在 Android 上没有 `Elf*_Ehdr`，这里自己写；用不到的几项名字前面带 `_`。
+#[repr(C)]
+struct EhdrHead {
+    e_ident: [u8; 16],
+    _e_type: u16,
+    _e_machine: u16,
+    _e_version: u32,
+    _e_entry: usize,
+    e_phoff: usize,
+    _e_shoff: usize,
+    _e_flags: u32,
+    _e_ehsize: u16,
+    e_phentsize: u16,
+    e_phnum: u16,
+}
+
+/// 装载的偏移：程序在内存里的地址减去文件里写的虚拟地址。有 `PT_PHDR` 的照它算。没有的照 ELF 头算：GNU ld 只给带解释器的程序写
+/// `PT_PHDR`，它链的静态位置无关程序（`cargo build --target x86_64-unknown-linux-musl` 平常就是这样链的；发版排函数用 lld，有
+/// `PT_PHDR`）没有，原来这里就整个不切了（CI-1，2026-12-10：GitHub 上 musl 的测试红在这里）。程序头表在文件开头那一段装载段
+/// （`p_offset` 是 0）里、紧跟着 ELF 头，ELF 头在那一段映射的第一页开头；这一页就是程序头表所在的那一页（程序头的偏移不到一页），
+/// 核对那里是 ELF 头、写的程序头偏移和项数正好对得上才用。
+fn load_bias(table: &[Phdr], page: usize) -> Option<usize> {
+    let at = table.as_ptr() as usize;
+    if let Some(phdr) = table.iter().find(|p| p.p_type == PT_PHDR) {
+        return Some(at.wrapping_sub(usize::try_from(phdr.p_vaddr).ok()?));
+    }
+    let first = table
+        .iter()
+        .find(|p| p.p_type == PT_LOAD && p.p_offset == 0)?;
+    let header = at & !(page - 1);
+    if std::mem::size_of::<EhdrHead>() > page {
+        return None;
+    }
+    #[allow(unsafe_code, reason = "读程序头表所在那一页开头的 ELF 头，见下一行")]
+    // SAFETY: `header` 是程序头表（`AT_PHDR`，内核交来的、上面 `phdrs` 当切片读着的那张表）所在那一页的开头：映射以页为单位、
+    // 同一页的权限一样，这张表读得到，这一页从头到尾都读得到；`EhdrHead` 只有几十个字节、不超过一页（上面核对过），页的开头
+    // 对齐到页，满足它的对齐。里面全是整数和字节，任何内容都是合法的值；读到的不是 ELF 头的，下面核对时不用。
+    let head = unsafe { std::ptr::read(header as *const EhdrHead) };
+    let ours = head.e_ident[..4] == *b"\x7fELF"
+        && head.e_phoff == at - header
+        && usize::from(head.e_phnum) == table.len()
+        && usize::from(head.e_phentsize) == std::mem::size_of::<Phdr>();
+    if !ours {
+        return None;
+    }
+    let vaddr = usize::try_from(first.p_vaddr).ok()? & !(page - 1);
+    Some(header.wrapping_sub(vaddr))
 }
 
 fn split_range(start: usize, end: usize, seg: usize) -> Option<usize> {

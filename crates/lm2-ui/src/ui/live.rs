@@ -58,6 +58,22 @@ impl Clock {
     }
 }
 
+/// 转圈落下的拍子不追：这一帧离上一帧转到的那一格隔了不止一格（进程被系统晚叫醒、整机忙，`last` 记着上一帧那一格），把起点
+/// `started` 往后挪，让这一帧只走一格，之后照挪过的起点对拍子（醒的时刻也照它，`app/deadline.rs`）。原来照钟算第几格，晚醒
+/// 的那一帧一下跳过两三格（CI-1，2026-12-10：GitHub 的 macOS 机器上、借来的 Mac 用后台优先级跑时都看到）。没晚的照旧。
+pub fn pace(started: &mut Instant, last: &mut Option<u128>, now: Instant, spin_ms: u64) {
+    let ms = u128::from(spin_ms.max(1));
+    let slot = now.saturating_duration_since(*started).as_millis() / ms;
+    match *last {
+        Some(before) if slot > before + 1 => {
+            let behind = u64::try_from((slot - before - 1) * ms).unwrap_or(u64::MAX);
+            *started += std::time::Duration::from_millis(behind);
+            *last = Some(before + 1);
+        }
+        _ => *last = Some(slot),
+    }
+}
+
 thread_local! {
     /// 画着的这一帧的钟（[`begin`]）；还没开始画过的照当时读钟。
     static CLOCK: Cell<Option<Clock>> = const { Cell::new(None) };
@@ -346,6 +362,8 @@ pub fn frame(buf: &mut Buffer, app: &mut App, at: Instant) -> crate::caret::Care
 /// 主循环的快路径（`run.rs`）：上一帧以后只有时间在走，照 `at` 这一刻改好随时间变的那几行交回（[`Live::advance`]）；
 /// 拿不准的交回 `None`。
 pub fn quick(app: &mut App, at: Instant) -> Option<Vec<Row>> {
+    let spin_ms = app.config.timeline.spinner_ms;
+    pace(&mut app.screen.started, &mut app.screen.spun, at, spin_ms);
     let clock = Clock {
         now: at,
         started: app.screen.started,

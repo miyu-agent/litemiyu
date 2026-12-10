@@ -250,10 +250,12 @@ fn a_turn_that_already_spoke_is_kept_说了话的照旧留着() {
 #[test]
 fn a_turn_that_already_called_a_tool_is_kept_调了工具的照旧留着() {
     let id = std::process::id();
-    // 前台干等的命令（`sleep` 工具不跑）：这一轮一直在跑，等人按 `Ctrl+C`。
-    let fore = format!("timeout 600.{id}");
+    // 前台干等的命令（`sleep` 工具不跑）：`tail -f` 一个空文件，这一轮一直在跑，等人按 `Ctrl+C`。文件名带进程号，照它认这条
+    // 命令。原来用 `timeout 600.<进程号> tail -f /dev/null`，macOS 没有 `timeout`，命令当场出错（CI-1，2026-12-10）。
+    let fore = format!("held-{id}.log");
+    let command = format!("tail -f {fore}");
     let arguments = serde_json::json!({
-        "command": format!("{fore} tail -f /dev/null"),
+        "command": command,
         "description": "等一会儿中文😀"
     });
     let server = serve(vec![
@@ -261,6 +263,7 @@ fn a_turn_that_already_called_a_tool_is_kept_调了工具的照旧留着() {
         stream(says(&["接着的回答"])),
     ]);
     let home = Home::new(Some(&server.base_url));
+    std::fs::write(home.work.join(&fore), "").expect("写得进");
     let token = terminal("withdraw-tool");
     let said = say(
         &home,
@@ -286,5 +289,5 @@ fn a_turn_that_already_called_a_tool_is_kept_调了工具的照旧留着() {
         );
     }
     assert_eq!(said.code, Some(3), "{:?}", said.shown);
-    kept_after(&home, &server, &token, "tail -f /dev/null");
+    kept_after(&home, &server, &token, &command);
 }

@@ -43,6 +43,12 @@ jobs:
       # 门禁的依赖一项（cargo tree --offline）、许可证两项（cargo metadata 照三个发行目标）要的依赖都先取下来。
       - name: 取依赖
         run: cargo fetch --locked
+      # 安装脚本的测试有一遍用 busybox 的 sh（像 Alpine）。机器上原有的是 busybox-static：它的 sh 先用自带的命令、不照 PATH 找，
+      # 沙箱里的假工具盖不住，测试只能不跑那一遍；换成普通的 busybox（照 PATH 找，同 Alpine）。
+      - name: 装照 PATH 找命令的 busybox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends busybox
       - name: 门禁（tools/gate.py）
         run: python3 -I tools/gate.py --no-cap
 
