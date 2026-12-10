@@ -17,6 +17,9 @@
 //!
 //! **范围从哪儿来。** `getauxval` 交的程序头（`AT_PHDR`、`AT_PHNUM`），找带执行权限的 `PT_LOAD`（按 [`SEGMENT`] 切）和纯只读的
 //! （`PF_R`，没有写、执行，按 [`RO_SEGMENT`] 切）；装载的偏移照 `PT_PHDR` 算，没有 `PT_PHDR` 的照 ELF 头算（`load_bias`）。
+//! 有没有纯只读的装载段看链接器：lld 总把 `rodata` 单放一段；GNU ld 在 x86_64 上默认 `-z separate-code`，也单放；在 aarch64 等
+//! 别的架构上默认 `-z noseparate-code`，`rodata`、`eh_frame` 和代码同在一段可执行的装载段里（CI-2，2026-12-10：GitHub 原生
+//! arm64 机器上照 musl 目标编的就是这样），整段照 [`SEGMENT`] 切，没有另一段可切。
 //! 不分配、不读文件。任何一步拿不到、`madvise` 报错
 //! （比如映射段数到了 `vm.max_map_count`），就把整段的
 //! `MADV_DONTDUMP` 撤掉（内核把撤掉以后一样的相邻段重新并起来），照原样跑，什么都不印。
@@ -179,30 +182,92 @@ fn advise(at: usize, len: usize, how: libc::c_int) -> bool {
 
 #[cfg(test)]
 mod tests {
-    /// 真切一遍这个测试程序自己的代码段和只读段：切成几段，`/proc/self/maps` 里映射这个程序文件、带执行权限或者只读的
-    /// 就至少有几段。
+    use super::{PF_W, PF_X, PT_LOAD, RO_SEGMENT, SEGMENT};
+
+    /// 真切一遍这个测试程序自己的代码段和只读段，再照程序头逐段核对 `/proc/self/maps`：每一段该切的装载段（带执行权限的照
+    /// [`SEGMENT`]、纯只读的照 [`RO_SEGMENT`]）在 maps 里至少有它该切成的那么多段，各段该切成的加起来就是交回的段数。
+    /// 有没有纯只读的那一段看链接器（见本文件开头）：aarch64 上 GNU ld 链的没有，`rodata` 在可执行的那一段里一起切。
     #[test]
     fn splits_own_code() {
         let pieces = super::split_code().expect("切得成");
         assert!(pieces > 1, "代码段比一段长，至少切成两段：{pieces}");
+        let page = super::aux(libc::AT_PAGESZ);
+        let table = super::phdrs().expect("读得到程序头");
         let exe = std::fs::read_link("/proc/self/exe").expect("读得到 /proc/self/exe");
         let exe = exe.to_string_lossy().into_owned();
         let maps = std::fs::read_to_string("/proc/self/maps").expect("读得到 /proc/self/maps");
-        let mut code = 0usize;
-        let mut ro = 0usize;
-        for l in maps.lines().filter(|l| l.ends_with(exe.as_str())) {
-            let perms = l.split_whitespace().nth(1).unwrap_or("");
-            if perms.contains('x') {
-                code += 1;
-            } else if !perms.contains('w') && perms.contains('r') {
-                ro += 1;
-            }
+        // 映射这个程序文件的每一段：起、止、权限、文件里的偏移。
+        let mine: Vec<(usize, usize, &str, usize)> = maps
+            .lines()
+            .filter(|l| l.ends_with(exe.as_str()))
+            .map(|l| {
+                let mut f = l.split_whitespace();
+                let (lo, hi) = f
+                    .next()
+                    .and_then(|r| r.split_once('-'))
+                    .expect("maps 的地址");
+                let perms = f.next().expect("maps 的权限");
+                let off = f.next().expect("maps 的偏移");
+                let hex = |x: &str| usize::from_str_radix(x, 16).expect("十六进制");
+                (hex(lo), hex(hi), perms, hex(off))
+            })
+            .collect();
+        // 装载的偏移不借 `load_bias` 算：maps 里文件偏移是 0 的那一段就是文件开头那一段装载段映射的地方。
+        let first = table
+            .iter()
+            .find(|p| p.p_type == PT_LOAD && p.p_offset == 0)
+            .expect("有一段从文件开头装载");
+        let head = mine
+            .iter()
+            .find(|m| m.3 == 0)
+            .expect("maps 里有程序文件开头那一段")
+            .0;
+        let bias = head.wrapping_sub(usize::try_from(first.p_vaddr).expect("地址") & !(page - 1));
+        let mut want_total = 0usize;
+        let mut code_split = false;
+        let mut ro_loads = 0usize;
+        for p in table.iter().filter(|p| p.p_type == PT_LOAD) {
+            let code = p.p_flags & PF_X != 0;
+            let step = if code {
+                SEGMENT
+            } else if p.p_flags & PF_W == 0 {
+                ro_loads += 1;
+                RO_SEGMENT
+            } else {
+                continue;
+            };
+            let step = step.div_ceil(page) * page;
+            let lo = bias.wrapping_add(usize::try_from(p.p_vaddr).expect("地址"));
+            let start = lo & !(page - 1);
+            let end = (lo + usize::try_from(p.p_memsz).expect("大小")).next_multiple_of(page);
+            // 边界照虚拟地址对齐到段长：起止之间有几个边界，就切成几段加一。
+            let want = 1 + (end - 1) / step - start / step;
+            let got = mine
+                .iter()
+                .filter(|m| m.0 >= start && m.1 <= end)
+                .filter(|m| {
+                    if code {
+                        m.2.contains('x')
+                    } else {
+                        m.2.contains('r') && !m.2.contains('w') && !m.2.contains('x')
+                    }
+                })
+                .count();
+            assert!(
+                got >= want,
+                "{start:#x}-{end:#x}（{}）该切成 {want} 段，maps 里只有 {got} 段",
+                if code { "代码" } else { "只读" }
+            );
+            code_split |= code && want > 1;
+            want_total += want;
         }
-        assert!(code > 1, "maps 里程序的代码映射只有 {code} 段");
-        assert!(ro > 1, "maps 里程序的只读映射只有 {ro} 段");
-        assert!(
-            code + ro >= pieces,
-            "maps 里程序的代码+只读映射只有 {code}+{ro} 段，切的是 {pieces} 段"
+        assert!(code_split, "代码段比一段长，maps 里该切成至少两段");
+        assert_eq!(
+            pieces, want_total,
+            "交回的段数和照程序头算的对不上（纯只读的装载段 {ro_loads} 段）"
         );
+        // x86_64 上 GNU ld（默认 `-z separate-code`）、lld 都把 `rodata` 单放一段纯只读的装载段，这里一定核对到了它。
+        #[cfg(target_arch = "x86_64")]
+        assert!(ro_loads > 0, "x86_64 上该有一段纯只读的装载段");
     }
 }

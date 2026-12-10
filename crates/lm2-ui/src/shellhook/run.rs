@@ -141,6 +141,8 @@ pub fn run(
     texts: &Texts<'_>,
     kept: &mut dyn FnMut(&Session),
 ) -> Result<(), String> {
+    // 不是 shell 的作业：前台到了别人的组不去抢（`term/front.rs`，CI-1c）。
+    crate::term::front::not_a_job();
     let env = |name: &str| std::env::var(name).ok();
     let config = super::paste::config()?;
     // 颜色照上次全屏界面记下的终端颜色（没有的照 16 色那一套）。这里不问终端：问了要等它回，回话晚到的会漏给 shell。

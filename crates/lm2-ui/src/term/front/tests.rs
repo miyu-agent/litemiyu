@@ -32,8 +32,13 @@ fn only_a_front_lost_while_held_is_stolen() {
         classify(Some(pid(300)), me, true, Some(me), Some(pid(7)), ours),
         Front::Stolen
     );
-    // CI-1c：拿着的时候前台到了同一个会话里别人的组（shell 的别的作业、shell 集成接着那一句的 `say`，500）：不是被我们起的
-    // 命令抢的，不抢。
+    // CI-3：是作业的（全屏界面这些）拿着的时候前台到了别的组（500）一律算抢，认不认得出是我们起的都一样：编辑器、命令里的
+    // `zsh -i` 退出得慢一拍时，组里还有进程、开组的那个已经收走了，认不出来。
+    let job = |front: Option<Pid>| classify(front, me, true, session, parent, |_| true);
+    assert_eq!(job(Some(pid(500))), Front::Stolen);
+    assert_eq!(job(Some(pid(100))), Front::Away, "外面的 shell 照旧不算");
+    // CI-1c：不是作业的（shell 集成留着的进程）拿着的时候前台到了同一个会话里别人的组（接着那一句的 `say`，500）：不是被我们
+    // 起的命令抢的，不抢；我们起的照旧拿回。
     assert_eq!(at(Some(pid(500)), true), Front::Away);
 }
 

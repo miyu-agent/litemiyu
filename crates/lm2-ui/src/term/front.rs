@@ -32,9 +32,13 @@
 //! 所以记着「上一次看的时候前台是我们的」（[`HELD`]），被继续（`SIGCONT`，处理函数当场记下）、自己挂起（`Ctrl+Z`，[`release`]）
 //! 以后清掉，起来时没看到前台是我们的也是没拿着；没拿着的时候前台不是我们，一律当外面的人拿着（[`Front::Away`]），照原来的
 //! 规矩碰终端就停住，等人 `fg`，不去抢：人用 `litemiyu &`、`bg` 放到后台以后前台开着的 `vim`、`less`、另一个 litemiyu 都不碰。
-//! 前台是会话的头那一组（外面的 shell 自己）、父进程那一组（启动我们的 shell）的也一律不算抢，当保险。前台是同一个会话里别人的
-//! 组也不算抢、之后不再算拿着（CI-1c）：只认我们起的（`started_by_us`：组里没人了，或者开这一组的是我们的子孙）。shell 集成留着的
-//! 进程原来照拿过前台就抢，接着那一句的 `say`、shell 的别的作业在前台时，它的子进程一退出它就去抢。
+//! 前台是会话的头那一组（外面的 shell 自己）、父进程那一组（启动我们的 shell）的也一律不算抢，当保险。
+//!
+//! shell 集成留着的进程（`not_a_job`）不是 shell 的作业：一句说完它还在，接着那一句的 `say`、shell 的别的作业照常在前台，它
+//! 原来照「拿过前台」就抢，子进程一退出就去抢（CI-1c）。它只认我们起的组（`started_by_us`：组里没人了，或者开这一组的是我们的
+//! 子孙），同一个会话里别人的组照 [`Front::Away`] 不碰。全屏界面这些是作业的照旧：拿着的时候前台到了别的组都算抢。原来连它们
+//! 一起只认我们起的、前台到了别人手里就不再算拿着（CI-1c 的头一版），编辑器、工具命令里的 `zsh -i` 退出得慢一拍时（组里还有
+//! 进程、开组的那个已经收走了），头一眼认不出是我们的，之后也不再看，GitHub 的 macOS 上拿不回前台的那一条红了（CI-3）。
 //!
 //! 起帮手的 shell：先 `/bin/sh`，没有的（Android 上的终端环境、busybox 装在别处的设备）照 `PATH` 找 `sh`。都起不来、拿不回来的，
 //! 在屏幕最下面一行留一句说明（`terminal.rs` 的 `cannot_take_back`），读按键的线程先不读终端，收到要结束的信号照常退。
@@ -155,6 +159,7 @@ pub fn look() -> Front {
         Err(_) => return Front::Ours,
     };
     let held = HELD.load(Ordering::SeqCst);
+    let leftover = NOT_A_JOB.load(Ordering::SeqCst);
     let found = if front == Some(me) {
         Front::Ours
     } else {
@@ -164,16 +169,22 @@ pub fn look() -> Front {
             held,
             getsid(None).ok(),
             getppid().and_then(|p| getpgid(Some(p)).ok()),
-            started_by_us,
+            |front| !leftover || started_by_us(front),
         )
     };
-    match found {
-        Front::Ours => HELD.store(true, Ordering::SeqCst),
-        // 前台到了别人手里（同一个会话里 shell 的别的作业、接着那一句的 `say`）：不再算拿着，之后不去抢。
-        Front::Away if held && front.is_some() => HELD.store(false, Ordering::SeqCst),
-        Front::Away | Front::Stolen => {}
+    if found == Front::Ours {
+        HELD.store(true, Ordering::SeqCst);
     }
     found
+}
+
+/// 这个进程不是 shell 的作业（shell 集成留着的进程，`shellhook/run.rs` 起来时调）：前台到了同一个会话里别人的组不算抢
+/// （[`started_by_us`]）。
+static NOT_A_JOB: AtomicBool = AtomicBool::new(false);
+
+/// 记下这个进程不是 shell 的作业（[`NOT_A_JOB`]）。
+pub(crate) fn not_a_job() {
+    NOT_A_JOB.store(true, Ordering::SeqCst);
 }
 
 /// 前台组 `front` 是不是我们起的（[`Front::Stolen`] 只认这种）：组里已经没有进程了（抢了前台的命令退出了、编辑器的包装半路
@@ -227,7 +238,7 @@ fn own_group() -> Pid {
 }
 
 /// 照前台组 `front`（没有前台组的是 `None`）、我们的组 `me`、之前拿没拿着 `held`、会话的头 `session`、父进程那一组 `parent`、
-/// 那一组是不是我们起的（`ours`，要用时才问）分。
+/// 那一组算不算我们的（`ours`，要用时才问；是作业的一律算）分。
 fn classify(
     front: Option<Pid>,
     me: Pid,
@@ -241,8 +252,8 @@ fn classify(
     } else if !held || front.is_some() && (front == session || front == parent) {
         Front::Away
     } else if front.is_some_and(|front| !ours(front)) {
-        // 同一个会话里别人的组（shell 的别的作业、接着那一句的 `say`）：不是我们起的命令抢的，不碰（CI-1c，2026-12-10：
-        // shell 集成留着的进程原来照它抢，抢成了那一句被 `SIGTTOU` 停住，抢不成在终端最下面一行写「拿不回来」）。
+        // 不是作业的进程（shell 集成留着的进程）见前台在同一个会话里别人的组（接着那一句的 `say`、shell 的别的作业）：不是
+        // 我们起的命令抢的，不碰（CI-1c：原来照它抢，抢成了那一句被 `SIGTTOU` 停住，抢不成在终端最下面一行写「拿不回来」）。
         Front::Away
     } else {
         Front::Stolen
