@@ -1,1 +1,1 @@
-Edits {first} and {second} overlap in "{path}".
+Edits {first} and {second} overlap in "{path}": edit {first} matches lines {first_from}-{first_to} and edit {second} matches lines {second_from}-{second_to}.

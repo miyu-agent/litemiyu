@@ -1,0 +1,8 @@
+{
+  "_note": "Command-line words added by litemiyu2 (not in resources/tui/cli). not_yet: temporary development state in stage 1, printed when a command or option that has not been moved over yet is used; the old program has no such sentence. acp.effort, acp.effort_default: the \"thinking effort\" config option of litemiyu acp (2026-11-25, helper 22; same words as the full-screen /effort box, effort.loading_title and effort.default).",
+  "cli": {
+    "not_yet": "This feature is not connected yet (stage {stage})",
+    "acp.effort": "Thinking effort",
+    "acp.effort_default": "Inherit default"
+  }
+}

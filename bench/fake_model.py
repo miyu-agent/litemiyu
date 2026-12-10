@@ -10,8 +10,11 @@
 数据目录有两种（LM-9补，`home`）：
 - 没有目录（`catalog` 不给）：供应商 `fake` 指向 `127.0.0.1` 的假服务器，地址在本机，程序照「本机的服务」算（价格当 0、不取目录），
   缓存里没有模型目录。首次使用还没取到目录、只用本机模型的人是这个样子。
-- 缓存里有目录（`catalog` 给目录的原文，量尺、排函数用 `catalog.py` 造的那一份）：用户平常的样子。缓存目录里放
-  `models/models-dev.json` 和它的 `models-dev.meta.json`（刚取过），供应商写目录里认得的那一家（`catalog.BENCH_PROVIDER`，模型
+- 缓存里有目录（`catalog` 给目录的原文，量尺、排函数用 `catalog.py` 造的那一份）：用户平常的样子。2026-12-01（帮手一百一十八）起
+  程序的缓存里不放原文，只放用得到的几样（清单、认出的那一家的资料、答案、`meta`）：照这份配置用仓库里的 `catalog_seed`（`lm2-core`
+  的例子程序，和程序取到目录以后走的同一段代码，[`_seed`]）写好，量的时候程序不再去取。另外照旧放一份 `models/models-dev.json`
+  和它的 `models-dev.meta.json`（刚取过），给 2026.11 和以前的程序（`--release /usr/bin/litemiyu` 那一份）读；新程序开第一个会话时
+  当旧版本留下的缓存删掉（几个 `unlink`，算在它的第一个会话里）。供应商写目录里认得的那一家（`catalog.BENCH_PROVIDER`，模型
   `catalog.BENCH_MODEL`），地址指向 `127.0.0.2` 的假服务器：在本机的回环上、但不是程序认的「本机地址」（`127.0.0.1`、`localhost`、
   `::1`），照网上的供应商走——认目录里的那一家、查窗口和价格、底栏写花费，同真用的人。`[models.catalog]` 的地址指到 `127.0.0.1:9`
   （没人听）：缓存是刚取的，不到点不取；万一取了也连不出本机。
@@ -27,12 +30,59 @@ import time
 
 import catalog as fake_catalog
 
+# 仓库的根（`bench/` 的上一层）：备缓存的 `catalog_seed` 从这里编。
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SEEDER = []
+
+
+def _seeder():
+    """编 `catalog_seed`（`crates/lm2-core/examples/catalog_seed.rs`，这个进程里只编一次），交回程序的路径。"""
+    if not _SEEDER:
+        out = subprocess.run(
+            ["cargo", "build", "-q", "--example", "catalog_seed", "-p", "lm2-core", "--message-format=json"],
+            cwd=REPO,
+            check=True,
+            stdout=subprocess.PIPE,
+        ).stdout
+        exe = None
+        for line in out.decode().splitlines():
+            item = json.loads(line)
+            if item.get("reason") == "compiler-artifact" and item.get("target", {}).get("name") == "catalog_seed":
+                exe = item.get("executable") or exe
+        if not exe:
+            raise RuntimeError("catalog_seed 没编出来")
+        _SEEDER.append(exe)
+    return _SEEDER[0]
+
+
+def _seed(root, text):
+    """照 `root`（`LITEMIYU_HOME`）里的配置，把目录原文 `text` 抽好写进它的缓存（新程序的格式）。"""
+    subprocess.run([_seeder(), root], input=text.encode(), check=True)
+
 ANSWER = ["好的，", "这是本机假服务器的回答。"]
 
-# 说这句话的（排函数录「在 shell 里说一句」那一段用）：回一次工具调用，让程序把一条命令放到后台跑；别的请求（连同工具的结果、
-# 命令结束的通知）照旧回 [`ANSWER`]。
+# 说这句话的（排函数录「起一个后台命令、等它回报」那一段用，`tools/order.py` 第 ⑨ 段）：回一次工具调用，让程序把一条命令放到
+# 后台跑；别的请求（连同工具的结果、命令结束的通知）照旧回 [`ANSWER`]。
 BACKGROUND = "放到后台跑一下"
 BACKGROUND_COMMAND = "sleep 3; echo done"
+
+# 说这句话的（排函数录「派一个子代理、等它报回来」那一段用，`tools/order.py` 第 ⑧ 段）：主会话回一次 `subagent` 调用，交代的事
+# 是 [`SUBAGENT_TASK`]；子会话收到这件事回一次 `shell` 调用（跑 [`SUBAGENT_COMMAND`]），拿到结果以后说 [`ANSWER`] 那一句，这一句
+# 就是它的报告。主会话拿到派出去的结果、被报告叫醒的那两次都照旧回 [`ANSWER`]（报告里没有这两句话）。
+SUBAGENT = "派个子代理跑一下"
+SUBAGENT_TASK = "子代理：跑一下命令再说一句"
+SUBAGENT_COMMAND = "echo child-bench"
+
+# 说这句话的（排函数的「MCP 说一句、调一次」那一段、`mcp.py` 用）：回一次调用，调配置里的假 MCP 服务 `bench`（`fake_mcp.sh`）的
+# `echo`。
+MCP_CALL = "调一下 MCP 的工具"
+MCP_TOOL = "mcp__bench__echo"
+MCP_TEXT = "从服务回来的字"
+
+# 说这句话的（排函数排只读数据的「调一次 shell」那一段用）：回一次 `shell` 调用，跑 [`SHELL_COMMAND`]（不是高危命令，但每次调
+# `shell` 都先认一遍高危：认高危那一路读的只读数据要排进热区）。几样常见的写法（管道、`&&`、重定向、引号、`$` 变量）都带上。
+SHELL_CALL = "跑一下命令看看"
+SHELL_COMMAND = "ls -la . && find . -name '*.rs' | sort | head -n 20; grep -rn \"fn main\" . 2>/dev/null | wc -l; echo \"$HOME\" > /dev/null"
 
 # 收到请求以后等几秒再回（排函数的剧本设，量尺不设）：模型真回话总要等一会儿，等着的那几帧（转圈、计时、闪的字）才画得出来；
 # 立刻回的话，模拟器里有时一帧都没画就回完了，那几个函数时录时不录，清单跟着变（占用 四）。
@@ -49,31 +99,47 @@ def served():
         return _SERVED[0]
 
 
-def _background(request):
-    """这个请求的最后一条是不是用户说的 [`BACKGROUND`]。读不懂的请求不是。"""
+def _last_said(request, words):
+    """这个请求的最后一条是不是用户说的、带着 `words` 的话。读不懂的请求不是。"""
     try:
         last = json.loads(request)["messages"][-1]
     except (ValueError, KeyError, IndexError, TypeError):
         return False
-    return last.get("role") == "user" and BACKGROUND in json.dumps(last.get("content"), ensure_ascii=False)
+    return last.get("role") == "user" and words in json.dumps(last.get("content"), ensure_ascii=False)
+
+
+def _background(request):
+    """这个请求的最后一条是不是用户说的 [`BACKGROUND`]。"""
+    return _last_said(request, BACKGROUND)
+
+
+def _call(name, arguments):
+    """一次工具调用的那几段 SSE 事件。"""
+    usage = {"prompt_tokens": 120, "completion_tokens": 12, "total_tokens": 132}
+    call = {"index": 0, "id": "call_bench", "type": "function",
+            "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)}}
+    return [
+        {"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]}, "finish_reason": None}]},
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}], "usage": usage},
+    ]
 
 
 def _stream(request=b""):
     """一次回答的 SSE：几段字，最后报用量、`[DONE]`。`request` 的最后一条是用户说的 [`BACKGROUND`] 时，回的是一次工具调用
-    （`shell`，放到后台跑 [`BACKGROUND_COMMAND`]）。"""
+    （`shell`，放到后台跑 [`BACKGROUND_COMMAND`]）；是 [`SUBAGENT`] 时派一个子代理去办 [`SUBAGENT_TASK`]，是这件事（子会话的头一次
+    请求）时跑 [`SUBAGENT_COMMAND`]；是 [`MCP_CALL`] 时调 [`MCP_TOOL`]；是 [`SHELL_CALL`] 时跑 [`SHELL_COMMAND`]。"""
     usage = {"prompt_tokens": 120, "completion_tokens": 12, "total_tokens": 132}
     if _background(request):
         arguments = {"command": BACKGROUND_COMMAND, "description": "bench", "run_in_background": True}
-        call = {
-            "index": 0,
-            "id": "call_bench",
-            "type": "function",
-            "function": {"name": "shell", "arguments": json.dumps(arguments)},
-        }
-        events = [
-            {"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]}, "finish_reason": None}]},
-            {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}], "usage": usage},
-        ]
+        events = _call("shell", arguments)
+    elif _last_said(request, SUBAGENT):
+        events = _call("subagent", {"description": "bench", "prompt": SUBAGENT_TASK})
+    elif _last_said(request, SUBAGENT_TASK):
+        events = _call("shell", {"command": SUBAGENT_COMMAND, "description": "bench"})
+    elif _last_said(request, MCP_CALL):
+        events = _call(MCP_TOOL, {"text": MCP_TEXT})
+    elif _last_said(request, SHELL_CALL):
+        events = _call("shell", {"command": SHELL_COMMAND, "description": "bench"})
     else:
         events = [
             {"choices": [{"index": 0, "delta": {"role": "assistant", "content": piece}, "finish_reason": None}]}
@@ -131,7 +197,8 @@ def certificates(root):
     """在 `root` 下现造一个临时 CA 和它签的 `127.0.0.1`、`127.0.0.2` 的证书（P-256，两天就过期），交回 (证书, 私钥, 信任的证书文件)：
     信任的那一份是系统的证书库再加这个 CA。"""
     os.makedirs(root, exist_ok=True)
-    curve = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes")
+    # 写成具名的曲线：macOS 自带的 LibreSSL 默认把曲线参数整份写进私钥，rustls 认不了（OpenSSL 3 默认就是具名的）。
+    curve = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-pkeyopt", "ec_param_enc:named_curve", "-nodes")
     _openssl(
         "req", "-x509", *curve, "-keyout", "ca.key", "-out", "ca.pem", "-days", "2",
         "-subj", "/CN=LiteMiyu bench CA",
@@ -142,7 +209,8 @@ def certificates(root):
     with open(os.path.join(root, "server.ext"), "w") as out:
         out.write(f"basicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,IP:{REMOTE}\n")
     _openssl(
-        "x509", "-req", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+        # -sha256：macOS 自带的 LibreSSL 签发时默认用 SHA-1，rustls 不认（OpenSSL 3 默认就是 SHA-256）。
+        "x509", "-req", "-sha256", "-in", "server.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
         "-out", "server.pem", "-days", "2", "-extfile", "server.ext",
         cwd=root,
     )
@@ -205,6 +273,8 @@ def home(root, base_url, trusted=None, catalog=None):
                 '[models.catalog]\nurl = "http://127.0.0.1:9/api.json"\n'
             )
     if catalog is not None:
+        # 先写新格式的（写的时候会把旧版本留下的原文当旧缓存删掉），再放给旧程序读的原文。
+        _seed(root, catalog)
         # 照程序读缓存的路径：`<LITEMIYU_HOME>/cache/models/models-dev.json`（`Paths::model_cache`、`models::catalog::FILE`），
         # 旁边的 meta 记着刚取过（`fetched` 照程序的写法：UTC、毫秒、`Z`）。
         cache = os.path.join(root, "cache", "models")
@@ -222,3 +292,15 @@ def home(root, base_url, trusted=None, catalog=None):
     if trusted:
         env["SSL_CERT_FILE"] = trusted
     return env
+
+
+# 假 MCP 服务（`fake_mcp.sh`）就在这个文件旁边。
+FAKE_MCP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_mcp.sh")
+
+
+def add_mcp(root, log=None):
+    """往 [`home`] 摆好的数据目录 `root` 的配置里加一个标准输入输出的 MCP 服务 `bench`（[`FAKE_MCP`]，`/bin/sh` 起）。给了 `log` 的，
+    服务把收到的每一行记进那个文件。"""
+    words = ["/bin/sh", FAKE_MCP] + ([log] if log else [])
+    with open(os.path.join(root, "config", "config.toml"), "a") as out:
+        out.write(f"\n[mcp.bench]\ncommand = {json.dumps(words)}\n")

@@ -15,15 +15,17 @@ LiteMiyu follows the XDG convention and spreads its files over four directories.
 | `~/.cache/litemiyu/` | Cache | Any time; it is rebuilt automatically |
 | `~/.local/state/litemiyu/` | Input history and logs | Yes; you only lose the input history |
 
-The program itself is a single file wherever you installed it (for example `/usr/bin/litemiyu` or `~/.local/bin/litemiyu`). LiteMiyu keeps files nowhere else.
+The program itself is a single file wherever you installed it (for example `/usr/bin/litemiyu` or `~/.local/bin/litemiyu`); the [web search](skills-mcp.md#where-web-search-lives) skill released with it sits next to the program, not in the four directories below. Apart from these, LiteMiyu only keeps a few small runtime files in temporary directories; see [Temporary runtime files](#temporary-runtime-files) below.
+
+Directories LiteMiyu creates are accessible only to you (mode `700`), and files it creates are readable and writable only by you (mode `600`).
 
 ### Configuration: ~/.config/litemiyu/
 
 | File | Content |
 |---|---|
 | `config.toml` | All settings; see [Configuration](config.md) |
-| `secrets.toml` | Keys, one per line. Readable only by you (mode `600`) |
-| `prompt.md` | Your own prompt; absent if you never changed the prompt |
+| `secrets.toml` | Keys, one per line |
+| `prompt.md` | The prompt you changed. Absent if you never changed it, changed it back to the built-in one, or went back to the built-in one |
 | `skills/` | Your skills, one folder each |
 
 ### Data: ~/.local/share/litemiyu/
@@ -32,35 +34,53 @@ The program itself is a single file wherever you installed it (for example `/usr
 |---|---|
 | `sessions/<session ID>/` | One folder per session, with the session log, background command output and messages from other sessions |
 | `blobs/` | Larger pieces of session content (for example very long command output), shared between sessions |
-| `memory/` | Memory; see [Prompt, project instructions and memory](memory.md#memory) |
+| `memory/` | Memory; see [Prompt, profile and memory](memory.md#memory) |
 
-A session log is a text file in JSONL format (`000000000001.jsonl`), one event per line.
+A session's folder mainly holds three files:
+
+| File | Contents |
+|---|---|
+| `log.jsonl` | The session log, a text file in JSONL format, one event per line |
+| `meta.json` | The session's title, preset, last use and so on. When this file is damaged, LiteMiyu works it out again from `log.jsonl` |
+| `lock` | Keeps one session from being opened in two windows at once |
 
 ### Cache: ~/.cache/litemiyu/
 
 | Path | Content |
 |---|---|
 | `models/` | The model catalog downloaded from models.dev, and each provider's model list |
-| `skills/` | The built-in skill `skill-creator` |
+| `skills/` | The built-in skills `skill-creator` and `web` (`web` also holds two scripts, `web-search.sh` and `web-fetch.sh`) |
 | `mcp/` | The tool lists of your MCP servers |
+| `tui/pasted/` | Pasted images not sent yet; deleted on exit. Images pasted with `Ctrl+V` in [shell integration](shell.md) go in `tui/pasted/<shell pid>/` and are cleaned up by the same rules after that shell exits. Images left behind when LiteMiyu did not exit normally are cleaned up at a later start, once that process is gone and they have not changed for a day. On Linux and BSD an image read from the clipboard is first written to `tui/.clip-<pid>-<n>` and moved into `tui/pasted/` once accepted; one that is not accepted is deleted at once, and one left behind when LiteMiyu did not exit normally is cleaned up at a later start, once that process is gone |
+| `tui/edit/` | Drafts for the external editor opened with `Ctrl+G`; when the editor fails, what you wrote stays here |
 
 ### State: ~/.local/state/litemiyu/
 
 | Path | Content |
 |---|---|
 | `history.jsonl` | What you typed into the input box; `↑` and `Ctrl+R` use it |
-| `journal.jsonl` | A record of configuration changes: which setting changed when |
-| `logs/mcp-<server>.stderr` | What MCP servers printed to standard error |
+| `logs/mcp-<server>.stderr` | What MCP servers printed to standard error. Over 1 MiB, it is renamed to `mcp-<server>.stderr.old` (replacing the previous one) and a new file is started, so one server keeps about 2 MiB at most |
+| `mcp/<server>/` | The working directory of a running MCP server |
+| `models/learned.json` | Context windows learned from providers' error messages |
+| `shellhook/` | Records for [shell integration](shell.md), such as which session each terminal uses and the blocks pasted onto its command line with `Ctrl+V` (`<terminal token>.pasted`). They are cleaned up after the shell of that terminal exits |
 | `crash.log` | A record written when the program crashes; absent if it never has |
+| `keychain-fallback.log` | macOS only: when the child process that reads the Keychain could not start or failed, and the Keychain was read inside the conversation instead, the time and the reason are written here (see [Troubleshooting](troubleshooting.md#the-tls-certificate-couldnt-be-verified)); absent if that never happened |
+| `settings-fallback.log` | When the settings screen could not be started as a separate process and was opened inside the conversation instead, the time and the reason are written here (see [Commands](commands.md#config)); absent if that never happened |
 
-In addition, every open window puts a `litemiyu-<some characters>.sock` into `$XDG_RUNTIME_DIR`; other windows use it to wake this one when they send it a message. The file is removed when the window closes.
+### Temporary runtime files
+
+| File | Contents |
+|---|---|
+| `$XDG_RUNTIME_DIR/litemiyu-<some characters>.sock` | One per open window; other windows use it to wake this one when they send it a message. Removed when the window closes. When `XDG_RUNTIME_DIR` is not set, cannot be used, or its path is too long, it goes into `litemiyu-<user id>/` under the temporary directory (`$TMPDIR`, `/tmp` by default). When neither place fits, the file is not used and the window checks for new messages every 5 seconds instead; messages still arrive, only more slowly, and nothing is shown |
+| `$XDG_RUNTIME_DIR/litemiyu-shellhook-<some characters>.sock` | One per terminal while shell integration waits for background commands or loops; the next sentence in the same terminal reaches the waiting process through it. Removed when the process exits. Three places are tried in order: `$XDG_RUNTIME_DIR`; `litemiyu-<user id>/` under `LITEMIYU_HOME` when it is set; `/tmp/litemiyu-<user id>/`. LiteMiyu creates the last two directories so that only you can access them; an existing directory that is a symbolic link, is owned by another user, or is accessible to other users is not used. The full path of the socket file can be at most 107 bytes on Linux and 103 bytes on macOS; a place where it would be longer is not used |
+| `$TMPDIR/litemiyu-shellhook-typed.<terminal token>` | Used by shell integration to put the keys you typed during an answer back on the command line; deleted once they are put back |
 
 ## Changing the locations
 
 - With `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` or `XDG_STATE_HOME` set, the corresponding directory moves to `litemiyu/` under the location that variable names.
 - With `LITEMIYU_HOME` set, all four kinds of files go under that directory, in the subdirectories `config/`, `data/`, `cache/` and `state/`.
 
-`LITEMIYU_HOME` is handy for experiments: to try a configuration without touching the one you use every day, run it like this and delete the directory when you are done:
+`LITEMIYU_HOME` is handy for trying things out: to try a configuration without touching the one you use every day, run it like this and delete the directory when you are done:
 
 ```bash
 LITEMIYU_HOME=/tmp/litemiyu-test litemiyu
@@ -92,4 +112,4 @@ If you only want to take the configuration and not the sessions, copying `~/.con
 
 ## Relation to Miyu
 
-LiteMiyu's data is completely separate from [Miyu](https://github.com/miyu-agent/miyu)'s: it does not read Miyu's sessions or memory and writes nothing into Miyu's data directory. The one connection is importing providers from Miyu (once automatically on first use, and later by hand with `Import from Miyu…` in the settings screen), which only reads Miyu's configuration file and copies the providers over; see [Models and providers](models.md#importing-from-miyu).
+LiteMiyu's data is completely separate from [Miyu](https://github.com/miyu-agent/miyu)'s: it does not read Miyu's configuration, sessions or memory and writes nothing into Miyu's data directory.

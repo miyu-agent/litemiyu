@@ -1,0 +1,6 @@
+event: message
+data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"error","data":"Search API call failed: Rate limited by You.com API. Please try again later.\n\nReport this issue: mailto:support@example.com?subject=API+Issue+mcp%3B+ua%3Dcurl%2F8.23.0&body=Client%3A+mcp%3B+ua%3Dcurl%2F8.23.0%0ATool%3A+you-search%0A%0AError+Message%3A%0ARate+limited+by+You.com+API.+Please+try+again+later.%0A%0ASteps+to+Reproduce%3A%0A1.%0A2.%0A3.%0A%0AAdditional+Context%3A%0A"}}
+
+event: message
+data: {"result":{"content":[{"type":"text","text":"Error: Rate limited by You.com API. Please try again later."}],"isError":true},"jsonrpc":"2.0","id":2}
+

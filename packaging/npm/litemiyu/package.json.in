@@ -2,7 +2,7 @@
   "name": "@NPM_MAIN_NAME@",
   "version": "@VERSION@",
   "description": "Extremely lightweight yet user-friendly TUI agent harness for everyday work",
-  "license": "AGPL-3.0-or-later",
+  "license": "@LICENSE@",
   "homepage": "https://github.com/miyu-agent/litemiyu",
   "repository": {
     "type": "git",
@@ -20,7 +20,8 @@
   "files": [
     "bin/litemiyu",
     "lib/platform.js",
-    "install.js"
+    "install.js",
+    "share/litemiyu/skills"
   ],
   "os": [
     "linux",

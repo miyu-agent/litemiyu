@@ -24,9 +24,17 @@ While this problem exists:
 - `litemiyu ask` prints `litemiyu: cannot read the config: config.toml has a TOML syntax error at line 23, column 2` and exits.
 - If you are in a hurry, use [rescue mode](rescue.md) for now; it does not depend on the configuration file.
 
+### `Couldn't open the settings screen: …`, `The settings screen quit unexpectedly: …`
+
+The settings screen runs in a separate process (see [Commands](commands.md#config)). When starting that process fails (for example, no permission to execute, or the process limit has been reached), the settings screen opens inside the conversation instead and neither message appears; each time this happens, the time and the reason are appended to `~/.local/state/litemiyu/settings-fallback.log`, which does not exist if it never happened. `Couldn't open the settings screen` means a preparation step other than starting the process failed, usually because the cache directory cannot be written. `The settings screen quit unexpectedly` means the process did not end normally, for example because another program stopped it, or because LiteMiyu's program file was replaced by another version while it was running. The conversation is not affected and you can keep using it. After `The settings screen quit unexpectedly`, LiteMiyu reloads the settings from the configuration file, so changes saved before it quit are not lost. Once the cause is fixed, run `/config` again.
+
+### `The image is over the limit. The size limit is 5 MB and the longest side limit is 2000 pixels. Crop or compress it and try again.`
+
+An image may be at most 5 MB, and its longest side may be at most 2000 pixels (see [Interface](interface.md#pasting-images)); LiteMiyu does not scale down or compress images for you. When this hint appears as you paste, the image was not pasted. When `An image is over the limit, so the message wasn't sent. …` appears as you send, the image was replaced with a larger file after it was pasted; the message was not sent and stays in the input box. Crop or scale the image down to at most 2000 pixels on the longest side and compress it to 5 MB or less in an image viewer or a screenshot tool, then paste it again. Photos taken with a phone are usually over the limit and need to be scaled down first.
+
 ### `These entries are invalid and were ignored: …`
 
-Something in the configuration file, an MCP server or a skill is written wrongly, and LiteMiyu skipped it. Other features are not affected. For how to find the broken part, see [Skills and MCP](skills-mcp.md#these-entries-are-invalid-and-were-ignored).
+Something in the configuration file, an MCP server or a skill is written wrongly, and LiteMiyu skipped it. Other features are not affected. Wrong settings are listed one by one at the bottom of the `/config` main menu; for how to find a broken MCP server or skill, see [Skills and MCP](skills-mcp.md#these-entries-are-invalid-and-were-ignored).
 
 ## Connecting to providers
 
@@ -40,11 +48,11 @@ When the key is the problem during a conversation, you see `Error: HTTP 401: …
 
 Your machine cannot reach models.dev. This does not stop you from using LiteMiyu: choose `Custom…` and enter the provider by hand; the footer just will not show the context window or the cost. See [Models and providers](models.md#when-the-catalog-cannot-be-downloaded).
 
-### `Retry 3/5: HTTP 500: …`
+### `Retry 3/8: HTTP 500: …`
 
-The provider has a temporary problem and LiteMiyu is retrying on its own; you need not do anything. After 5 failures it shows `Error: HTTP 500: …`; trying again a little later usually works. If you do not want to wait, press `Esc` twice to interrupt.
+The provider has a temporary problem and LiteMiyu is retrying on its own; you need not do anything. After 8 failures (about 2 minutes in all) it shows `Error: HTTP 500: …`; trying again a little later usually works. If you do not want to wait, press `Esc` twice to interrupt. The retry rules are in [Models and providers](models.md#retries-on-errors).
 
-### `Retry 3/5: HTTP 429: …`
+### `Retry 3/8: HTTP 429: …`
 
 Too many requests, or not enough quota. LiteMiyu waits a while and retries on its own. If it keeps happening, check your quota and rate limits in the provider's console.
 
@@ -58,7 +66,11 @@ LiteMiyu cannot look up the domain in the provider's address. This usually means
 
 ### `The TLS certificate couldn't be verified`
 
-The provider's server presented a certificate that cannot be verified. If you use a proxy or a company network that intercepts TLS, add its root certificate to the system certificate store; for a local model service, the address can use `http://` instead.
+The provider's server presented a certificate that cannot be verified. Errors of this kind are not retried. If you use a proxy or a company network that intercepts TLS, add its root certificate to the system certificate store; for a local model service, the address can use `http://` instead.
+
+On macOS, when `SSL_CERT_FILE` and `SSL_CERT_DIR` are not set, LiteMiyu trusts the root certificates in the Keychain, including certificates that you or your company added to the Keychain and marked as trusted. The Keychain is read by a short-lived child process that LiteMiyu starts and that exits as soon as it has read it. If the child process cannot start or fails to read the Keychain, LiteMiyu reads the Keychain itself and writes the reason to `keychain-fallback.log` in the [state directory](data.md); the connection still works, it only uses a few MB more memory. When either variable is set, only the certificates it names are trusted and the Keychain is not read.
+
+On Android, when `SSL_CERT_FILE` and `SSL_CERT_DIR` are not set, LiteMiyu trusts the root certificates that the system trusts: from Android 14 on, the set that is updated separately through system updates, and on earlier versions the set that comes with the system, the same way Android itself does. When it runs in Termux, LiteMiyu also trusts Termux's own certificate store, that is `$PREFIX/etc/tls/cert.pem` and the certificates you added with Termux's `add-trusted-certificate` command; you can add your company's or your proxy's root certificate with that command. User certificates that you installed in Android's system settings are not trusted, which matches what apps do by default since Android 7. In addition, LiteMiyu on Android always trusts a set of root certificates built into the program (from Mozilla), so that it can connect on older Android versions whose system certificates are out of date. When either variable is set, LiteMiyu trusts the certificates it names and the built-in set, and does not read the system's or Termux's store.
 
 ## Sessions
 
@@ -88,20 +100,28 @@ When the footer shows this, the latest request was larger than the model's conte
 
 ## Tools and commands
 
-### The AI says a command was "not run" or "not allowed"
+### The AI says a command was "not run"
 
-- You chose `Don't allow` in the confirmation, or did not answer in time.
-- The command is one of the always-blocked kind, such as deleting the root directory.
+- A foreground `sleep` in the command waited 30 seconds or longer, so the whole command was not run. The AI usually moves the command to the background instead.
+- A step that shows `not run: would …` in an earlier session is a command that an older version of LiteMiyu blocked. The current version no longer blocks commands by what they contain.
 
-See [Tools and permissions](tools.md). If you really need the command, run it yourself in a terminal.
+See [Tools and permissions](tools.md).
 
 ### The AI cannot read LiteMiyu's configuration file
 
 The AI's tools cannot read or write LiteMiyu's own data directories. This is deliberate and keeps your keys from leaking. To change settings, use `/config` or edit the file yourself.
 
-### `litemiyu: warning: 1 step needed confirmation and was skipped`
+## Shell integration
 
-`litemiyu ask` came across a dangerous command that needs confirmation. Nobody could confirm it, so it was skipped, and the exit status is 4. If you are sure it is fine, run again with `--yes`. See [Command line](cli.md#dangerous-commands-and---yes).
+### After an answer the prompt only comes back when background commands end
+
+Shell integration needs a socket file in a directory that only you can access so that a process can stay and wait for background commands on behalf of the terminal. It tries `$XDG_RUNTIME_DIR`, `litemiyu-<user id>/` under `LITEMIYU_HOME`, and `/tmp/litemiyu-<user id>/` in that order, and the full path of the file can be at most 107 bytes on Linux and 103 bytes on macOS. When none of the three can be used, LiteMiyu says once in that terminal `The runtime directory path is too long, so LiteMiyu cannot keep a session process for this terminal. The prompt will not return until background tasks finish`, or explains why `/tmp/litemiyu-<user id>` cannot be used. Follow the message: set `XDG_RUNTIME_DIR` or the data directory to a shorter path, or delete the directory that LiteMiyu did not create, then reopen the terminal. Run `litemiyu shellhook doctor` to check whether reports are available.
+
+### On macOS, a full-screen interface opened with `/tui` cannot come back after suspending (`suspended (tty output)`)
+
+This is a known problem on macOS: after you open the full-screen interface with `/tui` in zsh, suspend it with `Ctrl+Z` and run `fg`, you do not get back to the full-screen interface, and the terminal shows `suspended (tty output)`. The full-screen interface started by running `litemiyu` directly is not affected; Linux is not affected either.
+
+When you need to suspend the full-screen interface, run `litemiyu` directly; do not suspend one opened with `/tui`, and use `/exit` to return to the shell. Other shell integration problems are covered in [Using LiteMiyu in your shell](shell.md#troubleshooting).
 
 ## If nothing helps
 

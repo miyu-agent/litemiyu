@@ -1,33 +1,51 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "xtask"]
+members = ["crates/lm2-net", "crates/lm2-json", "crates/lm2-core", "crates/lm2-ui", "crates/lm2-testkit", "crates/lm2", "crates/lm2-migrate", "crates/lm2-macmem", "xtask"]
 
 [workspace.package]
-version = "2026.11.3"
+version = "2026.11.2"
 edition = "2024"
-rust-version = "1.97"
 license = "AGPL-3.0-or-later"
 publish = false
 
-# 照 Miyu 的规矩（Miyu 仓库 Cargo.toml、AGENTS.md「代码的规矩」）。
 [workspace.lints.rust]
 unsafe_code = "forbid"
-unused_must_use = "deny"
-missing_docs = "warn"
 
 [workspace.lints.clippy]
-let_underscore_must_use = "deny"
-unused_result_ok = "deny"
-unwrap_used = "deny"
-missing_errors_doc = "warn"
-missing_panics_doc = "warn"
+all = { level = "warn", priority = -1 }
 
-# 发出去的、量尺量的都是这一份：整个程序一起优化、一份代码单元、照体积优化（同 Miyu）。
-# 崩了直接退出（项目主人 2026-11-12 定，docs/00-设计.md 第九节）：一个进程一个窗口，后台任务崩了界面还活着比退出更糟；
-# 展开表不要了。还原终端的钩子照旧先跑。测试是 dev 配置，照旧展开。
+[workspace.dependencies]
+lm2-net = { path = "crates/lm2-net" }
+lm2-json = { path = "crates/lm2-json" }
+lm2-core = { path = "crates/lm2-core" }
+lm2-ui = { path = "crates/lm2-ui" }
+lm2-macmem = { path = "crates/lm2-macmem" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = { version = "1.16", features = ["std"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "termios", "stdio", "fs", "process"] }
+unicode-width = "0.2"
+signal-hook = { version = "0.3", default-features = false }
+# 成块地找字节（SIMD）：拼请求时拆日志的每一行找字符串的结尾（lm2-json 的 raw）。pulldown-cmark 本来就带着同一版，不多一个包。
+memchr = "2"
+# 只给测试用的（不进程序）：
+lm2-testkit = { path = "crates/lm2-testkit" }
+serde_json = "1"
+vt100 = "0.16"
+portable-pty = "0.9"
+
+# 同 litemiyu 发版的编法，数才比得上。
 [profile.release]
 lto = "fat"
 codegen-units = 1
 opt-level = "s"
 strip = true
 panic = "abort"
+
+# 日常界面那一轮几乎不走的包编得更小（2026-11-27 帮手五十四，量过的才写进来）：`lm2` 是命令行的入口（`ask`、ACP、shell 集成、
+# 帮助），全屏界面只走它的 `main`；`similar` 只在点开差异、文件修改页时算。整个程序是 fat LTO，按包的档位照样生效：这两个包
+# 的函数带着 `minsize` 进链接时优化，别的包的函数大小不变（第八节的表）。画帧、Markdown、拼请求、JSON、TLS 的包不动。
+[profile.release.package.lm2]
+opt-level = "z"
+
+[profile.release.package.similar]
+opt-level = "z"

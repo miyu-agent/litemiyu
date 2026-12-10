@@ -8,7 +8,7 @@
 
 LiteMiyu 的配置保存在一个文件里：`~/.config/litemiyu/config.toml`。修改它有两种方法：
 
-- **配置界面**（推荐）：在界面里运行 `/config`，或者在终端里运行 `litemiyu config`。改动会立即写进配置文件。
+- **配置界面**（推荐）：在界面里运行 `/config`，或者在终端里运行 `litemiyu config`。改动会立即写进配置文件。在界面里打开的配置界面也是在单独的进程里运行的，关上时这个进程退出，改动在关上时用到当前的对话上（见[命令](commands.md#config)）。
 - **直接编辑文件**：用任何编辑器修改 `config.toml`。有几项只能用这种方法修改，下面会标出来。修改之后重新启动 LiteMiyu 生效。
 
 密钥单独保存在旁边的 `secrets.toml` 里，`config.toml` 里只写引用，所以把 `config.toml` 给别人看、放进自己的 dotfiles 仓库都不会泄露密钥。
@@ -21,9 +21,10 @@ LiteMiyu 的配置保存在一个文件里：`~/.config/litemiyu/config.toml`。
 
 | 页 | 内容 |
 |---|---|
-| `通用` | 显示、新会话、会话、终端界面、时间线、交互、权限、压缩 |
+| `通用` | 显示、新会话、会话、终端界面、时间线、交互、压缩 |
 | `外观` | 配色方案、图标 |
 | `供应商和模型` | 供应商、默认模型，见[模型和供应商](models.md) |
+| `提示词` | AI 提示词、用户提示词（用户身份），见[提示词、用户身份和记忆](memory.md) |
 | `预设` | 新建、编辑、删除预设，见[预设](presets.md)。默认预设在 `通用` 页设置 |
 | `MCP` | MCP 服务的状态、开关。配置了 MCP 服务才有这一页，见[技能和 MCP](skills-mcp.md) |
 | `技能` | 技能的说明、开关 |
@@ -56,19 +57,18 @@ keys = "arrows"
 |---|---|---|---|
 | `界面语言` | `ui.language` | `auto` | `auto`（跟随系统）、`zh`、`en`。重启后生效 |
 | `默认预设` | `sessions.default` | `full` | 新会话没有另外指定时使用的预设：`full`（全部功能）、`bare`（无功能），或者你自己定义的预设的名称，见[预设](presets.md)。只影响之后新开的会话 |
-| `提示词` | （单独的文件） | 内置 | 用编辑器打开 `prompt.md`，见[提示词、项目说明和记忆](memory.md#提示词) |
 | `后台命令最长运行时间` | `jobs.max_running` | `30m` | AI 放到后台的命令最多运行多久，范围 1 分钟到 2 小时。写成 `30m`、`2h` 这样 |
 | `侧边栏最近会话` | `tui.sidebar_sessions` | `8` | 侧边栏列出几个会话，`0` 表示不显示。范围 0 到 100 |
 | `侧边栏跳转消息` | `tui.sidebar_jumps` | `8` | 侧边栏列出你说过的几句话，`0` 表示不显示。范围 0 到 100 |
+| `动画刷新间隔` | `tui.animation_interval_ms` | `120` | 等待模型回应时，转圈、状态行流光等动画每隔多少毫秒更新一次。数值越小动画越流畅，占用的 CPU 越多。范围 40 到 1000 |
 | `自动折叠时间线` | `tui.timeline_fold` | `true` | 回答完成后，把这一轮的步骤折叠成一行 |
 | `展开思考` | `tui.timeline_expand_thought` | `false` | 思考的内容默认显示全文，而不是只显示预览 |
 | `展开命令` | `tui.timeline_expand_command` | `false` | 命令的输出默认显示全文 |
 | `展开编辑` | `tui.timeline_expand_edit` | `false` | 文件改动的差异默认显示全文 |
-| `时间线区域高度限制` | `tui.timeline_limit_live` | `true` | 进行中的步骤只显示最新的几行 |
+| `时间线区域高度限制` | `tui.timeline_limit_live` | `false` | 打开以后，进行中的步骤只显示最新的几行；关闭时全部展开 |
 | `思考预览行数` | `tui.timeline_thought_rows` | `15` | 思考进行中显示最新的几行。范围 3 到 60 |
 | `命令预览行数` | `tui.timeline_preview_rows` | `10` | 命令的输出最多预览几行。范围 3 到 60 |
 | `按键模式` | `tui.keys` | `vim` | `vim` 或者 `arrows`（方向键），见[界面和按键](interface.md#按键模式vim-和方向键) |
-| `确认超时` | `permission.confirm.timeout` | `300` | 高危命令的确认框等你多少秒，超时自动拒绝。`0` 表示一直等。范围 0 到 86400 |
 | `压缩触发线` | `compaction.line` | `85` | 上下文用到窗口的百分之几时自动压缩，范围 20 到 95。窗口比较小的模型要给回答留出空间，实际会更早压缩 |
 | `预压缩` | `compaction.prepare` | `true` | 上下文快满时在后台提前准备好摘要，到触发线时直接换上，不用停下来等 |
 
@@ -81,6 +81,26 @@ keys = "arrows"
 | `图标` | `tui.icons` | `nerd` | `nerd`（Nerd Font 图标）或者 `plain`（普通字符） |
 
 LiteMiyu 没有可以切换的主题。界面的颜色是根据终端的前景色和背景色算出来的，所以换了终端的配色，LiteMiyu 的颜色也跟着变。
+
+终端不回答颜色查询时，LiteMiyu 在支持真彩色的终端里使用内置的 Tokyo Night 配色：`明暗` 是 `auto` 时使用深色的一套，选了 `dark`、`light` 的按选择的使用。`背景填充` 关掉时，或者终端不支持真彩色时，界面的文字改用终端自己的 16 种颜色，以便在任何背景上都看得清。
+
+### 提示词
+
+| 界面上的名字 | 键 | 说明 |
+|---|---|---|
+| `提示词` | （单独的文件 `prompt.md`） | 每个会话开头交给 AI 的一段话，内置的是空的。按 `Enter` 在大窗口里修改，`d` 恢复成内置的，见[提示词、用户身份和记忆](memory.md#提示词) |
+| `用户名称` | `profile.name` | AI 平时对你的称呼，最多 64 个字符 |
+| `期望回复语言` | `profile.preferred_reply_language` | AI 默认使用哪种语言回复，最多 64 个字符。不设时不告诉 AI |
+| `具体描述` | `profile.about` | 你想让 AI 了解的关于你的信息，可以写几行，最多 2000 个字符 |
+
+三项用户身份都没有默认值，不填写时不交给 AI。配置文件里写成：
+
+```toml
+[profile]
+name = "小林"
+preferred_reply_language = "简体中文"
+about = "写 Rust 的独立开发者"
+```
 
 ### 供应商和模型
 
@@ -108,9 +128,9 @@ chat = "deepseek/deepseek-chat"
 | 键 | 说明 |
 |---|---|
 | `name` | 界面上显示的名字。没有填写时使用模型目录里的名字，目录里也没有就显示 ID |
-| `driver` | 接口：`openai-chat`、`anthropic`、`openai-responses`。模型目录里有的供应商可以不写 |
+| `driver` | 接口：`openai-chat`、`anthropic`、`openai-responses`。模型目录里有的供应商可以不写。这个版本不再支持 `acp`，见[把别的 agent 当作模型](models.md#把别的-agent-当作模型) |
 | `base_url` | 接口的地址。模型目录里有的供应商可以不写 |
-| `key` | 密钥的引用：`{ secret = "名字" }` 指向 `secrets.toml` 里的一行，`{ env = "变量名" }` 从环境变量读取。没有填写时请求不带认证 |
+| `key` | 密钥的引用：`{ secret = "名字" }` 指向 `secrets.toml` 里的一行，`{ env = "变量名" }` 从环境变量读取。没有填写时请求不带认证。用 `{ env = … }` 引用的环境变量不会传给 AI 运行的命令，AI 无法从命令里读到它 |
 | `catalog` | 这家对应模型目录里的哪一家。例如一个只转发 DeepSeek 的中转站可以写 `catalog = "deepseek"`，这样模型的窗口和价格就按照 DeepSeek 的来计算 |
 | `local` | 是不是本机运行的模型服务（价格按 0 计算）。没有填写时按地址判断：地址在本机就是 |
 
@@ -125,13 +145,15 @@ chat = "deepseek/deepseek-chat"
 | `temperature` | 温度，0 到 2。没有填写时不发送 |
 | `reasoning` | 这个模型有哪几档思考程度，例如 `["low", "medium", "high"]`。只能在文件里写 |
 | `catalog` | 这个模型对应模型目录里的哪一个，写成 `供应商/模型`。只能在文件里写 |
+| `added` | 这个模型是你自己添加的（配置界面里按 `n` 添加时自动写上）。写了 `true` 的模型即使不在供应商的模型列表里也会列出，见[模型](models.md) |
 
 默认模型在 `[models]` 表里：
 
 | 键 | 说明 |
 |---|---|
-| `chat` | 新会话使用的模型，写成 `供应商/模型` |
+| `chat` | 新会话使用的模型，写成 `供应商/模型`，也可以写模型分级的一档，例如 `@normal` |
 | `vision` | 多模态模型：对话模型不支持多模态时，由它提供多模态能力。可以不写 |
+| `flagship`、`normal`、`lite` | 模型分级的三档（`@旗舰`、`@普通`、`@轻量`），每一档写一个模型，写成 `供应商/模型`。都可以不写。见[模型分级](models.md#模型分级) |
 
 #### 模型的价格
 
@@ -175,7 +197,7 @@ mcp-echo = false                # 关掉名叫 echo 的 MCP 服务
 
 ## 配置写错了会怎样
 
-- **个别配置项写错**（名字不存在、值不对）：这一项被忽略，使用默认值，其他配置照常生效。发第一句话时会提示 `以下内容无效，已忽略：配置项 …`，见[技能和 MCP](skills-mcp.md#以下内容无效已忽略)。
+- **个别配置项写错**（名字不存在、值不对）：这一项被忽略，使用默认值，其他配置照常生效。发第一句话时会提示 `以下内容无效，已忽略：配置项 …。详情请查看 /config`；`/config` 的主菜单最下面会逐项列出写错的配置项和原因，例如 `config.toml 中的配置项 ui.nope 无效，已忽略（没有这个配置项）`。见[技能和 MCP](skills-mcp.md#以下内容无效已忽略)。
 - **整个文件有语法错误**（不是合法的 TOML）：LiteMiyu 仍然可以启动，但是不能对话，配置界面里也不能修改，会显示 `config.toml 第 16 行第 2 列有语法错误：请手动修正后重新打开`。按照提示的行号用编辑器改正即可。
 
 > 实在改不好的话，可以把 `config.toml` 改个名字，重新运行 `litemiyu` 走一遍首次引导，再把需要的内容从旧文件里抄回来。
@@ -203,11 +225,12 @@ chat = "deepseek/deepseek-chat"
 [compaction]
 line = 80
 
-[permission.confirm]
-timeout = 600
-
 [jobs]
 max_running = "1h"
+
+[profile]
+name = "小林"
+preferred_reply_language = "简体中文"
 ```
 
 对应的 `secrets.toml`：

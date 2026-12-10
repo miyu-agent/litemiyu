@@ -14,11 +14,11 @@
   "bodies": {
     "send_message": "message"
   },
-  "spinner_ms": 80,
+  "spinner_ms": 120,
   "session_arg": "session",
   "preview_rows": 10,
   "thought_rows": 15,
-  "limit_live": true,
+  "limit_live": false,
   "fold": true,
   "expand": {
     "thought": false,

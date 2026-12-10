@@ -1,0 +1,87 @@
+Title: Installation guide - ArchWiki
+URL: https://wiki.archlinux.org/title/Installation_guide
+Source: Parallel
+
+Main menu
+
+Main menu
+
+move to sidebar hide
+
+Navigation
+
+* [Main page](https://wiki.archlinux.org/title/Main_page "Visit the main page [z]")
+* [Table of contents](https://wiki.archlinux.org/title/Table_of_contents)
+* [Getting involved](https://wiki.archlinux.org/title/Getting_involved "Various ways Archers can contribute to the community")
+* [Wiki news](https://wiki.archlinux.org/title/ArchWiki:News "The latest lowdown on the wiki")
+* [Random page](https://wiki.archlinux.org/title/Special:Random "Load a random page [x]")
+
+Interaction
+
+* [Help](https://wiki.archlinux.org/title/Category:Help "Wiki navigation, reading, and editing help")
+* [Contributing](https://wiki.archlinux.org/title/ArchWiki:Contributing)
+* [Recent changes](https://wiki.archlinux.org/title/Special:RecentChanges "A list of recent changes in the wiki [r]")
+* [Recent talks](https://wiki.archlinux.org/index.php?title=Special:RecentChanges&namespace=all-discussions)
+* [New pages](https://wiki.archlinux.org/title/Special:NewPages)
+* [Statistics](https://wiki.archlinux.org/title/ArchWiki:Statistics)
+* [Requests](https://wiki.archlinux.org/title/ArchWiki_talk:Requests)
+
+[**ArchWiki**](https://wiki.archlinux.org/title/Main_page)
+
+[Search](https://wiki.archlinux.org/title/Special:Search "Search ArchWiki [f]")
+
+Search
+
+Appearance
+
+* 
+* 
+
+Personal tools
+
+* 
+* 
+
+Toggle the table of contents
+
+# Installation guide
+
+25 languages
+
+* [العربية](https://wiki.archlinux.org/title/Installation_guide_\(%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9\) "Installation guide – العربية")
+* [Български](https://wiki.archlinux.org/title/Installation_guide_\(%D0%91%D1%8A%D0%BB%D0%B3%D0%B0%D1%80%D1%81%D0%BA%D0%B8\) "Installation guide – български")
+* [Català](https://wiki.archlinux.org/title/Installation_guide_\(Catal%C3%A0\) "Installation guide – català")
+* [Čeština](https://wiki.archlinux.org/title/Installation_guide_\(%C4%8Ce%C5%A1tina\) "Installation guide – čeština")
+* [Deutsch](https://wiki.archlinux.de/title/Arch_Install_Scripts "Arch Install Scripts – Deutsch")
+* [Ελληνικά](https://wiki.archlinux.org/title/Installation_guide_\(%CE%95%CE%BB%CE%BB%CE%B7%CE%BD%CE%B9%CE%BA%CE%AC\) "Installation guide – Ελληνικά")
+* [Español](https://wiki.archlinux.org/title/Installation_guide_\(Espa%C3%B1ol\) "Installation guide – español")
+* [فارسی](https://wiki.archlinux.org/title/Installation_guide_\(%D9%81%D8%A7%D8%B1%D8%B3%DB%8C\) "Installation guide – فارسی")
+* [Suomi](https://wiki.archlinux.org/title/Installation_guide_\(Suomi\) "Installation guide – suomi")
+* [Français](https://wiki.archlinux.org/title/Installation_guide_\(Fran%C3%A7ais\) "Installation guide – français")
+* [עברית](https://wiki.archlinux.org/title/Installation_guide_\(%D7%A2%D7%91%D7%A8%D7%99%D7%AA\) "Installation guide – עברית")
+* [Magyar](https://wiki.archlinux.org/title/Installation_guide_\(Magyar\) "Installation guide – magyar")
+* [Italiano](https://wiki.archlinux.org/title/Installation_guide_\(Italiano\) "Installation guide – italiano")
+* [日本語](https:/
+
+[...]
+
+erms.archlinux.org/docs/privacy-policy/)
+* [About ArchWiki](https://wiki.archlinux.org/title/ArchWiki:About)
+* [Disclaimers](https://wiki.archlinux.org/title/ArchWiki:General_disclaimer)
+* [Code of conduct](https://terms.archlinux.org/docs/code-of-conduct/ "archlinux-service-agreements:code-of-conduct")
+* [Terms of service](https://terms.archlinux.org/docs/terms-of-service/ "archlinux-service-agreements:terms-of-service")
+
+* [GNU Free Documentation License 1.3 or later](https://www.gnu.org/copyleft/fdl.html)
+*
+
+Search
+
+Search
+
+Toggle the table of contents
+
+Installation guide
+
+      
+
+Add topic

@@ -1,0 +1,8 @@
+{
+  "_说明": "litemiyu2 自己加的命令行的字（resources/tui/cli 里没有的）。not_yet：阶段 1 的临时开发状态，还没有搬过来的命令和选项用到时印它，旧程序里没有这一句。acp.effort、acp.effort_default：litemiyu acp 的「思考程度」配置项（2026-11-25 帮手二十二，字照全屏 /effort 那一框的 effort.loading_title、effort.default）。",
+  "cli": {
+    "not_yet": "这项功能还没有接上（阶段 {stage}）",
+    "acp.effort": "思考程度",
+    "acp.effort_default": "继承默认设置"
+  }
+}

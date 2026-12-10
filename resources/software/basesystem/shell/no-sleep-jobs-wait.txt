@@ -1,0 +1,1 @@
+jobs output with wait returns as soon as the job ends, after at most {max} seconds.

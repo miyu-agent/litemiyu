@@ -20,6 +20,18 @@ try {
   }
   fs.chmodSync(next, 0o755);
   fs.renameSync(next, to);
+  // The program now runs from bin/ here and finds the web search skill beside it, in
+  // ../share/litemiyu/skills/web. Its SKILL.md names the scripts by the folder's real path.
+  try {
+    const skill = fs.realpathSync(path.join(__dirname, 'share', 'litemiyu', 'skills', 'web'));
+    const file = path.join(skill, 'SKILL.md');
+    const text = fs.readFileSync(file, 'utf8');
+    if (text.includes('{dir}')) {
+      fs.writeFileSync(file, text.split('{dir}').join(skill));
+    }
+  } catch {
+    // Without the path the program leaves the skill out.
+  }
 } catch {
   // Keep the script.
 }

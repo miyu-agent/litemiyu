@@ -4,6 +4,7 @@
 //! - 模板在 `packaging/`：`aur/litemiyu/PKGBUILD.in`、`homebrew/litemiyu.rb.in`、`npm/litemiyu/`（主包）、`npm/platform/`
 //!   （每个平台一个的包，照 [`PLATFORMS`] 各填一次）；
 //! - 占位：`@VERSION@` 版本（发版标签去掉 `v`，下载地址照它）、`@PKGVER@` 同一个版本照 pacman 的写法（[`pkgver`]）、
+//!   `@LICENSE@` 许可证（照 `Cargo.toml` 的 `[workspace.package] license`，[`crate::Workspace`]；2026-11-27 起不在模板里写死）、
 //!   `@SHA256_LINUX_X86_64@`、`@SHA256_LINUX_AARCH64@`、`@SHA256_MACOS_AARCH64@` 三个发行包 `litemiyu-<版本>-<平台>.tar.gz` 的
 //!   哈希（LM-7）；npm 每个平台的包另有 `@NPM_OS@`、`@NPM_CPU@`（Node.js 的叫法）、`@PLATFORM@`（发行包名里的叫法），
 //!   主包另有 `@NPM_MAIN_NAME@`（主包发两个名字，[`NPM_MAINS`]）；
@@ -11,7 +12,10 @@
 //!
 //! npm 的包里要放程序，所以只在给了 `--archives <目录>`（放着这次发布的三个压缩包）时才出：每个压缩包先照 `SHA256SUMS` 核对
 //! 哈希，再解开，把程序和第三方许可证清单放进那个平台的包；包里的程序和压缩包里的一字不差。主包不带程序，只有启动用的脚本
-//! 和三个平台包的可选依赖。
+//! 和三个平台包的可选依赖，另带随程序带的技能 `share/litemiyu/skills/web/`（WS-2b，从 Linux x86_64 的压缩包里拿，几个平台的
+//! 一样）。主包的安装脚本（`install.js`）把程序硬链进主包的 `bin/`、把 `SKILL.md` 里的 `{dir}` 换成这里的真实路径（npm 的前缀
+//! 不固定，只能装的时候换），程序照 `bin/` 旁边的 `../share/litemiyu/skills/` 认它。npm 不跑安装脚本的，命令是启动脚本、程序在
+//! 平台包里，旁边没有技能，就没有 `web`（文档写着怎么办）。
 //!
 //! `SHA256SUMS` 照本地的一份读：发版那天先 `gh release download` 下来再交给这里。放在 `--out`，不写的放 `target/packaging/<标签>/`。
 //! `.SRCINFO` 要 `makepkg --printsrcinfo` 出，在 Arch 上做。
@@ -101,9 +105,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .ok_or_else(|| format!("标签 {tag} 不是 v<版本>"))?;
     let sums = fs::read_to_string(&sums).map_err(|e| format!("{sums}：{e}"))?;
     let hash = |platform: &str| hash_of(&sums, &archive(version, platform));
+    let license = crate::Workspace::get()?.license.clone();
     let values = [
         ("VERSION", version.to_owned()),
         ("PKGVER", pkgver(version)),
+        ("LICENSE", license),
         ("SHA256_LINUX_X86_64", hash("linux-x86_64")?),
         ("SHA256_LINUX_AARCH64", hash("linux-aarch64")?),
         ("SHA256_MACOS_AARCH64", hash("macos-aarch64")?),
@@ -202,6 +208,17 @@ fn npm(
             0o644,
         ));
         files.push((to.join("LICENSE"), license.clone(), 0o644));
+        if platform == "linux-x86_64" {
+            for (_, dir) in NPM_MAINS {
+                for file in dist::SKILLS {
+                    files.push((
+                        out.join("npm").join(dir).join("share/litemiyu").join(file),
+                        read_bytes(&unpacked.join(file))?,
+                        0o644,
+                    ));
+                }
+            }
+        }
     }
     Ok(files)
 }
@@ -290,181 +307,4 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{FILES, NPM_MAIN, PLATFORMS, fill, hash_of, pkgver};
-
-    const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-    #[test]
-    fn pkgver_has_no_dash_and_rc_sorts_before_the_release() {
-        assert_eq!(pkgver("2026.11.0"), "2026.11.0");
-        assert_eq!(pkgver("2026.11.0-rc.1"), "2026.11.0rc1");
-    }
-
-    #[test]
-    fn hash_is_found_by_exact_file_name() {
-        let sums = format!(
-            "{}  litemiyu-1.0.0-linux-x86_64.tar.gz.sig\n{}  litemiyu-1.0.0-linux-x86_64.tar.gz\n",
-            "f".repeat(64),
-            HASH.to_uppercase()
-        );
-        assert_eq!(
-            hash_of(&sums, "litemiyu-1.0.0-linux-x86_64.tar.gz").unwrap(),
-            HASH
-        );
-        assert_eq!(
-            hash_of(&format!("{HASH} *a.tar.gz\n"), "a.tar.gz").unwrap(),
-            HASH
-        );
-        assert!(hash_of(&sums, "litemiyu-2.0.0-linux-x86_64.tar.gz").is_err());
-        assert!(hash_of("nothex  a.tar.gz\n", "a.tar.gz").is_err());
-    }
-
-    #[test]
-    fn unfilled_placeholders_are_reported_but_emails_are_not() {
-        let filled = fill(
-            "# Maintainer: someone <a@users.noreply.github.com>\npkgver=@PKGVER@\n",
-            &[("PKGVER", "1.0.0".to_owned())],
-        )
-        .unwrap();
-        assert!(filled.contains("pkgver=1.0.0"));
-        assert!(fill("x=@VERSION@ y=@SHA256_LINUX_X86_64@", &[]).is_err());
-    }
-
-    /// 仓库里的模板照四个占位填得满（模板多了占位、写错了名字，这里先红）。
-    #[test]
-    fn the_template_in_the_repo_fills_completely() {
-        for (template, _) in FILES {
-            let path = super::root().join("packaging").join(template);
-            let text = std::fs::read_to_string(&path).unwrap();
-            let values = [
-                ("VERSION", "2026.11.0-rc.1".to_owned()),
-                ("PKGVER", "2026.11.0rc1".to_owned()),
-                ("SHA256_LINUX_X86_64", HASH.to_owned()),
-                ("SHA256_LINUX_AARCH64", HASH.to_uppercase()),
-                ("SHA256_MACOS_AARCH64", HASH.replace('0', "9")),
-            ];
-            let filled = fill(&text, &values).unwrap();
-            assert!(filled.contains(HASH), "{template}");
-            assert!(
-                filled.contains(&HASH.to_uppercase()),
-                "{template}：aarch64 那一份"
-            );
-        }
-    }
-
-    /// 配方里三个平台的哈希各在各的下载地址后面一行。
-    #[test]
-    fn the_formula_pairs_each_archive_with_its_own_hash() {
-        let text = std::fs::read_to_string(super::root().join("packaging/homebrew/litemiyu.rb.in"))
-            .unwrap();
-        for platform in ["macos-aarch64", "linux-x86_64", "linux-aarch64"] {
-            let url = format!("litemiyu-@VERSION@-{platform}.tar.gz\"");
-            let at = text
-                .find(&url)
-                .unwrap_or_else(|| panic!("没有 {platform} 的地址"));
-            let next = text[at..].lines().nth(1).unwrap();
-            let key = format!("@SHA256_{}@", platform.replace('-', "_").to_uppercase());
-            assert!(next.contains(&key), "{platform}：下一行是 {next}");
-        }
-    }
-
-    /// 配方里单写着版本：不写的话 Homebrew 照文件名猜，`…-linux-x86_64.tar.gz` 会被猜成 86.64（演练时撞到过）。
-    #[test]
-    fn the_formula_states_its_version() {
-        let text = std::fs::read_to_string(super::root().join("packaging/homebrew/litemiyu.rb.in"))
-            .unwrap();
-        assert!(text.contains("\n  version \"@VERSION@\"\n"));
-    }
-
-    /// npm 主包的可选依赖正好是三个平台包，版本同主包；启动脚本认的平台和它们对得上。
-    #[test]
-    fn the_npm_main_package_depends_on_exactly_the_platform_packages() {
-        let dir = super::root().join("packaging/npm");
-        let values = [("VERSION", "2026.11.0-rc.1".to_owned())];
-        // 主包两个名字，除了名字别的一样。
-        let named = |name: &str| -> serde_json::Value {
-            let mut values = values.to_vec();
-            values.push(("NPM_MAIN_NAME", name.to_owned()));
-            let text = fill(
-                &std::fs::read_to_string(dir.join("litemiyu/package.json.in")).unwrap(),
-                &values,
-            )
-            .unwrap();
-            serde_json::from_str(&text).unwrap()
-        };
-        let main = named("litemiyu");
-        assert_eq!(main["name"], "litemiyu");
-        let mut scoped = named("@miyu-agent/litemiyu");
-        assert_eq!(scoped["name"], "@miyu-agent/litemiyu");
-        scoped["name"] = main["name"].clone();
-        assert_eq!(scoped, main, "两个名字的主包除了名字一字不差");
-        assert_eq!(
-            super::NPM_MAINS.map(|(name, _)| name),
-            ["litemiyu", "@miyu-agent/litemiyu"]
-        );
-        let optional = main["optionalDependencies"].as_object().unwrap();
-        let script = std::fs::read_to_string(dir.join("litemiyu/lib/platform.js")).unwrap();
-        assert_eq!(optional.len(), PLATFORMS.len());
-        for (platform, os, cpu) in PLATFORMS {
-            let name = format!("@miyu-agent/litemiyu-{os}-{cpu}");
-            assert_eq!(optional[&name], "2026.11.0-rc.1", "{name}");
-            assert!(
-                script.contains(&format!("'{os} {cpu}': '{name}'")),
-                "platform.js 里没有 {name}"
-            );
-            let mut values = values.to_vec();
-            values.extend([
-                ("NPM_OS", os.to_owned()),
-                ("NPM_CPU", cpu.to_owned()),
-                ("PLATFORM", platform.to_owned()),
-            ]);
-            let one = fill(
-                &std::fs::read_to_string(dir.join("platform/package.json.in")).unwrap(),
-                &values,
-            )
-            .unwrap();
-            let one: serde_json::Value = serde_json::from_str(&one).unwrap();
-            assert_eq!(one["name"], name);
-            assert_eq!(one["version"], "2026.11.0-rc.1");
-            assert_eq!(one["os"][0], os);
-            assert_eq!(one["cpu"][0], cpu);
-            fill(
-                &std::fs::read_to_string(dir.join("platform/README.md.in")).unwrap(),
-                &values,
-            )
-            .unwrap();
-        }
-        for (file, _) in NPM_MAIN {
-            assert!(dir.join("litemiyu").join(file).is_file(), "{file}");
-            if file != "README.md" {
-                assert!(
-                    main["files"].as_array().unwrap().iter().any(|f| f == file),
-                    "package.json 的 files 里没有 {file}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_command_line_takes_the_flags_in_any_order() {
-        let args = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
-        let asked = super::asked(&args(&[
-            "v1",
-            "--out",
-            "o",
-            "--sums",
-            "s",
-            "--archives",
-            "a",
-        ]))
-        .unwrap();
-        assert_eq!((asked.tag.as_str(), asked.sums.as_str()), ("v1", "s"));
-        assert_eq!(asked.archives.unwrap().to_str(), Some("a"));
-        assert_eq!(asked.out.unwrap().to_str(), Some("o"));
-        assert!(super::asked(&args(&["v1"])).is_err(), "没有 --sums");
-        assert!(super::asked(&args(&["v1", "--sums", "s", "--sums", "t"])).is_err());
-        assert!(super::asked(&args(&["v1", "--sums", "s", "extra"])).is_err());
-        assert!(super::asked(&args(&["--sums", "s"])).is_err());
-    }
-}
+mod tests;

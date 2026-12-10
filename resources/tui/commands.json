@@ -6,16 +6,16 @@
         "rewind"
       ],
       "summary": {
-        "zh": "撤回上一轮",
-        "en": "Undo the last turn"
+        "zh": "撤回你最近发出的一句话",
+        "en": "Undo the last message you sent"
       },
       "run": "revert"
     },
     {
       "name": "restore",
       "summary": {
-        "zh": "恢复刚才撤回的一轮",
-        "en": "Bring back the turn you just undid"
+        "zh": "恢复刚才撤回的内容",
+        "en": "Bring back what you just undid"
       },
       "run": "unrevert"
     },
@@ -66,8 +66,8 @@
     {
       "name": "rename",
       "summary": {
-        "zh": "重命名会话；只输入 /rename 时由 AI 重新生成标题，/rename - 清除标题",
-        "en": "Rename the session; /rename alone asks the AI for a new title, /rename - removes it"
+        "zh": "重命名会话：/rename <新名字>，/rename - 清除标题",
+        "en": "Rename the session: /rename <new name>, /rename - removes the title"
       },
       "run": "rename",
       "args": true
@@ -99,7 +99,12 @@
         "zh": "选择、新建、编辑预设",
         "en": "Choose, create and edit presets"
       },
-      "run": "preset"
+      "run": "preset",
+      "args": true,
+      "argument": {
+        "zh": "[<预设名>]",
+        "en": "[<preset>]"
+      }
     },
     {
       "name": "delete",
@@ -118,7 +123,8 @@
         "zh": "列出会话并切换",
         "en": "List sessions and switch to one"
       },
-      "run": "sessions"
+      "run": "sessions",
+      "args": true
     },
     {
       "name": "jump",
@@ -139,18 +145,28 @@
     {
       "name": "model",
       "summary": {
-        "zh": "更换这个会话的模型",
-        "en": "Change this session's model"
+        "zh": "更换模型，回车同时设为默认",
+        "en": "Change the model; Enter also makes it the default"
       },
-      "run": "model"
+      "run": "model",
+      "args": true,
+      "argument": {
+        "zh": "[<模型名>]",
+        "en": "[<model>]"
+      }
     },
     {
       "name": "effort",
       "summary": {
-        "zh": "更改当前模型的思考程度",
-        "en": "Change the current model's thinking effort"
+        "zh": "更改思考程度，回车同时设为这个模型的默认",
+        "en": "Change the thinking effort; Enter also makes it the model's default"
       },
-      "run": "effort"
+      "run": "effort",
+      "args": true,
+      "argument": {
+        "zh": "[<档位>]",
+        "en": "[<level>]"
+      }
     },
     {
       "name": "config",

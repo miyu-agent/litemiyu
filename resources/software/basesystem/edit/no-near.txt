@@ -1,0 +1,1 @@
+No line in the file is similar to the first non-empty line of old_string: every line shares fewer than half of its two-character pairs, so old_string differs from the file by more than a few characters.

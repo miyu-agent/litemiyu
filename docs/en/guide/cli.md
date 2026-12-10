@@ -26,7 +26,7 @@ Without a command, opens the full-screen interface.
 | `-c`, `--continue` | Open the latest session |
 | `-s`, `--session <id>` | Open the given session; the full ID is required |
 | `--preset <preset>` | The first session uses the given preset; the default preset does not change, see [Presets](presets.md). Cannot be combined with `-c` or `-s` |
-| `--bare` | The first session uses the `No features` preset: no tools and nothing added to the conversation. Same as `--preset bare` |
+| `--bare` | The first session uses the `No features` preset: no tools, and no time, working directory, skills or memory added. Same as `--preset bare` |
 | `--rescue` | Rescue mode; see [Rescue mode](rescue.md) |
 | `--base-url <url>`, `--model <name>`, `--api <api>` | The rescue provider; only used with `--rescue` |
 | `-V`, `--version` | Print the version |
@@ -80,10 +80,10 @@ litemiyu ask "What does this project do"
 | `-C`, `--cd <dir>` | Work in the given directory (new sessions only) |
 | `--format <text\|json\|jsonl>` | Output format; the default is `text` |
 | `--file <file>` | Append this file's path to the message; repeatable |
-| `--model <name>` | Use this model, written as `provider/model`; a continued session keeps it |
+| `--model <name>` | Use this model, written as `provider/model`, or a model tier such as `@lite` (see [Model tiers](models.md#model-tiers)); a continued session keeps it |
 | `--preset <preset>` | Use the given preset (new sessions only) |
 | `--bare` | Use the `No features` preset, no tools; same as `--preset bare` (new sessions only) |
-| `--yes` | Allow dangerous commands that need confirmation |
+| `--yes` | Questions the AI asks you are returned as "no answer"; in rescue mode it also means someone is present, see [Questions and --yes](#questions-and---yes) |
 | `--timeout <time>` | Maximum time to wait, for example `30s`, `10m`, `1h` |
 | `--max-steps <n>` | Maximum number of model requests |
 | `--rescue`, `--base-url`, `--api` | Rescue mode; see [Rescue mode](rescue.md) |
@@ -174,8 +174,8 @@ $ litemiyu ask --format jsonl "run echo hi and tell me the output"
 | 1 | An error occurred, for example a model error, no such session, the window that has the session did not pick up the message, or the configuration file cannot be read |
 | 2 | Bad arguments |
 | 3 | Interrupted (`Ctrl+C`), or `--timeout` or `--max-steps` was reached |
-| 4 | The turn ended, but some steps needed confirmation and were skipped |
 | 5 | No usable model |
+| 141 | The pipe on standard output was closed (for example when piped into `head`, which has already read enough and exited); the turn is cancelled |
 
 In a script you can check it like this:
 
@@ -185,26 +185,12 @@ if ! litemiyu ask --timeout 10m "Run the tests and fix any failures" > report.md
 fi
 ```
 
-### Dangerous commands and --yes
+### Questions and --yes
 
-Nobody can answer a confirmation while `ask` runs. So:
+Nobody can answer a question while `ask` runs. So:
 
-- Dangerous commands that need confirmation (for example `git push --force`) are refused, and the AI carries on with other things. At the end, `ask` reports how many steps were skipped and exits with status 4:
-
-    ```console
-    $ litemiyu ask "force-push my changes to the remote"
-    $ git push --force origin main · not run: Needs confirmation, no one to confirm
-
-    Finished.
-    · input 4,023 · cache hit 1,850 (46%) · output 34
-    litemiyu: warning: 1 step needed confirmation and was skipped
-    hint: add --yes to allow risky commands that need confirmation in this run
-    ```
-
-- With `--yes`, every command in this run that needs confirmation is executed directly. Use it only when you know what the AI is going to do.
-- Always-blocked actions such as deleting the root directory are refused even with `--yes`. That does not count as "needing confirmation", so the exit status is still 0.
-
-Which commands fall into each group is described in [Tools and permissions](tools.md).
+- When the AI asks you something with `ask_user`, without `--yes` the AI is told that nobody can answer questions here; with `--yes`, each question is returned to the AI as "no answer". Either way, the AI decides how to go on.
+- In [rescue mode](rescue.md) (`--rescue`), `--yes` means someone is present: the AI can use the question (`ask_user`) and scheduled wakeup (`schedule_wakeup`) tools. Without it, the AI cannot use these two tools.
 
 ### Background commands and subagents
 
@@ -226,7 +212,7 @@ A few things differ from an ordinary `ask` in this case:
 |---|---|
 | Pace of the output | The answer arrives piece by piece (each piece once the AI has finished it), not character by character. All three output formats work |
 | `Ctrl+C`, `--timeout` | They only stop the waiting. A message already handed to the window is still processed by the session there |
-| Dangerous commands that need confirmation | They are confirmed by the person at that window; `ask` cannot confirm them, and `--yes` has no effect |
+| Questions from the AI | They are answered by the person at that window; `ask` cannot answer them, and `--yes` has no effect |
 | `--model`, `--max-steps` | They have no effect; the session keeps the window's settings |
 
 If you pass an option that has no effect, `ask` only prints a notice on standard error; it does not exit with an error.
@@ -258,7 +244,7 @@ Installs, removes and checks shell integration. Once installed, you can talk to 
 | Command | What it does |
 |---|---|
 | `litemiyu shellhook install [--shell <name>] [--replace]` | Installs into a shell. Without `--shell`, into the one you are using; `--replace` disables an installed Miyu terminal integration and uses LiteMiyu's |
-| `litemiyu shellhook uninstall [--shell <name>]` | Removes it from a shell |
+| `litemiyu shellhook uninstall [--shell <name>]` | Removes it from a shell. `litemiyu shellhook remove` is another spelling of the same command |
 | `litemiyu shellhook status` | Shows which shells have it installed |
 | `litemiyu shellhook doctor [--shell <name>]` | Checks that shell integration can work; exits with 1 when it finds a problem |
 

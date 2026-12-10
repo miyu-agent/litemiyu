@@ -8,6 +8,7 @@
   "sidebar_sessions": 8,
   "sidebar_files": 8,
   "side_here_mark": "❱",
+  "side_done_mark": "●",
   "session_rows": 10,
   "session_cwd_width": 24,
   "session_title_width": 36,

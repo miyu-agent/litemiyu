@@ -18,10 +18,10 @@ LiteMiyu has 24 commands:
 | [`/rename`](#rename) | Rename the session |
 | [`/delete`](#delete) | Delete this session |
 | [`/export`](#export) | Export this session to a Markdown file |
-| [`/undo`](#undo-and-restore) (`/rewind`) | Undo the last turn |
-| [`/restore`](#undo-and-restore) | Bring back the turn you just undid |
-| [`/redo`](#redo-and-edit) | Run the last turn again as it was |
-| [`/edit`](#redo-and-edit) | Edit your last message and run the turn again |
+| [`/undo`](#undo-and-restore) (`/rewind`) | Undo the last message you sent |
+| [`/restore`](#undo-and-restore) | Bring back what you just undid |
+| [`/redo`](#redo-and-edit) | Run your last message again as it was |
+| [`/edit`](#redo-and-edit) | Edit your last message and run it again |
 | [`/stop`](#stop) | Stop everything running in this session |
 | [`/clear`](#clear) (`/reset`) | Clear the context |
 | [`/compact`](#compact) | Compact the context now |
@@ -45,7 +45,7 @@ Starts a new session. The current one stays on disk and you can return to it wit
 
 - `/new`: the new session uses the default preset. Unless you changed it, the default preset is `All features`.
 - `/new <preset>`: the new session uses the given preset; the default preset does not change. Type the beginning of a preset name and press `Tab` to complete it; press `Tab` again for the next one.
-- `/new bare`: the new session uses the built-in `No features` preset. The AI has no tools and LiteMiyu adds nothing to the conversation, so it is a plain chat with the model.
+- `/new bare`: the new session uses the built-in `No features` preset. The AI has no tools, and apart from your prompt LiteMiyu adds no time, working directory, skills, memory or the like to the conversation, so it is a plain chat with the model.
 - `/new full`: the new session uses the built-in `All features` preset.
 
 A preset name that does not exist gets `No preset …`, and no session is started.
@@ -57,17 +57,22 @@ Opens the preset list. A preset decides which built-in tools, MCP servers and sk
 | Key | What it does |
 |---|---|
 | `Enter` | Set the selected preset as the default preset and switch the current session to it |
-| `s` | Switch only the current session; the default preset does not change |
-| `e` | Edit the selected preset; on one of the two built-in presets it creates a new preset based on it |
+| `s`, `Ctrl+S` | Switch only the current session; the default preset does not change |
+| `Space` | Look at which features the selected preset turns on; read-only |
+| `e` | Edit the selected preset. The two built-in presets cannot be edited; `e` on one of them says `Built-in presets cannot be edited.` |
 | `a` | Create a new preset |
-| `d` | Delete the selected preset; press `d` again to confirm |
+| `d` | Delete the selected preset; press `d` again to confirm. The two built-in presets cannot be deleted |
 | `Esc` | Close |
 
-Once a session has sent its first request, its preset is fixed: `Enter` then only changes the default preset, and `s` starts a new session with the selected preset. See [Presets](presets.md) for the details.
+A session that has already been talking can also switch to another preset on the spot with `Enter` or `s`; the new preset applies from the next message on. When the session already has something that can be compacted, LiteMiyu first asks `Switching presets mid-session breaks the provider cache. Continue?`. See [Presets](presets.md#switching-presets-in-a-session) for the details.
+
+You can write a preset name right after `/preset`, for example `/preset bare` or `/preset No features`. The list does not open, and the result is the same as selecting that preset and pressing `Enter` (it becomes the default preset and the current session switches to it; if the switch has to ask first, it still asks). Names are compared the way the list's search compares them, ignoring case, punctuation, spaces and emoji; for the two built-in presets the names shown in the list work too. If the name matches no preset, the list opens.
 
 ### /sessions
 
 Lists every session on disk, grouped by when it was last used. Select one and press `Enter` to switch to it. Untitled sessions show the beginning of their first message. See [Sessions](sessions.md#the-session-list) for the details.
+
+You can write a session's title right after `/sessions` (for an untitled one, the beginning of its first message), or its short ID as shown in the list (such as `#ac785fce`; the first few characters are enough, at least 4) or the beginning of its full ID. The list does not open and you switch to that session right away, the same as selecting it and pressing `Enter`. Names are compared the way the list's search compares them, ignoring case, punctuation, spaces and emoji. If more than one session matches, or none does, the list opens with what you wrote in the search.
 
 ### /jump
 
@@ -80,8 +85,10 @@ Opens the full-screen `Changed files` page with the files the AI changed in this
 ### /rename
 
 - `/rename a new title`: gives the session this title and shows `Renamed: a new title`.
-- `/rename`: asks the AI to write a new title from the conversation.
 - `/rename -`: removes the title.
+- `/rename` alone changes nothing and shows `Usage: /rename <new name>, or /rename - to remove the title`.
+
+When the title cannot be written to disk, LiteMiyu says `Failed to change the title` and the reason.
 
 ### /delete
 
@@ -105,9 +112,13 @@ The file contains your messages and the AI's replies, with one line for each com
 
 ### /undo and /restore
 
-`/undo` undoes the last turn: your message and the AI's reply are removed from the context, and your message goes back into the input box so you can change it and send it again. Run it repeatedly to go back turn by turn.
+`/undo` goes back to just before the last message you sent: that message and everything after it (the AI's replies and the tools it called) are removed from the context, and the message goes back into the input box so you can change it and send it again. Everything before that message stays. Run it repeatedly to go back one message at a time.
 
-`/restore` brings back the turn you just undid. When there is nothing to bring back it says `Nothing to restore`. Once you say something new after the undo, or run `/loop`, the undone turn can no longer be restored. For what a loop does around an undo, see [Loops and undo](agents.md#loops-and-undo).
+A message you sent while the AI was still answering counts as well once it has reached the AI. For example, you say A, and while the AI is calling a tool you say B, and the AI carries on: the first `/undo` removes only B and what came after it and puts B back into the input box, while A and the tool calls the AI made between A and B stay. The second `/undo` removes A.
+
+Messages still queued above the input box come back first: `/undo` returns the newest one to the input box, one at a time, and the AI does not see it. This also applies to a message that has already gone out with a request but that the model has not started responding to. Messages from other sessions, background task notices, and messages put in by loops and scheduled continuations are not messages you sent, so `/undo` does not stop at them.
+
+`/restore` brings back what you just undid, and what the AI receives afterwards is exactly what it received before the undo. After several undos in a row you can restore them in a row, starting with the most recent one. When there is nothing to bring back it says `Nothing to restore`. Once you say something new after the undo, or run `/loop`, what you undid can no longer be restored. For what a loop does around an undo, see [Loops and undo](agents.md#loops-and-undo).
 
 `/undo` also undoes `/clear` and compaction, showing `Undid a clear: the context is back to before it`.
 
@@ -115,12 +126,14 @@ The file contains your messages and the AI's replies, with one line for each com
 
 ### /redo and /edit
 
-- `/redo`: runs the last turn again as it was, that is, the AI answers the same message again.
-- `/edit`: puts your last message back into the input box, whose border shows `Editing your last message · Esc to cancel`. Press `Enter` when you are done to run the turn again with the changed message, or `Esc` to give up.
+- `/redo`: runs the last message you sent again as it was: that message and everything after it are undone, and the same message is sent again for the AI to answer anew.
+- `/edit`: puts the last message you sent back into the input box, whose border shows `Editing your last message · Esc to cancel`. Press `Enter` when you are done to undo that message and everything after it and send the changed message instead, or `Esc` to give up.
+
+As with `/undo`, a message you sent while the AI was still answering counts as the last message you sent once it has reached the AI.
 
 ### /stop
 
-Stops everything running in this session: the current turn, background commands and subagents. This session's loop and scheduled continuation stop as well. Messages still queued are kept and not sent. To interrupt only the current turn, pressing `Esc` twice is enough.
+Stops everything running in this session: the current turn, background commands and subagents. This session's loop and scheduled continuation stop as well. Messages queued above the input box stay in the conversation and are not sent right away; they go out together with the next thing you say. To interrupt only the current turn, pressing `Esc` twice is enough.
 
 ## Context
 
@@ -147,7 +160,7 @@ Has the AI do the same thing repeatedly at some pace:
 | Form | What it does |
 |---|---|
 | `/loop <interval> <prompt>` | Sends the prompt at a fixed interval, for example `/loop 5m check whether the build has finished` |
-| `/loop <prompt>` | Lets the AI pick when to run next |
+| `/loop <prompt>` | Lets the AI pick when to run next; if it does not, the next run is 25 minutes later |
 | `/loop` | No prompt: the AI decides what to do and when |
 | `/loop off` | Stops this session's loops; `/loop clear` and `/loop stop` do the same |
 
@@ -157,15 +170,33 @@ See [Subagents, cross-session messages and loops](agents.md#loops-loop). Session
 
 ### /model
 
-Opens the model list: every model you have set up, followed by its provider and context window size, with a `●` in front of the one in use. Select one and press `Enter` to switch.
+Opens the model list: every model you have set up, followed by its provider and context window size, with a `●` in front of the one in use. The top of the list always shows the three model tiers `@flagship`, `@normal` and `@lite`, each followed by its model; a tier with no model shows `not set` and cannot be picked. See [Model tiers](models.md#model-tiers).
+
+| Key | What it does |
+|---|---|
+| `Enter` | Switch to the selected model and also make it the default model, so sessions you start later use it too. If the selected model is the one in use, it only becomes the default |
+| `Ctrl+S` | Switch only the current session; the default model does not change. With the `Vim` key mode you can also press `s` when you are not typing a search |
+| `Esc` | Close |
 
 ![The model list](../../assets/tui-model.webp)
 
-> After switching, this session uses the new model from your next message on, and the new model also becomes the default for future sessions.
+After switching, this session uses the new model from your next message on. Before you have said anything, the switch applies to the session that is about to start. A successful switch shows no message; the new model appears below the input box. If the default model cannot be written to the configuration file (for example because the file has a mistake in it, or you have no permission to write it), the current session still switches, and you see `Switched, but the default was not saved: …` with the reason.
+
+You can write the model name right after `/model`, for example `/model deepseek/deepseek-chat` or `/model deepseek-chat`. The list does not open and the model is switched right away, the same as pressing `Enter` in the list (it also becomes the default model). Write either the full name (`provider/model`) or just the model name; names are compared the same way the list's search compares them, ignoring case, punctuation, spaces and emoji. If you write just the model name and several providers have a model by that name, or if the name matches no model, the list opens with what you wrote in the search. For a model tier write `/model @lite` or `/model lite`.
 
 ### /effort
 
-Opens the thinking effort levels of the current model; pick one and press `Enter`. The first entry, `Inherit default`, uses the default set for this model in settings. If the model has no adjustable effort, you see `This model has no effort levels to choose`.
+Opens the thinking effort levels of the current model. The first entry, `Inherit default`, uses the default set for this model. If the model has no adjustable effort, you see `This model has no effort levels to choose`.
+
+| Key | What it does |
+|---|---|
+| `Enter` | Switch to the selected level and also make it this model's default (written as this model's `effort` in the configuration file) |
+| `s`, `Ctrl+S` | Switch only the current session; the default does not change |
+| `Esc` | Close |
+
+On `Inherit default`, `Enter` and `s` do the same thing: the current session drops the level it chose and follows the default, and the default itself does not change. If the default cannot be written to the configuration file, you see the same message as with `/model`.
+
+You can write the level right after `/effort`, for example `/effort high`. The list does not open and the level is switched right away, the same as pressing `Enter` in the list (it also becomes this model's default). If the current model has no such level, the list opens.
 
 ## Looking things up
 
@@ -176,6 +207,7 @@ Opens the status panel:
 ```text
   Session ID         01a1f773-2ee2-728b-b7ca-dc147695ec32
   Working directory  ~/src/project
+  Preset             All features
 
   Model              deepseek-chat · demo · window 128k
   Context            ▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  2k / 128k (1.5%)
@@ -185,7 +217,7 @@ Opens the status panel:
   Spent              $0.00
 ```
 
-Press `c` to copy all of it and `Esc` to close. `Session ID` is the full session ID, which the `-s` option on the command line needs.
+Press `c` to copy all of it and `Esc` to close. `Session ID` is the full session ID, which the `-s` option on the command line needs. `Preset` is the preset the session is using, see [Presets](presets.md).
 
 ### /copy
 
@@ -205,10 +237,16 @@ Switches between Nerd Font icons and plain characters, one step each time you ru
 
 Opens the settings screen, the same one `litemiyu config` opens from the shell. See [Configuration](config.md).
 
+The settings screen runs in a separate process: when you open it, LiteMiyu starts `litemiyu config` from the same program to show it; when you close it, that process exits and all the memory it used is returned. The conversation itself never loads the code of the settings screen. While the settings screen is open, a reply in progress keeps running and is shown when you close it; a question the AI asks in the meantime also appears after you close it. Changes saved in the settings screen apply to the current conversation when you close it.
+
+The preset page opened with `a`, `e` or the space bar in the `/preset` list, and the first-run setup, run the same way.
+
+If the system does not let LiteMiyu start a new process (for example, no permission to execute, or the process limit has been reached), the settings screen opens inside the conversation instead. It works the same way, except that the memory it used is not returned after you close it. No message is shown in that case; the reason is written to `~/.local/state/litemiyu/settings-fallback.log` (see [Where your data lives](data.md)).
+
 ### /exit
 
 Exits LiteMiyu. `/quit` is an alias and does the same. Pressing `Ctrl+D` with an empty input box also exits.
 
 ## Commands in rescue mode
 
-Rescue mode (`litemiyu --rescue`) saves nothing to disk, so the four commands that cannot do without the disk, `/sessions`, `/config`, `/export` and `/delete`, do not exist there; running them shows `No such command`, and `/help` does not list them. `/model` and `/effort` work, but your choice lasts for this run only and does not become the default for later sessions. See [Rescue mode](rescue.md).
+Rescue mode (`litemiyu --rescue`) saves nothing to disk and reads no presets, so the five commands `/sessions`, `/config`, `/export`, `/delete` and `/preset` do not exist there; running them shows `No such command`, and `/help` does not list them. `/model` and `/effort` work, but your choice lasts for this run only and does not become the default for later sessions, so `Enter` and `s` do the same thing. See [Rescue mode](rescue.md).

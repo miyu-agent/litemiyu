@@ -1,1 +1,0 @@
-Message saved for {to}, an unwatched one-shot session. It reads this only when someone continues it.

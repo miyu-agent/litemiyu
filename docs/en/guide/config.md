@@ -8,7 +8,7 @@ This page covers all of LiteMiyu's configuration: every page of the settings scr
 
 LiteMiyu keeps its configuration in one file: `~/.config/litemiyu/config.toml`. There are two ways to change it:
 
-- **The settings screen** (recommended): run `/config` in the interface, or `litemiyu config` in a shell. Changes are written to the configuration file right away.
+- **The settings screen** (recommended): run `/config` in the interface, or `litemiyu config` in a shell. Changes are written to the configuration file right away. The settings screen opened from the interface also runs in a separate process that exits when you close it; your changes apply to the current conversation when you close it (see [Commands](commands.md#config)).
 - **Editing the file**: change `config.toml` with any editor. A few entries can only be changed this way; they are marked below. Restart LiteMiyu afterwards for the changes to apply.
 
 Keys are stored separately, in `secrets.toml` next to it; `config.toml` only holds references to them. So showing `config.toml` to someone or keeping it in your dotfiles repository does not leak your keys.
@@ -21,9 +21,10 @@ The main menu has these pages:
 
 | Page | Content |
 |---|---|
-| `General` | Display, New sessions, Sessions, Terminal interface, Timeline, Interaction, Permissions, Compaction |
+| `General` | Display, New sessions, Sessions, Terminal interface, Timeline, Interaction, Compaction |
 | `Appearance` | Color scheme, Icons |
 | `Providers & models` | Providers and default models; see [Models and providers](models.md) |
+| `Prompts` | AI prompt and user prompt (your profile); see [Prompt, profile and memory](memory.md) |
 | `Presets` | Create, edit and delete presets; see [Presets](presets.md). The default preset is set on the `General` page |
 | `MCP` | MCP server status and switches. Present only when MCP servers are configured; see [Skills and MCP](skills-mcp.md) |
 | `Skills` | Skill descriptions and switches |
@@ -56,19 +57,18 @@ keys = "arrows"
 |---|---|---|---|
 | `Interface language` | `ui.language` | `auto` | `auto` (follow the system), `zh`, `en`. Applies after a restart |
 | `Default preset` | `sessions.default` | `full` | The preset new sessions use unless you choose another: `full` (all features), `bare` (no features) or the name of a preset of your own; see [Presets](presets.md). Only affects sessions started afterwards |
-| `Prompt` | (a separate file) | Built-in | Opens `prompt.md` in your editor; see [Prompt, project instructions and memory](memory.md#prompt) |
 | `Longest background command` | `jobs.max_running` | `30m` | How long a command the AI put in the background may run, from 1 minute to 2 hours. Written like `30m` or `2h` |
 | `Recent sessions in the sidebar` | `tui.sidebar_sessions` | `8` | How many sessions the sidebar lists; `0` hides the list. Range 0 to 100 |
 | `Messages to jump to in the sidebar` | `tui.sidebar_jumps` | `8` | How many of your messages the sidebar lists; `0` hides the list. Range 0 to 100 |
+| `Animation interval` | `tui.animation_interval_ms` | `120` | How many milliseconds pass between updates of the animations shown while waiting for the model, such as the spinner and the shimmer on the status line. A smaller value makes the animations smoother and uses more CPU. Range 40 to 1000 |
 | `Auto-fold timeline` | `tui.timeline_fold` | `true` | Fold a turn's steps into one line once the reply is done |
 | `Expand thoughts` | `tui.timeline_expand_thought` | `false` | Show thoughts in full instead of a preview |
 | `Expand commands` | `tui.timeline_expand_command` | `false` | Show command output in full |
 | `Expand edits` | `tui.timeline_expand_edit` | `false` | Show the diffs of file changes in full |
-| `Timeline area height limit` | `tui.timeline_limit_live` | `true` | Show only the latest lines of running steps |
+| `Timeline area height limit` | `tui.timeline_limit_live` | `false` | When on, running steps show only their latest lines; when off, they are shown in full |
 | `Thought preview rows` | `tui.timeline_thought_rows` | `15` | How many of the latest lines a running thought shows. Range 3 to 60 |
 | `Command preview rows` | `tui.timeline_preview_rows` | `10` | How many lines of command output are previewed at most. Range 3 to 60 |
 | `Key mode` | `tui.keys` | `vim` | `vim` or `arrows` (arrow keys); see [Interface and keys](interface.md#key-mode-vim-and-arrow-keys) |
-| `Confirmation timeout` | `permission.confirm.timeout` | `300` | How many seconds a dangerous-command confirmation waits for you before it is refused automatically. `0` waits forever. Range 0 to 86400 |
 | `Compaction line` | `compaction.line` | `85` | Compact automatically once the context fills this percent of the window, from 20 to 95. Models with small windows keep room for the reply, so compaction actually starts earlier |
 | `Pre-compaction` | `compaction.prepare` | `true` | When the context is nearly full, prepare the summary in the background so that the switch at the compaction line happens without a wait |
 
@@ -81,6 +81,26 @@ keys = "arrows"
 | `Icons` | `tui.icons` | `nerd` | `nerd` (Nerd Font icons) or `plain` (plain characters) |
 
 LiteMiyu has no themes to switch between. Its colors are calculated from the terminal's foreground and background colors, so when you change the terminal's color scheme, LiteMiyu's colors change with it.
+
+When the terminal does not answer the color query, LiteMiyu uses the built-in Tokyo Night colors in a terminal that supports true color: the dark set when `Color mode` is `auto`, and the chosen set for `dark` or `light`. When `Background fill` is off, or the terminal does not support true color, the text uses the terminal's own 16 colors instead, so it stays readable on any background.
+
+### Prompts
+
+| Name in the interface | Key | Meaning |
+|---|---|---|
+| `Prompt` | (the separate file `prompt.md`) | The text given to the AI at the start of every session; the built-in one is empty. `Enter` edits it in a large window and `d` goes back to the built-in one; see [Prompt, profile and memory](memory.md#prompt) |
+| `User name` | `profile.name` | How the AI addresses you, at most 64 characters |
+| `Preferred reply language` | `profile.preferred_reply_language` | The language the AI replies in by default, at most 64 characters. When not set, the AI is not told |
+| `Description` | `profile.about` | Anything you want the AI to know about you, over several lines if you like, at most 2000 characters |
+
+The three profile entries have no default; entries left empty are not given to the AI. In the configuration file they are written as:
+
+```toml
+[profile]
+name = "Alex"
+preferred_reply_language = "English"
+about = "Independent Rust developer"
+```
 
 ### Providers & models
 
@@ -108,9 +128,9 @@ Each provider has a `[providers.<ID>]` table:
 | Key | Meaning |
 |---|---|
 | `name` | The name shown in the interface. When missing, the name from the model catalog is used, and the ID if the catalog has none |
-| `driver` | The API: `openai-chat`, `anthropic`, `openai-responses`. Providers in the model catalog can leave it out |
+| `driver` | The API: `openai-chat`, `anthropic`, `openai-responses`. Providers in the model catalog can leave it out. This version no longer supports `acp`; see [Using another agent as the model](models.md#using-another-agent-as-the-model) |
 | `base_url` | The API address. Providers in the model catalog can leave it out |
-| `key` | A reference to the key: `{ secret = "name" }` points to a line in `secrets.toml`, and `{ env = "VARIABLE" }` reads an environment variable. When missing, requests carry no authentication |
+| `key` | A reference to the key: `{ secret = "name" }` points to a line in `secrets.toml`, and `{ env = "VARIABLE" }` reads an environment variable. When missing, requests carry no authentication. An environment variable referenced with `{ env = … }` is not passed on to the commands the AI runs, so the AI cannot read it from a command |
 | `catalog` | Which provider in the model catalog this one corresponds to. For example, a relay that only forwards DeepSeek can set `catalog = "deepseek"`, so that windows and prices are taken from DeepSeek's entries |
 | `local` | Whether this is a model service on your own machine (priced at 0). When missing, the address decides: an address on this machine means yes |
 
@@ -125,13 +145,15 @@ Each model can have a `[providers.<ID>.models.<model>]` table. All keys are opti
 | `temperature` | The temperature, 0 to 2. Not sent when missing |
 | `reasoning` | The thinking effort levels this model has, for example `["low", "medium", "high"]`. File only |
 | `catalog` | Which catalog model this one corresponds to, written as `provider/model`. File only |
+| `added` | The model was added by you (written automatically when you press `n` in the settings). A model with `true` is listed even when it is not in the provider's model list; see [Models](models.md) |
 
 The default models are in the `[models]` table:
 
 | Key | Meaning |
 |---|---|
-| `chat` | The model new sessions use, written as `provider/model` |
+| `chat` | The model new sessions use, written as `provider/model`, or a model tier such as `@normal` |
 | `vision` | The multimodal model: it provides multimodal input when the chat model lacks it. May be left out |
+| `flagship`, `normal`, `lite` | The three model tiers (`@flagship`, `@normal`, `@lite`), each holding one model written as `provider/model`. Any of them may be left out. See [Model tiers](models.md#model-tiers) |
 
 #### Model prices
 
@@ -175,7 +197,7 @@ mcp-echo = false                # switch off the MCP server named echo
 
 ## What happens when the configuration is wrong
 
-- **A single setting is wrong** (the name does not exist, or the value is not valid): that setting is ignored and its default is used; everything else applies as usual. When you send your first message you see `These entries are invalid and were ignored: setting …`; see [Skills and MCP](skills-mcp.md#these-entries-are-invalid-and-were-ignored).
+- **A single setting is wrong** (the name does not exist, or the value is not valid): that setting is ignored and its default is used; everything else applies as usual. When you send your first message you see `These entries are invalid and were ignored: setting …. See /config for details`; the bottom of the `/config` main menu lists each wrong setting and why, for example `Setting ui.nope in config.toml is invalid and was ignored (there is no such setting)`. See [Skills and MCP](skills-mcp.md#these-entries-are-invalid-and-were-ignored).
 - **The whole file has a syntax error** (it is not valid TOML): LiteMiyu still starts, but you cannot chat, and the settings screen cannot change anything; it shows `config.toml has a syntax error at line 16, column 2: fix it by hand, then reopen`. Fix the line it names with an editor.
 
 > If you really cannot fix it, rename `config.toml`, run `litemiyu` again to go through the first-run setup, and then copy what you need back from the old file.
@@ -203,11 +225,12 @@ chat = "deepseek/deepseek-chat"
 [compaction]
 line = 80
 
-[permission.confirm]
-timeout = 600
-
 [jobs]
 max_running = "1h"
+
+[profile]
+name = "Alex"
+preferred_reply_language = "English"
 ```
 
 And the matching `secrets.toml`:

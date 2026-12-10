@@ -1,0 +1,9 @@
+Source: Exa
+
+1. Installation guide - ArchWiki
+   https://wiki.archlinux.org/title/Installation_guide
+   # Installation guide This document is a guide for installing Arch Linux using the live system booted from an installation medium made from an official installation image. Its accessibility features are described on the page Install Arch Linux with accessibility options. For alternative means of installation, see Category:Installation process. Before installing, it would be advised to view the FAQ. For conventions used in this document, see Help:Reading. In particular, code examples may contain placeholders (formatted in `italics`) that must be replaced manually. This guide is kept concise and you are advised to follow the instructions in the presented order per section. For more detailed instructions, see the respective ArchWiki articles or the various programs' man pages, both linked from this guide. For interactive help, the IRC channel and the forums are also available. Arch Linux should run on any x86_64-compatible machine with a minimum of 512 MiB RAM, though more memory is needed to boot the live system for installation. A basic installation should take less than 2 GiB of disk space. As the installation process needs to retrieve packages from a remote repository, this guide a…
+
+2. How I install Arch Linux, not using the guided installation script: A beginner-friendly tutorial - davidculley.eu
+   https://www.davidculley.eu/blog/arch-linux-installation-guide/
+   You can enable it again after Arch has been installed, but Secure Boot needs to be disabled during installation. Consult your computer's/mainboard's manual or search the internet to learn which key you need to press during the boot process to interact with

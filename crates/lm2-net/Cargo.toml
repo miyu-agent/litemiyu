@@ -1,0 +1,16 @@
+[package]
+name = "lm2-net"
+description = "阻塞式的 HTTP/1.1 客户端，架在 rustls 上；SSE 的读法"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustls.workspace = true
+rustls-pki-types.workspace = true
+# 建连接时能取消：不阻塞的连接、等可写（2026-11-28 帮手八十一，清单甲 1）。
+rustix = { workspace = true, features = ["net", "event"] }
+
+[lints]
+workspace = true

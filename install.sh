@@ -12,6 +12,8 @@
 #   Arch 系（有 pacman、makepkg、fakeroot）：下载 AUR 上 litemiyu-bin 的 PKGBUILD，用 makepkg 打包，再用 sudo pacman -U 装成系统包
 #             （没有 sudo 的用 su，和 makepkg -si 一样）。
 #   装了 Homebrew 的 macOS：brew install miyu-agent/tap/litemiyu。
+#   Android（Termux 里，uname -o 是 Android）：下载 Android 的发行包（照 bionic 编的），装法同下面的「其他情况」。即使装了
+#             pacman 版的 Termux，也不走 AUR。Linux 的发行包是 musl 全静态的，在 Android 的系统调用过滤里一写文件就会被杀掉。
 #   其他情况：程序放在 ~/.local/lib/litemiyu，命令是 ~/.local/bin/litemiyu（一个链接）。只有 PATH 里没有
 #             ~/.local/bin 时，脚本才在 shell 的配置文件里加一段；卸载时不删除这一段，因为别的程序也会用这个目录。
 # 用 root 运行时（live 环境这类只有 root 的地方，或者 sudo sh install.sh），一律下载发行包，程序放在 /usr/local/lib/litemiyu，
@@ -20,6 +22,9 @@
 #   会变成 root 的。所以用 sudo 卸载时只删除 /usr/local 里的程序，各个用户的配置、数据和 shell 集成留给那个用户自己删；
 #   直接以 root 登录的（没有 SUDO_USER），卸载、purge 照常处理 root 自己的配置、数据和 shell 集成。
 # 装完以后真的运行一次装好的程序（--version），运行不了的算安装失败。
+# 发行包里程序旁边带着技能（skills/<名字>/，现在只有联网搜索 web，WS-2b）：程序照自己的真实位置认它，脚本不往任何家目录里装。
+#   解开放好以后，把 SKILL.md 里的 {dir} 换成那个技能文件夹在这台机器上的绝对路径（正文照它写脚本的路径）；更新时跟着新的
+#   版本目录一起换，卸载时跟着程序一起删。AUR、Homebrew 的包自己放好、换好（PKGBUILD、配方）。
 # 环境变量 LITEMIYU_BIN_DIR、LITEMIYU_LIB_DIR 可以更换这两个位置（普通用户是 ~/.local 下的，root 是 /usr/local 下的）；
 # 卸载时要设成和安装时一样。
 #
@@ -450,9 +455,20 @@ confirm() {
 # busybox 的 wget 不认 --https-only（只有 GNU wget 有）：认得的才加。
 wget_https() { if wget --help 2>&1 | grep -q -- --https-only; then echo --https-only; fi; }
 
-# pkg_cmd <包名>：照这台机器的包管理器印出装这个包的命令；认不出包管理器的印空的。
+# on_android：这台机器是 Android（Termux 里 uname -s 也是 Linux，-o 是 Android）。
+on_android() { [ "$(uname -o 2>/dev/null || true)" = Android ]; }
+# in_termux：在 Termux 里运行（Termux 设 TERMUX_VERSION；没设的看 PREFIX 是不是 Termux 的）。
+in_termux() {
+  [ -n "${TERMUX_VERSION:-}" ] && return 0
+  case "${PREFIX:-}" in */com.termux/files/usr) return 0 ;; esac
+  return 1
+}
+
+# pkg_cmd <包名>：照这台机器的包管理器印出装这个包的命令；认不出包管理器的印空的。Termux 里有 apt-get，但没有 sudo，
+# 装包用 pkg。
 pkg_cmd() {
-  if command -v apt-get >/dev/null 2>&1; then printf 'sudo apt-get install %s' "$1"
+  if in_termux && command -v pkg >/dev/null 2>&1; then printf 'pkg install %s' "$1"
+  elif command -v apt-get >/dev/null 2>&1; then printf 'sudo apt-get install %s' "$1"
   elif command -v dnf >/dev/null 2>&1; then printf 'sudo dnf install %s' "$1"
   elif command -v yum >/dev/null 2>&1; then printf 'sudo yum install %s' "$1"
   elif command -v zypper >/dev/null 2>&1; then printf 'sudo zypper install %s' "$1"
@@ -511,6 +527,16 @@ detect_target() {
   os=$(uname -s); arch=$(uname -m)
   case "$os" in
     Linux)
+      if on_android; then
+        case "$arch" in
+          aarch64|arm64) TARGET=android-aarch64 ;;
+          x86_64) TARGET=android-x86_64 ;;
+          *) refuse_source "Android 上暂时只有 aarch64 和 x86_64 的包，这台机器是 $arch" "only aarch64 and x86_64 builds exist for Android, this machine is $arch" ;;
+        esac
+        ver=$(getprop ro.build.version.release 2>/dev/null || true)
+        if in_termux; then OS_DESC="Android${ver:+ $ver} (Termux) $arch"; else OS_DESC="Android${ver:+ $ver} $arch"; fi
+        return 0
+      fi
       case "$arch" in
         x86_64|amd64) TARGET=linux-x86_64 ;;
         aarch64|arm64) TARGET=linux-aarch64 ;;
@@ -540,8 +566,9 @@ refuse_source() {
 }
 
 # 这台机器走哪种装法：aur、brew、local。root 一律 local（装到 /usr/local）：makepkg、brew 都不许用 root 运行。
+# Android 一律 local：pacman 版的 Termux 也有 pacman，AUR 上的包是给 Arch 的。
 route() {
-  if [ "$AS_ROOT" = 1 ]; then
+  if [ "$AS_ROOT" = 1 ] || on_android; then
     echo local
   elif command -v pacman >/dev/null 2>&1 && command -v makepkg >/dev/null 2>&1 && command -v fakeroot >/dev/null 2>&1; then
     echo aur
@@ -808,6 +835,18 @@ add_to_path() {
   fi
 }
 
+# fill_skill_dirs <放技能的目录>：每个技能的 SKILL.md 里的 {dir} 照字面换成那个技能文件夹的真实路径（pwd -P：程序照解开了
+# 符号链接的位置找技能；路径里有什么字都行，不经 sed 的正则）。没有这个目录的（以前的版本）什么都不做。
+fill_skill_dirs() {
+  for f in "$1"/*/SKILL.md; do
+    [ -f "$f" ] || continue
+    d=$(cd "${f%/SKILL.md}" && pwd -P) || return 1
+    LM_DIR="$d" awk '{ out = ""; s = $0
+      while ((i = index(s, "{dir}")) > 0) { out = out substr(s, 1, i - 1) ENVIRON["LM_DIR"]; s = substr(s, i + 5) }
+      print out s }' "$f" >"$f.new" && mv -f "$f.new" "$f" || return 1
+  done
+}
+
 local_install() {
   if [ ! -f "$RECEIPT" ] && other_install; then exit 0; fi
   if [ -e "$BIN_DIR/litemiyu" ] && [ ! -L "$BIN_DIR/litemiyu" ]; then
@@ -839,7 +878,8 @@ local_install() {
     version="$LATEST"
   fi
   version_line "$current" "$version"
-  if [ "$current" = "$version" ] && [ -x "$LIB_DIR/current/litemiyu" ]; then
+  # 版本相同、但装着的是别的平台的包（在 Termux 里装过 Linux 的包）的，照样换成这台机器的包。
+  if [ "$current" = "$version" ] && [ "$(receipt_get release)" = "litemiyu-$version-$TARGET" ] && [ -x "$LIB_DIR/current/litemiyu" ]; then
     conclude ok "已经是最新版：LiteMiyu $version" "Already up to date: LiteMiyu $version"
     exit 0
   fi
@@ -884,6 +924,7 @@ $(hint_cmd "版本号没有错的话，请确认这台机器能打开 https://gi
     mkdir -p "$LIB_DIR/releases" "$BIN_DIR" &&
       rm -rf "$LIB_DIR/releases/$name" &&
       mv "$tmp/$name" "$LIB_DIR/releases/$name" &&
+      fill_skill_dirs "$LIB_DIR/releases/$name/skills" &&
       ln -sfn "releases/$name" "$LIB_DIR/current"
   } 2>>"$LOG" || die "没能把程序放进 $(tilde "$LIB_DIR")" "could not put the program into $(tilde "$LIB_DIR")"
   ok
@@ -904,7 +945,9 @@ $(hint_cmd "版本号没有错的话，请确认这台机器能打开 https://gi
   add_to_path
   try_run "$BIN_DIR/litemiyu"
 
-  if [ -n "$current" ]; then
+  if [ "$current" = "$version" ]; then
+    conclude ok "已重新安装：LiteMiyu $version（${TARGET}）" "Reinstalled: LiteMiyu $version ($TARGET)"
+  elif [ -n "$current" ]; then
     conclude ok "已更新：$current $TO $version" "Updated: $current $TO $version"
   else
     conclude ok "安装成功：LiteMiyu $version" "Installed: LiteMiyu $version"

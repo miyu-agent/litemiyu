@@ -1,1 +1,1 @@
-No edits were given.
+No edits were given: there is no edits list and no old_string or new_string. Fields received: {fields}.

@@ -81,13 +81,9 @@ cd ~/src/project
 litemiyu
 ```
 
-On the first start there is no configuration yet, so LiteMiyu opens the first-run setup. The top line of the screen shows the progress: `Language`, `Controls`, `Icons`, `Model`, `Color scheme`. In every step, choose with `j` and `k` or the arrow keys, press `Enter` to go on, and `Esc` to go back.
+On the first start there is no configuration yet, so LiteMiyu opens the first-run setup. The top line of the screen shows the progress: `Controls`, `Icons`, `Model`, `AI prompt`, `Profile`, `Preset`, `Shell integration`. The last one, `Shell integration`, only appears when the shell you use can have it installed and does not have it yet. In every step, choose with `j` and `k` or the arrow keys, press `Enter` to go on, and `Esc` to go back. The interface language follows the system and the colors follow the terminal (Tokyo Night when the terminal's colors cannot be read); the setup no longer asks, and you can change both on the `General` and `Appearance` pages of `/config`.
 
-![The first step of the setup](../../assets/opening-language.webp)
-
-### Language
-
-Choose whether the interface is shown in Chinese or English. The first option, `Follow the system`, decides from your system locale; the default is usually fine.
+![The first step of the setup](../../assets/opening-controls.webp)
 
 ### How do you like to move around?
 
@@ -112,8 +108,6 @@ This step connects LiteMiyu to an AI provider. LiteMiyu first downloads a model 
 
     Select the provider you have a key for and press `Enter`. If it is not in the list, `More providers…` lets you search all of them; for a self-hosted or company-internal service, choose `Custom…` and enter the address and API yourself.
 
-    > If Miyu is installed on this machine, the list also ends with `Import from Miyu…`, which brings over the providers and keys you already set up in Miyu.
-
 2. Enter the key
 
     Press `Enter` on the `Key` row, paste the API key your provider gave you, and press `Enter` again. The key is stored only on your own machine, in `~/.config/litemiyu/secrets.toml`, a file only you can read.
@@ -128,11 +122,11 @@ This step connects LiteMiyu to an AI provider. LiteMiyu first downloads a model 
 
 Without a network connection the catalog cannot be downloaded, and the list only contains `More providers…` and `Custom…`. In that case choose `Custom…` and fill in the details by hand. See [Models and providers](models.md) for more.
 
-### Color scheme
+After the model come a few more steps: in `AI prompt` you can write rules you want the AI to follow, in `Profile` you can tell the AI your name and the language you want it to reply in, in `Preset` you decide which features the AI can use, and the `Shell integration` step, titled `Seamless terminal integration`, lets you pick an entry such as `Install for zsh`; after that you can talk to the AI right in your terminal without opening the TUI, see [shell integration](shell.md). You can skip all of them; in `Shell integration` the cursor starts on `Skip`.
 
-LiteMiyu takes its colors from your terminal. In this step you can set the `Color mode` (`Auto`, `Dark`, `Light`) and whether to use `Background fill`. Changes show immediately; when you are happy, select `Next →` and press `Enter`.
+![The "Seamless terminal integration" step of the setup, with the cursor on Skip](../../assets/opening-shell.webp)
 
-The last screen says `All set` and shows the model you chose. Press `Enter` to start chatting.
+The last screen says `All set` and shows the model and preset you chose. Press `Enter` to start chatting.
 
 > Everything above can be changed later in settings: run `/config` in the input box.
 
@@ -150,7 +144,9 @@ Look at how this project is laid out and tell me how to run the tests
 
 The AI reads files and runs commands on its own. The steps appear above the reply and fold into one line when it finishes; tables and code in the reply are laid out properly. The line below the input box is the footer: the model on the left, and on the right how much context and how many tokens this session has used.
 
-The AI does not ask before reading or writing files or running ordinary commands. Only dangerous commands such as `git push --force` bring up a confirmation, and you decide whether to allow them. See [Tools and permissions](tools.md) for details.
+![The reply to the first message, with its table and code laid out and the footer at the bottom](../../assets/tui-first-turn.webp)
+
+The AI does not ask before reading or writing files or running commands. See [Tools and permissions](tools.md) for details.
 
 ## The things you will use most
 
@@ -158,7 +154,7 @@ The AI does not ask before reading or writing files or running ordinary commands
 - Interrupt the AI: press `Esc` twice while it is replying.
 - Commands: typing `/` in the input box opens the command list. For example, `/new` starts a new session, `/model` changes the model, and `/help` shows every key and command. All commands are listed in [Commands](commands.md).
 - Run a command yourself: start with `!`, for example `!git status`. The command runs directly, and the AI sees its output too.
-- Undo: if a reply went the wrong way, `/undo` removes the last turn and puts your message back in the input box so you can change it and send it again.
+- Undo: if a reply went the wrong way, `/undo` takes back the last message you sent and puts it back in the input box so you can change it and send it again.
 - Return to an earlier session: `/sessions` lists them all; or start with `litemiyu -c` to open the latest one.
 - Exit: press `Ctrl+D` with an empty input box, or run `/exit`.
 

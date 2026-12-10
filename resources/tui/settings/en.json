@@ -19,6 +19,7 @@
   "failed": "Couldn't save: {why}",
   "broken": "config.toml has a syntax error at line {line}, column {column}: fix it by hand, then reopen",
   "bad_value": "invalid value for “{name}”",
+  "too_small": "The window is too small. Make it larger.",
   "key_hints": {
     "menu": [
       [
@@ -71,76 +72,56 @@
         "Esc",
         "cancel"
       ]
-    ]
-  },
-  "separator": ", ",
-  "pools": {
-    "ticks_hints": [
-      [
-        "Space",
-        "Tick"
-      ],
-      [
-        "j/k",
-        "Move"
-      ],
+    ],
+    "sheet": [
       [
         "Enter",
-        "OK"
+        "new line"
+      ],
+      [
+        "Ctrl+G",
+        "external editor"
       ],
       [
         "Esc",
-        "Cancel"
+        "done"
       ]
+    ]
+  },
+  "separator": ", ",
+  "profile": {
+    "unset": "Not set",
+    "other": "Other…",
+    "suggestions": [
+      "English",
+      "简体中文",
+      "繁體中文",
+      "日本語",
+      "한국어",
+      "Français",
+      "Deutsch",
+      "Español",
+      "Português",
+      "Italiano",
+      "Русский",
+      "Tiếng Việt",
+      "ไทย",
+      "Bahasa Indonesia",
+      "العربية"
     ]
   },
   "prompt": {
     "name": "Prompt",
-    "description": "The text each session gives the model first; edited in your editor.",
-    "shipped": "Built-in prompt",
-    "custom": "Custom prompt",
+    "description": "The text each session gives the model first. Unless you have changed it, this is the built-in one.",
     "blank": "Empty (adds nothing)",
-    "saved": "Prompt saved; new sessions will use it"
-  },
-  "import": {
-    "title": "Import from Miyu: tick the providers to import",
-    "by_catalog": "catalog URL",
-    "key_none": "no key",
-    "key_found": "key found",
-    "key_env": "key from env {name}",
-    "key_missing": "key {name} missing, not imported",
-    "key_unread": "keys unreadable ({why}), not imported",
-    "taken": "already exists",
-    "dropped": "{n} invalid items not imported",
-    "unread": {
-      "denied": "permission denied",
-      "too_big": "over 1 MiB",
-      "not_utf8": "not UTF-8",
-      "broken": "malformed",
-      "other": "unreadable"
-    },
-    "old_layout": "This is an old Miyu data directory (layout 1 or 2) and is not recognized; nothing imported",
-    "no_config": "Miyu's data directory has no config: {path}",
-    "unreadable": "Couldn't read Miyu's config: {why}",
-    "empty": "Miyu's config has no providers",
-    "broken": "Miyu's config has a syntax error at line {line}, column {column}, with no provider before it",
-    "partly_broken": "Miyu's config has a syntax error at line {line}, column {column}; only providers before it are listed. ",
-    "skipped": "Not recognized: {list}",
-    "skipped_item": "{id} ({why})",
-    "nothing": "No provider in Miyu's config can be imported: {list}",
-    "bad_name": "invalid ID",
-    "no_url": "no URL, not in the catalog",
-    "none_ticked": "Nothing ticked, nothing imported",
-    "clash": "LiteMiyu already has {names}:",
-    "clash_buttons": [
-      "Overwrite",
-      "Skip existing",
-      "Cancel"
+    "saved": "Prompt saved; new sessions will use it",
+    "saved_opening": "Prompt saved",
+    "builtin": "The prompt hasn't been changed; the built-in one is in use",
+    "reset_ask": [
+      "Go back to the built-in prompt?",
+      "Your changes are removed, and the built-in prompt is used from now on"
     ],
-    "cancelled": "Import cancelled",
-    "all_taken": "Nothing imported: all ticked providers already exist",
-    "done": "Imported {n} providers from Miyu: {names}",
-    "passed": "; skipped existing {names}"
+    "reset": "Back to the built-in prompt; new sessions will use it"
   },
   "probe": {
     "request": "no model list, and a test message to {model} failed: {n}",
@@ -172,6 +153,14 @@
     "shipped": "built-in",
     "unreadable": "Couldn't read: {what}",
     "mcp_broken": "MCP server at line {line} of config.toml is invalid ({why})",
+    "ignored": "Setting {key} in config.toml is invalid and was ignored ({why})",
+    "ignored_why": [
+      "the value has the wrong type or is not allowed",
+      "the name is not in a valid format",
+      "there is no such setting",
+      "there is no preset named “{name}”",
+      "this version no longer supports driver = \"acp\" (using another agent as a model), so this provider is disabled. Switch to a regular provider, or, to keep using that agent, connect it as a regular provider through a gateway that offers a compatible interface"
+    ],
     "command": "command {what}",
     "url": "URL {what}",
     "tools": "{n} tools last listed",
@@ -244,6 +233,16 @@
         "close"
       ]
     ],
+    "view_hints": [
+      [
+        "↑/↓",
+        "move"
+      ],
+      [
+        "Space/Esc",
+        "close"
+      ]
+    ],
     "column_hint": [
       "←/→",
       "column"
@@ -252,8 +251,20 @@
     "groups": [
       "Built-in tools",
       "MCP servers",
-      "Skills"
+      "Skills",
+      "Injected environment",
+      "Memory"
     ],
+    "facts": [
+      "Time",
+      "Working directory",
+      "Session ID",
+      "Model info",
+      "Harness version",
+      "Operating system",
+      "User identity"
+    ],
+    "memory": "Memory",
     "empty": [
       "No MCP servers yet",
       "No skills yet"
@@ -269,7 +280,8 @@
     "name_taken": "Name taken",
     "created": "Created {name}",
     "saved": "Saved",
-    "built_in_fixed": "Built-in presets cannot be deleted",
+    "built_in_fixed": "Built-in presets cannot be deleted.",
+    "built_in_edit": "Built-in presets cannot be edited.",
     "delete_ask": [
       "Delete {name}?",
       "Started sessions keep it",
@@ -280,24 +292,21 @@
   },
   "opening": {
     "steps": [
-      "Language",
       "Controls",
       "Icons",
       "Model",
-      "Color scheme"
+      "AI prompt",
+      "Profile",
+      "Preset",
+      "Shell integration"
     ],
-    "language": {
-      "title": "Language",
-      "sub": "You can change it later in settings",
-      "auto": "Follow the system ({name})"
-    },
     "controls": {
       "title": "How do you like to move around?",
-      "sub": "How lists move and search. You can change this in settings later",
+      "sub": "Controls decide how you move and search in lists.",
       "arrows": "Arrow keys",
-      "arrows_note": "↑↓ to move, type to search",
+      "arrows_note": "Move with ↑↓, type to search",
       "vim": "Vim",
-      "vim_note": "j/k to move, / to search"
+      "vim_note": "Move with j/k, press / to search"
     },
     "icons": {
       "title": "Icons",
@@ -307,7 +316,7 @@
     },
     "model": {
       "title": "Choose a model provider",
-      "sub": "Pick one and add its key to get started",
+      "sub": "A model provider supplies the models the AI uses. Choose a provider and enter its key.",
       "found": "key found",
       "configured": "set up",
       "other": "Other",
@@ -345,7 +354,7 @@
       "testing": "Connecting…",
       "connected": "Connected, found {count} models",
       "connected_request": "Connected: {model} works",
-      "pick_sub": "It works. Pick a model",
+      "pick_sub": "Choose the model the AI uses by default.",
       "no_list": "Couldn't get the model list. Enter a model name and test again",
       "model_name": "Model name",
       "model_example": "e.g. gpt-4o",
@@ -357,39 +366,62 @@
       "saving": "Saving…",
       "test": "Test connection",
       "custom_title": "Custom",
-      "custom_sub": "Any compatible API works",
+      "custom_sub": "Enter the provider's address and API type. Any compatible API works.",
       "stages": [
         "listing models",
         "sending a request",
         "configuration"
       ]
     },
-    "import": [
-      "Import from Miyu…",
-      "import the providers and keys set up in Miyu"
-    ],
-    "theme": {
-      "title": "Color scheme",
-      "sub": "Choose the mode. Applies immediately. You can change this in settings later",
-      "rows": [
-        "Color mode",
-        "Background fill"
-      ],
-      "modes": [
-        "Auto",
-        "Dark",
-        "Light"
-      ],
-      "ground": [
-        "On",
-        "Off"
-      ],
-      "ground_note": "Use the color scheme's background on the whole screen",
+    "prompt": {
+      "title": "AI prompt",
+      "sub": "The prompt is the text given to the AI at the start of every conversation, and the AI works by what it says. You can write the rules you want the AI to follow here, or skip this step.",
+      "field": "Prompt",
       "next": "Next"
+    },
+    "profile": {
+      "title": "How the AI knows you",
+      "sub": "Your profile tells the AI who you are and which language you want replies in, and the AI adjusts its answers to it. You can fill in only some of the fields, or skip this step.",
+      "fields": [
+        "User name",
+        "Preferred reply language",
+        "Description"
+      ],
+      "hints": [
+        "e.g. Alex",
+        "Not set",
+        "For example, what you do and how you want the AI to talk with you"
+      ],
+      "next": "Next",
+      "skip": "Skip"
+    },
+    "preset": {
+      "title": "Choose a preset",
+      "sub": "A preset decides which features the AI can use, and the default preset enables all features. You can create or edit presets for different needs.",
+      "keep": [
+        "Keep the current default preset",
+        "{name}"
+      ],
+      "full": [
+        "Use the default preset",
+        "All features"
+      ],
+      "new": [
+        "Create a custom preset",
+        "Name it and pick its features"
+      ]
+    },
+    "shell": {
+      "title": "Seamless terminal integration",
+      "sub": "With seamless integration you can talk to the AI right in your terminal, without opening the TUI. Your terminal keeps working as before.",
+      "install": "Install for {shell}",
+      "replace": "Disable Miyu's integration and install for {shell}",
+      "other": "Miyu's shell integration is already installed in {file}. With both installed, each would take over Enter and every message would be sent twice, so Miyu's integration has to be disabled before LiteMiyu's is installed.",
+      "skip": "Skip"
     },
     "done": {
       "title": "All set",
-      "summary": "Model {model} · Persona {persona} · Preset {preset}",
+      "summary": "Model {model} · Preset {preset}",
       "start": "Press Enter to start chatting"
     },
     "keys": {
@@ -404,8 +436,8 @@
       "more": "Type to search · ↑↓ choose · Enter confirm · Esc close",
       "more_vim": "/ search · j/k choose · Enter confirm · Esc close",
       "theme": "Enter choose · j/k move · Esc back",
+      "preset": "Enter choose · Space details · j/k move · Esc back",
       "enter_edit": "Enter to edit",
-      "enter_pick": "Enter to choose",
       "first": "↑↓ choose · Enter next · Esc quit"
     }
   },
@@ -418,10 +450,11 @@
   "not_set": "This isn't set",
   "models": {
     "entry": "Providers & models",
-    "entry_note": "Providers, default models",
+    "entry_note": "Providers, default models, model tiers",
     "pages": [
       "Providers",
-      "Default models"
+      "Default models",
+      "Model tiers"
     ],
     "cols": [
       "Provider",
@@ -435,11 +468,17 @@
     ],
     "uses": [
       "Default chat model",
-      "Default multimodal model"
+      "Default multimodal model",
+      "flagship",
+      "normal",
+      "lite"
     ],
     "use_notes": [
       "Used when a turn names no model",
-      "Provides multimodal input when the chat model lacks it"
+      "Provides multimodal input when the chat model lacks it",
+      "The most capable tier. The AI can start subagents on it, and /model can pick it",
+      "The normal tier. The AI can start subagents on it, and /model can pick it",
+      "The fastest, cheapest tier. The AI can start subagents on it, and /model can pick it"
     ],
     "detail": [
       "Now",
@@ -592,13 +631,12 @@
       "More providers…",
       "Custom…",
       "Loading…",
-      "No matches",
-      "Import from Miyu…"
+      "No matches"
     ],
     "confirm": [
       "Delete provider {name}?",
       "Delete model {name}?",
-      "Used by {list}; they will show as gone",
+      "Used by {list}; these will be cleared too",
       "Delete",
       ", "
     ],
@@ -621,6 +659,7 @@
       "test_failed": "{name} failed: {why}",
       "save_first": "Save the new provider with s before testing",
       "saved": "Saved",
+      "deleted_cleared": "Deleted; also cleared {list}",
       "saved_restart": "Takes effect after LiteMiyu restarts",
       "saving": "Saving…",
       "conflict": "Changed elsewhere just now (now {current}); your changes are kept, reopen and save again",
@@ -655,6 +694,7 @@
       "bad_number": "This needs a number",
       "need_key": "Fill in the variable name, or switch to an API key",
       "bad_key": "The API key cannot contain control characters",
+      "env_like_key": "This looks like an API key, not a variable name (letters, digits and _ only, not starting with a digit). To enter the key itself, switch to an API key",
       "failed": "Couldn't save: {why}"
     },
     "empty": [
@@ -742,6 +782,24 @@
         [
           "Esc",
           "clear"
+        ]
+      ],
+      [
+        [
+          "j/k",
+          "move"
+        ],
+        [
+          "Enter",
+          "pick model"
+        ],
+        [
+          "d",
+          "clear"
+        ],
+        [
+          "h/l",
+          "edge turns page"
         ]
       ]
     ]

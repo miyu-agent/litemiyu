@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2016,SC2088 # 单引号里的 $ 是写给假工具、沙箱里的 sh 的；~ 只是印出来的字
 # 不联网、不动真系统地把 install.sh 走一遍：装到 ~/.local、AUR、Homebrew 三路，成功的和失败的，卸载、purge，
-# 每一种核对退出码、结尾那一行、文件系统的结果、假工具收到的调用。改了 install.sh 以后跑一遍。
+# 每一种核对退出码、结尾那一行、文件系统的结果、假工具收到的调用。门禁（tools/gate.py）里跑。
 #
 #   tools/install-test.sh                  用找得到的每一种 sh 各跑一遍整套（dash、bash --posix、busybox sh、zsh 的 sh 模式）
 #   tools/install-test.sh --shell bash     只用其中一种（dash、bash、busybox、zsh）
@@ -19,6 +19,9 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 W=$D/target/install-test
 V_OLD=2026.11.2
 V_NEW=2026.11.3
+# 程序旁边带着技能（skills/web/，WS-2b）的两版：只用 --version 装（最新版的跳转还是 V_NEW，那一版和以前的版本一样不带技能）。
+V_SK1=2026.12.0
+V_SK2=2026.12.1
 ONLY=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -72,6 +75,7 @@ fake "$W/bin" uname <<'EOF'
 case "$1" in
   -s) cat "$FAKE/os" ;;
   -m) cat "$FAKE/arch" ;;
+  -o) if [ -f "$FAKE/osname" ]; then cat "$FAKE/osname"; else echo GNU/Linux; fi ;;
   *) cat "$FAKE/os" ;;
 esac
 EOF
@@ -91,7 +95,7 @@ if [ -f "$FAKE/ps" ]; then
   done <"$FAKE/ps"
 fi
 EOF
-mkdir -p "$W/tools-wget" "$W/tools-apt"
+mkdir -p "$W/tools-wget" "$W/tools-apt" "$W/tools-termux"
 fake "$W/tools-wget" wget <<'EOF'
 #!/bin/sh
 # 假 wget（busybox 那样不认 --https-only）：-O <文件> 存到文件，-O- / -qO- 写到标准输出，--spider -S 在标准错误上印跳转。
@@ -127,6 +131,25 @@ for p in "$@"; do
   ln -sf "$(cat "$FAKE/pkg-$p")" "$FAKE/bin/"
 done
 EOF
+# Termux 的两样：getprop 照夹具答系统属性（Android 的版本号），pkg install 同假 apt-get（Termux 的 pkg 是包着 apt 的）。
+fake "$W/tools-termux" getprop <<'EOF'
+#!/bin/sh
+echo "getprop $*" >>"$FAKE/calls"
+case "$1" in
+  ro.build.version.release) cat "$FAKE/android-release" 2>/dev/null ;;
+esac
+EOF
+fake "$W/tools-termux" pkg <<'EOF'
+#!/bin/sh
+echo "pkg $*" >>"$FAKE/calls"
+[ "$1" = install ] || exit 1
+shift
+for p in "$@"; do
+  [ -f "$FAKE/pkg-$p" ] || { echo "E: Unable to locate package $p" >&2; exit 100; }
+  ln -sf "$(cat "$FAKE/pkg-$p")" "$FAKE/bin/"
+done
+EOF
+cp -P "$W/tools-apt/apt-get" "$W/tools-termux/"
 fake "$W/bin" sysctl <<'EOF'
 #!/bin/sh
 echo 0
@@ -242,11 +265,20 @@ prog() { # prog <版本> <好的: 1|0>：压缩包里的 litemiyu，一个答 --
     printf '#!/bin/sh\necho "litemiyu: cannot execute binary file: Exec format error" >&2\nexit 126\n'
   fi
 }
-release() { # release <web 根> <版本> <好的> [平台]
+# skill_files <目录> <记号>：一份假的技能 web（SKILL.md 里有 {dir}，两个脚本照记号区分版本）。
+skill_files() {
+  mkdir -p "$1"
+  printf -- '---\nname: web\ndescription: "Web (%s)."\n---\n\nSearch: sh "{dir}/web-search.sh" WORDS\nOthers: {skills}\n' "$2" >"$1/SKILL.md"
+  printf '#!/bin/sh\necho "search %s"\n' "$2" >"$1/web-search.sh"
+  printf '#!/bin/sh\necho "fetch %s"\n' "$2" >"$1/web-fetch.sh"
+  chmod 644 "$1"/*
+}
+release() { # release <web 根> <版本> <好的> [平台] [带技能：记号]
   r=$1/$GH/download/v$2; n=litemiyu-$2-${4:-linux-x86_64}
   mkdir -p "$r" "$F/build/$n"
   prog "$2" "$3" >"$F/build/$n/litemiyu"; chmod +x "$F/build/$n/litemiyu"
   echo license >"$F/build/$n/LICENSE"
+  if [ -n "${5:-}" ]; then skill_files "$F/build/$n/skills/web" "$5"; fi
   tar -czf "$r/$n.tar.gz" -C "$F/build" "$n"
   rm -rf "$F/build"
   (cd "$r" && sha256sum litemiyu-*.tar.gz >SHA256SUMS)
@@ -255,7 +287,11 @@ mkdir -p "$F/web/$GH" "$F/web-bad/$GH"
 release "$F/web" "$V_OLD" 1
 release "$F/web" "$V_OLD" 1 macos-aarch64
 release "$F/web" "$V_NEW" 1
+release "$F/web" "$V_NEW" 1 android-aarch64
+release "$F/web" "$V_NEW" 1 android-x86_64
 release "$F/web-bad" "$V_NEW" 0
+release "$F/web" "$V_SK1" 1 linux-x86_64 one
+release "$F/web" "$V_SK2" 1 linux-x86_64 two
 # 发行版页面上旧版的 Arch 包（假 pacman -U 认的是文件里写的版本），和短链给的脚本本身（curl … | sh 时取的那一份）。
 echo "$V_OLD-1" >"$F/web/$GH/download/v$V_OLD/litemiyu-$V_OLD-1-x86_64.pkg.tar.zst"
 mkdir -p "$(dirname "$F/web/shorin.xyz/litemiyusetup")"
@@ -320,10 +356,22 @@ case_bin() {
   done
   CBIN=$C/state/bin
 }
+# termux_case <名字> [arch|""] [不要的命令…]：Termux 那样的沙箱：uname -o 是 Android、有 getprop 和 pkg（还有 apt-get）、
+# 设了 TERMUX_VERSION 和 PREFIX、没有 sudo；/etc/os-release 不读（Android 那一支不看它）。
+termux_case() {
+  local name=$1 kind=${2:-}
+  shift; [ $# -gt 0 ] && shift
+  new_case "$name" "$kind"
+  echo Android >"$C/state/osname"; echo aarch64 >"$C/state/arch"; echo 14 >"$C/state/android-release"
+  case_bin sudo "$@"
+  TOOLS="$W/tools-termux:$TOOLS"
+  mkdir -p "$C/usr"
+  EXTRA=(TERMUX_VERSION=0.118.3 PREFIX="$C/usr")
+}
 finish_case() {
   [ -n "$CASE" ] || return 0
   RUNS=$((RUNS + 1))
-  if [ "$BAD" = 0 ]; then echo "  过    $SHN：$CASE"; else FAILS=$((FAILS + 1)); fi
+  if [ "$BAD" = 0 ]; then echo "  过    ${SHN}：$CASE"; else FAILS=$((FAILS + 1)); fi
   CASE=""
 }
 sandbox_env() {
@@ -367,7 +415,7 @@ printed() {
   CMD=$(awk -v h="$1" 'f { print; exit } index($0, h) { f = 1 }' "$C/out")
   case "$CMD" in
     "    "[!\ ]*) CMD=${CMD#    } ;;
-    *) no "「$1」下一行不是缩进四格的命令：「$CMD」"; CMD=""; return 1 ;;
+    *) no "「$1」下一行不是缩进四格的命令：「${CMD}」"; CMD=""; return 1 ;;
   esac
   if [ "$(LC_ALL=C tr -d '\000-\177' <<<"$CMD" | wc -c)" != 0 ]; then no "印出来的命令里有非 ASCII 的字：$CMD"; fi
   return 0
@@ -383,28 +431,28 @@ check_listed_lines() {
   local file=$1 nums="" l n text
   while IFS= read -r l; do
     n=${l%%:*}; n=${n#    }; text=${l#*:}
-    [ "$(sed -n "${n}p" "$file")" = "$text" ] || no "印出来的第 $n 行「$text」和文件里的「$(sed -n "${n}p" "$file")」不一样"
+    [ "$(sed -n "${n}p" "$file")" = "$text" ] || no "印出来的第 $n 行「${text}」和文件里的「$(sed -n "${n}p" "$file")」不一样"
     nums="$nums $n"
   done < <(awk -v h="$2" 'f && /^    [0-9]+:/ { print; next } f { exit } index($0, h) { f = 1 }' "$C/out")
   [ -n "$nums" ] || { no "「$2」下面没有列出行"; return; }
   awk -v list="$nums" 'BEGIN { split(list, a, " "); for (i in a) d[a[i]] = 1 } !(FNR in d)' "$file" >"$file.new" && mv "$file.new" "$file"
 }
 # cmd_is <应该是的命令>：CMD 就是这一条。
-cmd_is() { [ "$CMD" = "$1" ] || no "印出来的命令是「$CMD」，应该是「$1」"; }
+cmd_is() { [ "$CMD" = "$1" ] || no "印出来的命令是「${CMD}」，应该是「$1」"; }
 # no <说明>：这一组没过。头一次没过时印出这一次的输出。
 no() {
-  echo "  没过  $SHN：$CASE：$1"
+  echo "  没过  ${SHN}：${CASE}：$1"
   if [ "$BAD" = 0 ]; then sed 's/^/        | /' "$C/out" | head -n 60; fi
   BAD=1
 }
-rc_is() { [ "$RC" = "$1" ] || no "退出码是 $RC，应该是 $1"; }
+rc_is() { [ "$RC" = "$1" ] || no "退出码是 ${RC}，应该是 $1"; }
 has() { grep -Fxq -- "$1" "$C/out" || no "输出里没有这一行：$1"; }
 has_text() { grep -Fq -- "$1" "$C/out" || no "输出里没有：$1"; }
 lacks() { if grep -Fq -- "$1" "$C/out"; then no "输出里不该有：$1"; fi; }
 # end_is <一行>：结尾那一行（顶格、以符号开头的行）只有一行，就是这一行。
 end_is() {
   ends=$(grep -E '^(✓|✗|!|\[ok\]|\[failed\]) ' "$C/out")
-  [ "$ends" = "$1" ] || no "结尾那一行是「$ends」，应该是「$1」"
+  [ "$ends" = "$1" ] || no "结尾那一行是「${ends}」，应该是「$1」"
 }
 # in_order <一行>…：这几行都在，而且照这个次序。
 in_order() {
@@ -770,7 +818,7 @@ run_suite() {
   end_is "$NO 安装没有完成：程序装上了但是运行不了"
   has "  $NO 试运行"
   has "    litemiyu: cannot execute binary file: Exec format error"
-  has "  程序装在 $H_BIN，但是这台机器运行不了它。"
+  has "  程序装在 ${H_BIN}，但是这台机器运行不了它。"
   has "  卸载        $PIPE_CMD -s -- uninstall"
   lacks "没有改动你的系统"
   lacks "再运行一次"   # 再运行一次也一样运行不了：只给卸载的命令
@@ -821,7 +869,7 @@ run_suite() {
     if grep -Eq $'\033\\[[0-9;]*m' "$C/out"; then no "设了 NO_COLOR，输出里还有颜色"; fi
     grep -q $'  … 核对校验和\r\033\\[K  ✓ 核对校验和' "$C/out" || no "NO_COLOR 时步骤那一行也该改写"
   else
-    echo "  跳过  $SHN：pty（没有 python3）"
+    echo "  跳过  ${SHN}：pty（没有 python3）"
   fi
 
   # ---- 卸载：shell 集成、留在终端后面的进程、提醒的行、保留数据 ----
@@ -847,7 +895,7 @@ run_suite() {
   [ -d "$C/home/.config/litemiyu" ] || no "配置目录不该删"
   if grep -q 'litemiyu shellhook' "$C/home/.bashrc"; then no "shell 集成那一段还在"; fi
   st=$(cut -d' ' -f3 "/proc/$worker/stat" 2>/dev/null)
-  if [ "$st" != Z ] && [ -n "$st" ]; then no "shellhook worker（$worker）没有被结束"; kill "$worker"; fi
+  if [ "$st" != Z ] && [ -n "$st" ]; then no "shellhook worker（${worker}）没有被结束"; kill "$worker"; fi
   wait "$worker" 2>/dev/null
   no_ctrl
   # 提醒的那几行：印出来的行号和内容就是文件里的那几行；照着删掉以后，文件里不再提到 litemiyu（加 PATH 的那一段不算）
@@ -1040,14 +1088,100 @@ run_suite() {
   end_is "$NO 没有安装：Linux 上暂时只有 x86_64 和 aarch64 的包，这台机器是 riscv64"
   has "  可以按照 https://github.com/miyu-agent/litemiyu 的说明从源码编译。"
 
+  # ---- Android（Termux 里）：下载 Android 的包，装到 ~/.local；缺的程序用 pkg 装；pacman 版的 Termux 也不走 AUR；
+  # 在 Termux 里装过 Linux 的包的，同一版也换成 Android 的 ----
+  termux_case termux-ok
+  # 先核对沙箱：getprop、pkg、uname 是假的，没有 sudo。
+  run_line 'for c in getprop pkg apt-get uname sudo; do command -v "$c" || echo "none:$c"; done'
+  same "$(cat "$C/out")" "$W/tools-termux/getprop
+$W/tools-termux/pkg
+$W/tools-termux/apt-get
+$C/state/bin/uname
+none:sudo" "沙箱里找到的 getprop、pkg、apt-get、uname、sudo"
+  inst
+  rc_is 0
+  end_is "$OK 安装成功：LiteMiyu $V_NEW"
+  in_order "  系统    Android 14 (Termux) aarch64" "  方式    下载发行包，安装到 ~/.local" "  版本    $V_NEW"
+  grep -Eq "^  $OK 下载 litemiyu-$V_NEW-android-aarch64\.tar\.gz（[0-9.]+ (B|kB|MB)）$" "$C/out" || no "下载的不是 Android 的包"
+  link_is "$C/home/.local/bin/litemiyu" "$C/home/.local/lib/litemiyu/current/litemiyu"
+  link_is "$C/home/.local/lib/litemiyu/current" "releases/litemiyu-$V_NEW-android-aarch64"
+  is_file "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_NEW-android-aarch64/LICENSE"
+  grep -Fxq "export PATH=\"$C/home/.local/bin:\$PATH\"" "$C/home/.bashrc" || no ".bashrc 里没有 export PATH 那一行"
+  called "getprop ro.build.version.release"; not_called "sudo"; not_called "linux-"
+  inst
+  rc_is 0
+  end_is "$OK 已经是最新版：LiteMiyu $V_NEW"
+  not_called ".tar.gz"
+  inst uninstall --yes
+  rc_is 0
+  end_is "$OK 已卸载 LiteMiyu"
+  is_gone "$C/home/.local/lib/litemiyu"; is_gone "$C/home/.local/bin/litemiyu"
+
+  # x86_64 的模拟器、取不到 Android 版本号的：从管道跑。
+  termux_case termux-x86_64
+  echo x86_64 >"$C/state/arch"; : >"$C/state/android-release"
+  inst_pipe
+  rc_is 0
+  end_is "$OK 安装成功：LiteMiyu $V_NEW"
+  has "  系统    Android (Termux) x86_64"
+  link_is "$C/home/.local/lib/litemiyu/current" "releases/litemiyu-$V_NEW-android-x86_64"
+
+  # pacman 版的 Termux（有 pacman、makepkg、fakeroot）也装到 ~/.local。
+  termux_case termux-pm arch
+  inst
+  rc_is 0
+  end_is "$OK 安装成功：LiteMiyu $V_NEW"
+  has "  方式    下载发行包，安装到 ~/.local"
+  not_called "makepkg"; not_called "pacman"; not_called "aur.archlinux.org"
+
+  # 缺 sha256sum：印的是 pkg install（Termux 里有 apt-get，但没有 sudo），原样跑以后装得上。
+  termux_case termux-no-sha "" sha256sum
+  echo "$(type -P sha256sum)" >"$C/state/pkg-coreutils"
+  inst
+  rc_is 1
+  end_is "$NO 没有安装：需要 sha256sum 或 shasum 来核对下载的文件"
+  printed "请先用下面这一条装上 coreutils："; cmd_is "pkg install coreutils"
+  run_line "$CMD"
+  rc_is 0
+  called "pkg install coreutils"
+  inst
+  rc_is 0
+  end_is "$OK 安装成功：LiteMiyu $V_NEW"
+
+  # 在 Termux 里装过 Linux 的包（同一版）：再跑一次换成 Android 的包，不说「已经是最新版」。
+  termux_case termux-from-linux
+  echo GNU/Linux >"$C/state/osname"; echo x86_64 >"$C/state/arch"
+  inst
+  rc_is 0
+  link_is "$C/home/.local/lib/litemiyu/current" "releases/litemiyu-$V_NEW-linux-x86_64"
+  echo Android >"$C/state/osname"
+  inst
+  rc_is 0
+  end_is "$OK 已重新安装：LiteMiyu ${V_NEW}（android-x86_64）"
+  has "  版本    $V_NEW"
+  link_is "$C/home/.local/lib/litemiyu/current" "releases/litemiyu-$V_NEW-android-x86_64"
+  grep -qx "release=litemiyu-$V_NEW-android-x86_64" "$C/home/.local/lib/litemiyu/receipt" || no "收据里不是 Android 的包"
+  inst
+  rc_is 0
+  end_is "$OK 已经是最新版：LiteMiyu $V_NEW"
+
+  # 32 位的 Termux：没有包，指到从源码编译的说明。
+  termux_case termux-32bit
+  echo armv7l >"$C/state/arch"
+  inst
+  rc_is 1
+  end_is "$NO 没有安装：Android 上暂时只有 aarch64 和 x86_64 的包，这台机器是 armv7l"
+  has "  可以按照 https://github.com/miyu-agent/litemiyu 的说明从源码编译。"
+  not_called ".tar.gz"
+
   # ---- AUR ----
   new_case aur-ok arch
   inst
   rc_is 0
-  end_is "$OK 安装成功：LiteMiyu $V_NEW（pacman 包 litemiyu-bin）"
+  end_is "$OK 安装成功：LiteMiyu ${V_NEW}（pacman 包 litemiyu-bin）"
   in_order "LiteMiyu 安装程序" "  方式    AUR 的 litemiyu-bin，用 makepkg 打包、pacman 安装" "  版本    $V_NEW" \
     "  $OK 下载打包文件" "  $OK 用 makepkg 打包" "  $OK 用 pacman 安装" "  $OK 试运行：litemiyu $V_NEW" \
-    "$OK 安装成功：LiteMiyu $V_NEW（pacman 包 litemiyu-bin）" "  开始使用    litemiyu"
+    "$OK 安装成功：LiteMiyu ${V_NEW}（pacman 包 litemiyu-bin）" "  开始使用    litemiyu"
   lacks "makepkg noise"; lacks "下一步要用 sudo"; lacks "加进 PATH"
   called "makepkg -s --noconfirm"
   called "makepkg --packagelist"
@@ -1063,7 +1197,7 @@ run_suite() {
 
   inst   # 再跑一次
   rc_is 0
-  end_is "$OK 已经是最新版：LiteMiyu $V_NEW（pacman 包 litemiyu-bin）"
+  end_is "$OK 已经是最新版：LiteMiyu ${V_NEW}（pacman 包 litemiyu-bin）"
   not_called "makepkg"; not_called "snapshot"
 
   inst uninstall --yes
@@ -1078,7 +1212,7 @@ run_suite() {
   echo "$V_OLD-1" >"$C/state/pacman-db"; touch "$C/state/sudo-asks"
   inst
   rc_is 0
-  end_is "$OK 已更新：$V_OLD → $V_NEW（pacman 包 litemiyu-bin）"
+  end_is "$OK 已更新：$V_OLD → ${V_NEW}（pacman 包 litemiyu-bin）"
   in_order "  版本    $V_OLD → $V_NEW" "  $OK 用 makepkg 打包" "  下一步要用 sudo 安装、卸载系统包，sudo 会问你的密码：" "  $OK 用 pacman 安装"
   called "sudo -n true"
 
@@ -1098,7 +1232,7 @@ run_suite() {
   rm "$C/state/makepkg-fails"   # 解决了
   run_line "$CMD"
   rc_is 0
-  end_is "$OK 安装成功：LiteMiyu $V_NEW（pacman 包 litemiyu-bin）"
+  end_is "$OK 安装成功：LiteMiyu ${V_NEW}（pacman 包 litemiyu-bin）"
 
   # ---- AUR 上带了 --version（英文）：印出装最新版的命令，和一定要那一版时下载 Arch 包、pacman -U 的两条；原样跑都做成了 ----
   new_case aur-version arch
@@ -1133,12 +1267,12 @@ run_suite() {
   tar -czf "$C/state/web/aur.archlinux.org/cgit/aur.git/snapshot/litemiyu-bin.tar.gz" -C "$C/aur" litemiyu-bin
   inst
   rc_is 0
-  end_is "! 没有更新：AUR 上已经有 $V_NEW，但是它的打包文件还在同步"
-  printed "现在安装的是 $V_OLD。请过几分钟再运行一次："; cmd_is "$FILE_CMD"
+  end_is "! 没有更新：AUR 上已经有 ${V_NEW}，但是它的打包文件还在同步"
+  printed "现在安装的是 ${V_OLD}。请过几分钟再运行一次："; cmd_is "$FILE_CMD"
   cp "$F/web/aur.archlinux.org/cgit/aur.git/snapshot/litemiyu-bin.tar.gz" "$C/state/web/aur.archlinux.org/cgit/aur.git/snapshot/"
   run_line "$CMD"
   rc_is 0
-  end_is "$OK 已更新：$V_OLD → $V_NEW（pacman 包 litemiyu-bin）"
+  end_is "$OK 已更新：$V_OLD → ${V_NEW}（pacman 包 litemiyu-bin）"
 
   new_case aur-other-install arch
   mkdir -p "$C/state/root/usr/bin"; printf '#!/bin/sh\necho litemiyu 2026.11.0\n' >"$C/state/root/usr/bin/litemiyu"
@@ -1161,26 +1295,26 @@ run_suite() {
   rm -f "$C/state/owner"
   run_line "$again_cmd"
   rc_is 0
-  end_is "$OK 安装成功：LiteMiyu $V_NEW（pacman 包 litemiyu-bin）"
+  end_is "$OK 安装成功：LiteMiyu ${V_NEW}（pacman 包 litemiyu-bin）"
 
   # ---- Homebrew ----
   new_case brew-ok brew
   inst
   rc_is 0
-  end_is "$OK 安装成功：LiteMiyu $V_NEW（Homebrew）"
+  end_is "$OK 安装成功：LiteMiyu ${V_NEW}（Homebrew）"
   in_order "  方式    Homebrew（miyu-agent/tap/litemiyu）" "  版本    Homebrew 上的最新版" "  $OK 用 Homebrew 安装" \
-    "  $OK 试运行：litemiyu $V_NEW" "$OK 安装成功：LiteMiyu $V_NEW（Homebrew）"
+    "  $OK 试运行：litemiyu $V_NEW" "$OK 安装成功：LiteMiyu ${V_NEW}（Homebrew）"
   called "brew install miyu-agent/tap/litemiyu"
   lacks "Pouring"
   inst
   rc_is 0
-  end_is "$OK 已经是最新版：LiteMiyu $V_NEW（Homebrew）"
+  end_is "$OK 已经是最新版：LiteMiyu ${V_NEW}（Homebrew）"
   called "brew upgrade miyu-agent/tap/litemiyu"
   lacks "already installed"
   echo "$V_OLD" >"$C/state/brew-db"
   inst
   rc_is 0
-  end_is "$OK 已更新：$V_OLD → $V_NEW（Homebrew）"
+  end_is "$OK 已更新：$V_OLD → ${V_NEW}（Homebrew）"
   inst uninstall --yes
   rc_is 0
   end_is "$OK 已卸载 LiteMiyu"
@@ -1205,7 +1339,71 @@ run_suite() {
   same "$(cat "$C/out")" "litemiyu $V_OLD" "解开的程序答的版本"
   run_line "$latest_cmd"
   rc_is 0
-  end_is "$OK 安装成功：LiteMiyu $V_NEW（Homebrew）"
+  end_is "$OK 安装成功：LiteMiyu ${V_NEW}（Homebrew）"
+
+  # ---- 随程序带的技能（WS-2b）：发行包里程序旁边的 skills/web/ 跟着版本目录装好，SKILL.md 里的 {dir} 换成那个文件夹在这台机器上
+  # 的真实路径，两个脚本照原样；家目录里不多出东西；更新跟着新的版本目录换，卸载跟着程序删 ----
+  # beside_is <版本目录> <记号> [装的那一边看到的路径]：那一版的技能在、{dir} 换对了、没有留下临时文件。第三个不给的照这里
+  # 看到的真实路径（root 那两组的 /usr/local 是沙箱挂进去的，装的那一边看到的是 /usr/local/…）。
+  beside_is() {
+    local dir=$1/skills/web real
+    real=$(cd "$dir" 2>/dev/null && pwd -P) || { no "没有 ${dir#"$C"/}"; return; }
+    real=${3:-$real}
+    same "$(cat "$dir/SKILL.md")" "$(printf -- '---\nname: web\ndescription: "Web (%s)."\n---\n\nSearch: sh "%s/web-search.sh" WORDS\nOthers: {skills}' "$2" "$real")" "SKILL.md"
+    same "$(cat "$dir/web-search.sh")" "$(printf '#!/bin/sh\necho "search %s"' "$2")" "web-search.sh"
+    same "$(cat "$dir/web-fetch.sh")" "$(printf '#!/bin/sh\necho "fetch %s"' "$2")" "web-fetch.sh"
+    same "$(LC_ALL=C ls -A "$dir" | tr '\n' ' ')" "SKILL.md web-fetch.sh web-search.sh " "技能文件夹里的文件"
+  }
+  new_case skills-beside
+  inst --version "$V_SK1"
+  rc_is 0
+  end_is "$OK 安装成功：LiteMiyu $V_SK1"
+  lacks "技能"
+  beside_is "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one
+  same "$(cd "$C/home" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" "./.bashrc ./.local " "家目录里只有 PATH 那一段和 ~/.local"
+  inst --version "$V_SK2"
+  rc_is 0
+  end_is "$OK 已更新：$V_SK1 → $V_SK2"
+  link_is "$C/home/.local/lib/litemiyu/current" "releases/litemiyu-$V_SK2-linux-x86_64"
+  beside_is "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_SK2-linux-x86_64" two
+  beside_is "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one
+  inst --version "$V_OLD"
+  rc_is 0
+  is_gone "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_OLD-linux-x86_64/skills"
+  inst uninstall --yes
+  rc_is 0
+  end_is "$OK 已卸载 LiteMiyu"
+  is_gone "$C/home/.local/lib/litemiyu"
+  same "$(find "$C/home" -name 'web*' -o -name 'skills' | head -n 3)" "" "卸载以后家目录里没有技能"
+
+  # ---- 库目录经过符号链接、名字里有 & | \ 这类字：{dir} 照真实路径、照字面换 ----
+  new_case skills-odd-dir
+  mkdir -p "$C/real/a&b|c\\d"
+  ln -s "$C/real" "$C/link"
+  EXTRA=(LITEMIYU_LIB_DIR="$C/link/a&b|c\\d/lib" LITEMIYU_BIN_DIR="$C/apps/bin")
+  inst --version "$V_SK1"
+  rc_is 0
+  beside_is "$C/link/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64" one
+  grep -Fq "$C/real/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64/skills/web/web-search.sh" \
+    "$C/real/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64/skills/web/SKILL.md" || no "{dir} 不是解开符号链接的真实路径"
+
+  # ---- root 直接登录（live 环境）、sudo 装到 /usr/local：程序旁边一样有，家目录里什么都不写 ----
+  for who in skills-root skills-sudo; do
+    new_case "$who"
+    if as_root_case; then
+      if [ "$who" = skills-sudo ]; then EXTRA=(SUDO_USER=tester); fi
+      inst --version "$V_SK1"
+      rc_is 0
+      end_is "$OK 安装成功：LiteMiyu $V_SK1"
+      beside_is "$C/usr-local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one \
+        "/usr/local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64/skills/web"
+      same "$(stat -c %a "$C/usr-local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64/skills/web/SKILL.md")" 644 "别的用户读得了"
+      same "$(find "$C/home" -mindepth 1 | head -n 3)" "" "家目录里不该有东西"
+      inst uninstall --yes
+      rc_is 0
+      is_gone "$C/usr-local/lib/litemiyu"
+    fi
+  done
 
   # ---- 每一行不超过 78 列（中文一个字两列）----
   finish_case
@@ -1246,13 +1444,13 @@ open(sys.argv[1], "wb").write(data)
 sys.exit(os.waitstatus_to_exitcode(status))
 EOF
 
-echo "安装脚本的测试（$NET）"
+echo "安装脚本的测试（${NET}）"
 SHELLS=0
 try_shell() { # try_shell <名字> <基本命令的目录> <命令…>
   local name=$1 bin=$2; shift 2
   if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then return; fi
-  if ! command -v "$1" >/dev/null 2>&1; then echo "  没有 $name，这一种 sh 没有跑"; return; fi
-  if [ "$name" = busybox ] && [ -n "$FROM_HOST" ]; then echo "  （busybox 里没有的 applet 用这台机器的：$FROM_HOST）"; fi
+  if ! command -v "$1" >/dev/null 2>&1; then echo "  没有 ${name}，这一种 sh 没有跑"; return; fi
+  if [ "$name" = busybox ] && [ -n "$FROM_HOST" ]; then echo "  （busybox 里没有的 applet 用这台机器的：${FROM_HOST}）"; fi
   SHN=$name; SHCMD=("$(command -v "$1")" "${@:2}"); SHELLS=$((SHELLS + 1))
   # 印出来的命令里的 sh（curl … | sh、sh <文件>）要是正在测的这一种：基本命令目录另拷一份，sh 链到它
   # （bash、zsh 照程序名是 sh 就按 POSIX sh 的样子跑；busybox 那一份本来就是）。

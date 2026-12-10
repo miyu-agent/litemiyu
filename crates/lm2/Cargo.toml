@@ -1,0 +1,40 @@
+[package]
+name = "lm2"
+description = "LiteMiyu 按单进程重写的程序：命令行和全屏界面的入口"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "litemiyu"
+path = "src/main.rs"
+
+[dependencies]
+lm2-core.workspace = true
+lm2-ui.workspace = true
+lm2-net.workspace = true
+lm2-json.workspace = true
+unicode-width.workspace = true
+signal-hook.workspace = true
+
+# macOS 上的全局分配器：大块直接向系统要、放掉当场还（`src/main.rs` 的 `HEAP`）；Linux、Android 上启动时把代码段的映射切成小段
+# （`split_code`，VS-1）。
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))'.dependencies]
+lm2-macmem.workspace = true
+
+# 构建时把 shell 集成的三份钩子压成 gzip（ZT-2，`build.rs`，压法同 `lm2-ui` 的 `build/gzip.rs`）。只在构建脚本里用，不进程序；
+# 程序里本来就链着同一版（`lm2-core` 解 PNG）。MIT 或 Zlib 或 Apache-2.0。
+[build-dependencies]
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[dev-dependencies]
+lm2-testkit.workspace = true
+serde_json.workspace = true
+vt100.workspace = true
+portable-pty.workspace = true
+# 端到端测试抬自己能开的文件数（`tests/pty/support/start.rs` 的 `enough_files`；macOS 的软上限默认只有 256）。
+rustix.workspace = true
+
+[lints]
+workspace = true

@@ -1,26 +1,32 @@
-# 发版（照 Miyu 仓库 .github/workflows/release.yml）：推 `v<版本>` 标签（版本是 Cargo.toml 的
+# 发版（2026-11-27 从旧版搬来，照单进程的新主干改；旧版照 Miyu 仓库 .github/workflows/release.yml）：推 `v<版本>` 标签（版本是 Cargo.toml 的
 # [workspace.package] version；演练用 `v<版本>-rc.N` 的预发布标签，编之前在 CI 机器上把工作区版本临时改成标签里的版本）时，
-# 三个发行目标各在自己的机器上 `cargo xtask dist` 打包、`cargo xtask dist-check` 查包，查不过的这一趟不发；三个都过了写 SHA256SUMS、
+# 五个发行目标各在自己的机器上 `cargo xtask dist` 打包、`cargo xtask dist-check` 查包，查不过的这一趟不发；五个都过了写 SHA256SUMS、
 # 加构建出处证明，建一个**草稿** Release 把这些传上去。发不发由项目主人看过草稿以后自己点，这里不发布。
 #
-# 三份（LM-7，docs/00-设计.md 第二节「平台」）：
+# 五份：
 # - linux-x86_64：x86_64-unknown-linux-musl，ubuntu-24.04；
 # - linux-aarch64：aarch64-unknown-linux-musl，ubuntu-24.04-arm（原生 arm64，不交叉）；
-# - macos-aarch64：aarch64-apple-darwin，macos-15（arm64）。
-# Linux 两份是全静态的单文件（静态 PIE），排过函数、去了符号，同 `cargo xtask measure` 量的做法（bench/order.py 在 qemu 的用户态
-# 模拟器里照剧本跑一遍记下先后，链接器照它排；aarch64 宿主上跑 aarch64 的客户机照样是模拟）。排函数的轨迹是空的，`dist` 报错停下，
-# 不出一份没排过的。链接器是工具链自带的 rust-lld（`-fuse-ld=lld`，order.py 找工具链里的 gcc-ld/ld.lld），不另装。
-# macOS 那一份照录好的清单排函数（`bench/macos-order.txt`，`xtask dist` 自己分：先不去符号链一遍、照清单写排序文件、
-# 再链一遍、最后去符号）；清单不在 CI 上录（qemu 用户态只模拟 Linux 的程序），是在真机上录好提交进仓库的。
+# - macos-aarch64：aarch64-apple-darwin，macos-15（arm64）；
+# - android-aarch64、android-x86_64：aarch64-linux-android、x86_64-linux-android，ubuntu-24.04 上用 NDK 交叉编（Termux 里用，
+#   照 bionic 编；2026-12-07 TX-1 加的，这两份在 GitHub 上还没有跑过）。不排函数、不出系统包、不出迁移工具；查包只看文件
+#   （`xtask/src/dist/android.rs`），程序在这台机器上跑不起来。
+# Linux 两份是全静态的单文件（不是位置无关的），排过函数、丢了展开表、去了符号（tools/order.py：在 qemu 的用户态模拟器里照剧本跑
+# 一遍记下先后，再在 gdb 里原生地补两步，链接器照它排；aarch64 那一份在原生 arm64 的机器上排，第一次就在这里排）。排函数的轨迹是
+# 空的，`dist` 报错停下，不出一份没排过的。链接器是工具链自带的 rust-lld（`-fuse-ld=lld`，order.py 找工具链里的 gcc-ld/ld.lld），不另装。
+# macOS 那一份照录好的清单排函数（`bench/macos-order.txt`，`xtask dist` 自己分：先不去符号链一遍、照清单写排序文件、再链一遍、
+# 最后去符号）；清单要在真机上照新程序录好提交进仓库，没有或者对不上的，发没排过的那一份并在日志里说一声（不停下）。
 #
-# 系统包（LM-35）：Linux 两个目标查过压缩包以后，各从压缩包出 deb、rpm、pacman 三种包（`cargo xtask pkg`，不重编，包里的程序和
-# 压缩包里的一字不差），各打两次比可重现，各自查（`cargo xtask pkg-check`）。macOS 只有压缩包。一共九个文件，加 SHA256SUMS。
+# 迁移工具（工作区里有 crates/lm2-migrate 的时候）：`xtask dist` 每个平台另出 litemiyu-migrate-<版本>-<平台>.tar.gz，`dist-check`
+# 照名字认出来查。它只上 Release，不出系统包、不进 npm、AUR、Homebrew。这个 crate 删掉以后，文件数自动回到原来的九个加 SHA256SUMS。
+#
+# 系统包：Linux 两个目标（Android 的不算）查过压缩包以后，各从主程序的压缩包出 deb、rpm、pacman 三种包（`cargo xtask pkg`，不重编，包里的程序和
+# 压缩包里的一字不差），各打两次比可重现，各自查（`cargo xtask pkg-check`）。macOS、Android 只有压缩包。一共十一个文件（带迁移工具
+# 的那一次十四个），加 SHA256SUMS。
 # pacman 的包照格式自己打，不用 makepkg：机器是 Ubuntu；Docker Hub 上的 archlinux 镜像只有 x86_64，aarch64 的机器上起不来，
 # 而且那是 GitHub 以外的人发的镜像（不是 action，但同样是外来的东西），这里不用容器。
 #
-# 不推标签也能演练到出包、查包：手动触发（workflow_dispatch，工作流要先在 main 上）时，三份照样编、打、查，系统包照样出、查，写
-# SHA256SUMS，传成这一趟的产物（留 3 天）；建草稿 Release、构建出处证明只在推 `v*` 标签时做。版本照 Cargo.toml（不查年.月.序号的写法）。LM-7 在分支上演练时
-# 临时加过分支的 push 触发，合之前收回了。
+# 不推标签也能演练到出包、查包：手动触发（workflow_dispatch，在哪条分支上触发就编哪条分支）时，三份照样编、打、查，系统包照样出、
+# 查，写 SHA256SUMS，传成这一趟的产物（留 3 天）；建草稿 Release、构建出处证明只在推 `v*` 标签时做。版本照 Cargo.toml（不查年.月.序号的写法）。
 #
 # 不用任何密钥：只用 Actions 自带的 github.token（建草稿 Release）和 id-token（构建出处证明）。Miyu 用发版钥匙签 SHA256SUMS
 # （密钥 MIYU_RELEASE_KEY、变量 MIYU_RELEASE_PUBLIC），这里没签，要不要签交项目主人定。只用 GitHub 官方的 action。
@@ -33,6 +39,14 @@ on:
 
 permissions:
   contents: read
+
+# CI 机器上没有用户的 systemd 会话、核也少：tools/order.py 给 cargo 套的 systemd-run、taskset 那一层关掉。
+# 排完函数的自检（tools/order.py 第 7 步、tools/selfcheck.py）照默认做：用排出来的程序跑 20 轮拟真剧本，清单区外面常驻的代码页
+# 超过门槛的算这一遍排坏了、从头重排，三遍都坏的 order.py 以非零退出，`xtask dist` 跟着停下，不发。这里写明 1，不许关。
+# aarch64 那一份（原生 arm64 机器上排）只量、印数、不判坏：门槛是在 x86_64 上量出来的（selfcheck.py 的 JUDGED）。
+env:
+  LM2_NO_CAP: "1"
+  LM2_ORDER_SELFCHECK: "1"
 
 jobs:
   dist:
@@ -50,6 +64,12 @@ jobs:
           - os: macos-15
             target: aarch64-apple-darwin
             platform: macos-aarch64
+          - os: ubuntu-24.04
+            target: aarch64-linux-android
+            platform: android-aarch64
+          - os: ubuntu-24.04
+            target: x86_64-linux-android
+            platform: android-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +95,17 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add "${{ matrix.target }}"
+      # 排函数时照轨迹拆冷块（tools/order.py 第 3c 步、tools/bbsplit.py）：x86_64 默认拆；aarch64 默认不拆、加 --split 才拆
+      # （2026-11-28 加的，真机上验过以前不改默认），工具先在两个 Linux 平台都装上。要读程序里基本块的
+      # 地址表，用和 rustc 同一版 LLVM 的 llvm-readobj（工具链的 llvm-tools 组件；系统里装的 LLVM 版本不同，不一定认得这张表）。
+      # aarch64 反汇编认跳转用同一个组件里的 llvm-objdump（x86_64 用 binutils 的 objdump）。
+      - name: 装 llvm-tools（拆冷块读基本块的地址表、aarch64 反汇编）
+        if: runner.os == 'Linux' && !endsWith(matrix.target, '-android')
+        run: |
+          rustup component add llvm-tools
+          bin="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin"
+          "${bin}/llvm-readobj" --version | head -n 2
+          "${bin}/llvm-objdump" --version | head -n 2
       # 演练标签（v<版本>-rc.N）：只在这台机器上把工作区版本改成标签里的版本，不提交（同 Miyu）。压缩包照它起名、程序里记的
       # 版本照它。改完跑一次 `cargo metadata` 把 Cargo.lock 里工作区自己那几个 crate 的版本跟着刷新。正式标签什么都不动。
       # `sed -i` 后面紧跟后缀：GNU、BSD（macOS）的 sed 都认这种写法（同 Miyu）。
@@ -96,50 +127,89 @@ jobs:
           [ "${now}" = "${wanted}" ] || { echo "::error::工作区版本没改成 ${wanted}，现在是 ${now}"; exit 1; }
           cargo metadata --format-version 1 > /dev/null
       # Linux：排函数要 qemu 的用户态模拟器（qemu-x86_64、qemu-aarch64）记轨迹；ring 的 C、汇编用 musl-gcc 编（musl-tools）；
-      # 排只读数据要 gdb（bench/rodata.py：在 gdb 里起程序，记下启动时读到哪些只读数据）。
-      # python3、binutils（strip、readelf、nm）、GNU tar、gzip、dpkg-deb 机器上本来就有。
-      # 出系统包（LM-35）另要：rpm（rpmbuild 打 rpm、rpm 查 rpm）、libarchive-tools（bsdtar：打 pacman 的包、生成 .MTREE、
+      # 第 3b、4 步（tools/sweep.py、tools/rodata.py）要 gdb；假服务器现造证书要 openssl。
+      # python3、binutils（strip、readelf、nm、objdump：x86_64 拆冷块时反汇编认跳转）、GNU tar、gzip、dpkg-deb 机器上本来就有。
+      # 出系统包另要：rpm（rpmbuild 打 rpm、rpm 查 rpm）、libarchive-tools（bsdtar：打 pacman 的包、生成 .MTREE、
       # 解开 rpm 和 pacman 的包查）、zstd（压 pacman 的包）。都是 Ubuntu 自己的包。
       - name: 装排函数要的模拟器、musl-gcc、gdb 和出系统包要的工具
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !endsWith(matrix.target, '-android')
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user musl-tools gdb rpm libarchive-tools zstd
+          sudo apt-get install -y --no-install-recommends qemu-user musl-tools gdb openssl rpm libarchive-tools zstd
           "qemu-$(uname -m)" --version
           gdb --version | head -n 1
+          openssl version
           rpmbuild --version
           bsdtar --version
           dpkg-deb --version | head -n 1
+      # Android：NDK 钉一个版本（r30，和手机应用编核心用的同一版），`xtask dist` 照 ANDROID_NDK_HOME 找它的 clang。GitHub 的
+      # Ubuntu 机器上带着 Android SDK 和 sdkmanager（ANDROID_HOME），许可已经接受过。
+      - name: 装 NDK（Android 的两份）
+        if: endsWith(matrix.target, '-android')
+        run: |
+          set -euo pipefail
+          ndk=30.0.16248370
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${ndk}" > /dev/null
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ndk}" >> "${GITHUB_ENV}"
+          "${ANDROID_HOME}/ndk/${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | head -n 1
       # macOS：打包、看包用 GNU tar（gtar，机器上本来就有，xtask 照它；自带的 bsdtar 不认 --sort、--mtime），先确认在。
       - name: 有 gtar
         if: runner.os == 'macOS'
         run: gtar --version | head -n 1
-      # bench/order.py、xtask 编的时候带 --offline：依赖先照 Cargo.lock 取下来。发行包的标准库跟着程序重编（
-      # bench/order.py 的 BUILD_STD），标准库自己的依赖照工具链 rust-src 里的 Cargo.lock 另取一遍：带同样的环境变量和 --target，
-      # cargo fetch 只取这个目标要的那几个（`--locked`：工作区的 Cargo.lock 不变）。
+      # 编的时候带 --offline 的几处：依赖先照 Cargo.lock 取下来。发行包的标准库跟着程序重编（tools/order.py 的 BUILD_STD，
+      # 钉的是 nightly，不要 RUSTC_BOOTSTRAP），标准库自己的依赖照工具链 rust-src 里的 Cargo.lock 另取一遍：带同样的环境变量和
+      # --target，cargo fetch 只取这个目标要的那几个（`--locked`：工作区的 Cargo.lock 不变）。
       - name: 取依赖
         run: |
           set -euo pipefail
           cargo fetch --locked
-          RUSTC_BOOTSTRAP=1 CARGO_UNSTABLE_BUILD_STD=std,panic_abort CARGO_UNSTABLE_BUILD_STD_FEATURES=optimize_for_size \
+          CARGO_UNSTABLE_BUILD_STD=std,panic_abort CARGO_UNSTABLE_BUILD_STD_FEATURES=optimize_for_size \
             cargo fetch --locked --target "${{ matrix.target }}"
       - name: 打包
         run: cargo xtask dist --target "${{ matrix.target }}"
+      # 排函数这一趟录下的三份清单（函数的先后 order.txt、只读数据的 hot.ld、拆冷块的 bbsections.txt）和各段的明细 parts.json：
+      # 录轨迹每一遍有看时机的出入，完整排两遍出来的程序不一样；同一份源码带着这三份清单 `tools/order.py --reuse` 一遍，出来的程序和
+      # 这一趟的逐字节一样（tools/order.py 开头的 `--reuse`）。不进 Release，存成这一趟的产物，留 90 天。
+      - name: 存排函数的清单
+        if: runner.os == 'Linux' && !endsWith(matrix.target, '-android')
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.target }}" = x86_64-unknown-linux-musl ]; then work=target/order; else work="target/order-${{ matrix.target }}"; fi
+          mkdir -p target/order-lists
+          cp "${work}/order.txt" "${work}/hot.ld" "${work}/parts.json" target/order-lists/
+          [ ! -f "${work}/bbsections.txt" ] || cp "${work}/bbsections.txt" target/order-lists/
+          sha256sum target/order-lists/* "target/ordered/${{ matrix.target }}/litemiyu"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux' && !endsWith(matrix.target, '-android')
+        with:
+          name: order-lists-${{ matrix.platform }}
+          path: target/order-lists/
+          if-no-files-found: error
+          retention-days: 90
+      # 主程序的压缩包名是 litemiyu-<版本>-…，版本以数字开头；迁移工具的是 litemiyu-migrate-<版本>-…，工作区里有它才有。
       - name: 查包
         run: |
           set -euo pipefail
           shopt -s nullglob
-          found=(target/dist/litemiyu-*-"${{ matrix.platform }}".tar.gz)
-          [ "${#found[@]}" -eq 1 ] || { echo "::error::target/dist/ 里该有 1 个压缩包，有 ${#found[@]} 个：${found[*]}"; exit 1; }
+          found=(target/dist/litemiyu-[0-9]*-"${{ matrix.platform }}".tar.gz)
+          [ "${#found[@]}" -eq 1 ] || { echo "::error::target/dist/ 里该有 1 个主程序的压缩包，有 ${#found[@]} 个：${found[*]}"; exit 1; }
           cargo xtask dist-check "${found[0]}" --target "${{ matrix.target }}"
-      # 系统包（LM-35）：查过的压缩包出 deb、rpm、pacman 三种包，不重编（包里的程序就是压缩包里的那一份）。时刻照这个提交的
+          migrate=(target/dist/litemiyu-migrate-*-"${{ matrix.platform }}".tar.gz)
+          # Android 不出迁移工具。
+          if [ -f crates/lm2-migrate/Cargo.toml ] && [[ "${{ matrix.platform }}" != android-* ]]; then
+            [ "${#migrate[@]}" -eq 1 ] || { echo "::error::target/dist/ 里该有 1 个迁移工具的压缩包，有 ${#migrate[@]} 个"; exit 1; }
+            cargo xtask dist-check "${migrate[0]}" --target "${{ matrix.target }}"
+          else
+            [ "${#migrate[@]}" -eq 0 ] || { echo "::error::不该出迁移工具的压缩包，却出了"; exit 1; }
+          fi
+      # 系统包：查过的主程序的压缩包出 deb、rpm、pacman 三种包，不重编（包里的程序就是压缩包里的那一份）。时刻照这个提交的
       # 时刻（SOURCE_DATE_EPOCH）。可重现：每种打两次，第二次打在 target/pkg-again/，逐字节比，不一样的这一趟不发。
       - name: 出系统包
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !endsWith(matrix.target, '-android')
         run: |
           set -euo pipefail
-          archive=(target/dist/litemiyu-*-"${{ matrix.platform }}".tar.gz)
+          archive=(target/dist/litemiyu-[0-9]*-"${{ matrix.platform }}".tar.gz)
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
           for format in deb rpm pacman; do
@@ -152,17 +222,18 @@ jobs:
           echo "三种包各打两次，逐字节相同"
       # 查系统包：文件名、元数据（名字、版本、架构、没有依赖）、文件清单和权限、程序和压缩包里的一字不差（xtask/src/pkg.rs）。
       - name: 查系统包
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !endsWith(matrix.target, '-android')
         run: |
           set -euo pipefail
           shopt -s nullglob
-          archive=(target/dist/litemiyu-*-"${{ matrix.platform }}".tar.gz)
+          archive=(target/dist/litemiyu-[0-9]*-"${{ matrix.platform }}".tar.gz)
           packages=(target/dist/*.deb target/dist/*.rpm target/dist/*.pkg.tar.zst)
           [ "${#packages[@]}" -eq 3 ] || { echo "::error::target/dist/ 里该有 3 个系统包，有 ${#packages[@]} 个：${packages[*]}"; exit 1; }
           for package in "${packages[@]}"; do
             cargo xtask pkg-check "${package}" --archive "${archive[0]}"
           done
-      # macOS 只有压缩包：系统包的几个式样在那里匹配不上，照 if-no-files-found 只要压缩包在就不报错；九个文件齐不齐在 sums 查。
+      # macOS、Android 只有压缩包：系统包的几个式样在那里匹配不上，照 if-no-files-found 只要压缩包在就不报错；文件齐不齐在 sums 查。
+      # 迁移工具的压缩包也照 `litemiyu-*-<平台>.tar.gz` 这一行传上去。
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.platform }}
@@ -174,14 +245,19 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # 三份都查过了才走到这里：写 SHA256SUMS（`sha256sum` 的格式，`<哈希>  <文件名>`，照文件名排）。演练也写、也传，看得到这一步成不成。
-  # 要九个文件，名字逐个对（LM-35）：三个压缩包，加 Linux 两个架构各一个 deb、rpm、pacman 的包。版本从 macOS 那个压缩包的名字取；
-  # deb、rpm 的文件名里照发版标签写（GitHub 的 Release 会把 `~` 换成 `.`），pacman 的照 pkgver 写（`-rc.` 换成 `rc`，同 AUR）。
+  # 五份都查过了才走到这里：写 SHA256SUMS（`sha256sum` 的格式，`<哈希>  <文件名>`，照文件名排）。演练也写、也传，看得到这一步成不成。
+  # 要十一个文件，名字逐个对：五个压缩包，加 Linux 两个架构各一个 deb、rpm、pacman 的包；工作区里有迁移工具的另加它的三个压缩包
+  # （检出仓库看 crates/lm2-migrate 在不在）。版本从 macOS 那个主程序的压缩包的名字取；deb、rpm 的文件名里照发版标签写（GitHub 的
+  # Release 会把 `~` 换成 `.`），pacman 的照 pkgver 写（`-rc.` 换成 `rc`，同 AUR）。
   sums:
     needs: dist
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
@@ -192,12 +268,14 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          mac=(litemiyu-*-macos-aarch64.tar.gz)
+          mac=(litemiyu-[0-9]*-macos-aarch64.tar.gz)
           [ "${#mac[@]}" -eq 1 ] || { echo "::error::该有 1 个 macOS 的压缩包，有 ${#mac[@]} 个：${mac[*]}"; exit 1; }
           version="${mac[0]#litemiyu-}"
           version="${version%-macos-aarch64.tar.gz}"
           pkgver="${version/-rc./rc}"
           printf '%s\n' \
+            "litemiyu-${version}-android-aarch64.tar.gz" \
+            "litemiyu-${version}-android-x86_64.tar.gz" \
             "litemiyu-${version}-linux-aarch64.tar.gz" \
             "litemiyu-${version}-linux-x86_64.tar.gz" \
             "litemiyu-${version}-macos-aarch64.tar.gz" \
@@ -206,11 +284,17 @@ jobs:
             "litemiyu-${version}-1.x86_64.rpm" \
             "litemiyu-${version}-1.aarch64.rpm" \
             "litemiyu-${pkgver}-1-x86_64.pkg.tar.zst" \
-            "litemiyu-${pkgver}-1-aarch64.pkg.tar.zst" | LC_ALL=C sort > "${RUNNER_TEMP}/want"
+            "litemiyu-${pkgver}-1-aarch64.pkg.tar.zst" > "${RUNNER_TEMP}/names"
+          if [ -f "${GITHUB_WORKSPACE}/repo/crates/lm2-migrate/Cargo.toml" ]; then
+            for platform in linux-x86_64 linux-aarch64 macos-aarch64; do
+              echo "litemiyu-migrate-${version}-${platform}.tar.gz" >> "${RUNNER_TEMP}/names"
+            done
+          fi
+          LC_ALL=C sort "${RUNNER_TEMP}/names" > "${RUNNER_TEMP}/want"
           # 两份单子写在 dist 外面：写在里面的话会把单子自己也列进去。
           find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort > "${RUNNER_TEMP}/files"
           if ! cmp -s "${RUNNER_TEMP}/want" "${RUNNER_TEMP}/files"; then
-            echo "::error::要这九个文件：$(tr '\n' ' ' < "${RUNNER_TEMP}/want")；拿到的是：$(tr '\n' ' ' < "${RUNNER_TEMP}/files")"
+            echo "::error::要这几个文件：$(tr '\n' ' ' < "${RUNNER_TEMP}/want")；拿到的是：$(tr '\n' ' ' < "${RUNNER_TEMP}/files")"
             diff "${RUNNER_TEMP}/want" "${RUNNER_TEMP}/files" || true
             exit 1
           fi
@@ -250,7 +334,9 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 9 ] || { echo "::error::SHA256SUMS 该有 9 行（三个压缩包、六个系统包）"; exit 1; }
+          want=11
+          [ -f "${GITHUB_WORKSPACE}/crates/lm2-migrate/Cargo.toml" ] && want=14
+          [ "$(wc -l < SHA256SUMS)" -eq "${want}" ] || { echo "::error::SHA256SUMS 该有 ${want} 行（五个压缩包、六个系统包，有迁移工具的另加它的三个压缩包）"; exit 1; }
       - name: 构建出处证明
         uses: actions/attest-build-provenance@v4
         with:
@@ -267,7 +353,9 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           files=(dist/litemiyu-*.tar.gz dist/*.deb dist/*.rpm dist/*.pkg.tar.zst dist/SHA256SUMS)
-          [ "${#files[@]}" -eq 10 ] || { echo "::error::要传 10 个文件，有 ${#files[@]} 个：${files[*]}"; exit 1; }
+          want=12
+          [ -f crates/lm2-migrate/Cargo.toml ] && want=15
+          [ "${#files[@]}" -eq "${want}" ] || { echo "::error::要传 ${want} 个文件，有 ${#files[@]} 个：${files[*]}"; exit 1; }
           version="${tag#v}"
           pkgver="${version/-rc./rc}"
           prerelease=()
@@ -276,7 +364,10 @@ jobs:
             echo "草稿：${tag}（打包的提交 ${GITHUB_SHA}）。"
             echo
             echo "核对：\`sha256sum -c SHA256SUMS\`（macOS：\`shasum -a 256 -c SHA256SUMS\`）；构建出处：\`gh attestation verify <文件> -R $GITHUB_REPOSITORY\`。"
-            echo "三份：\`linux-x86_64\`、\`linux-aarch64\`（musl 全静态，任何发行版都能跑）、\`macos-aarch64\`（Apple 芯片）。"
+            echo "五份：\`linux-x86_64\`、\`linux-aarch64\`（musl 全静态，任何发行版都能跑）、\`macos-aarch64\`（Apple 芯片）、\`android-aarch64\`、\`android-x86_64\`（Termux 里用，照 bionic 编；Linux 的两份在 Termux 里用不了）。"
+            if [ -f crates/lm2-migrate/Cargo.toml ]; then
+              echo "迁移工具：\`litemiyu-migrate-${version}-<平台>.tar.gz\`，三个平台各一份，只在这一次发布上（正式的发布说明另写）。"
+            fi
             echo "解开以后把 \`litemiyu\` 放进 PATH。也可以从软件源安装：AUR 的 \`litemiyu-bin\`，Homebrew 的 \`miyu-agent/tap/litemiyu\`（这两处在这次发布公开以后才更新到这个版本）。"
             echo
             echo "系统包（Linux x86_64、aarch64 各一个；里面的程序和压缩包里的一字不差，装在 \`/usr/bin/litemiyu\`，没有依赖，包本身没有签名，先照 SHA256SUMS 核对）："

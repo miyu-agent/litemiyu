@@ -1,0 +1,35 @@
+[package]
+name = "lm2-core"
+description = "litemiyu2 的主干：配置、会话的存储、日志的记录、一个回合、工具、连供应商、模型目录、给模型看的字"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lm2-net.workspace = true
+lm2-json.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+# 往 MCP、ACP 子进程的标准输入写时等可写（`mcp/outlet.rs` 的 `poll`）：界面那一层本来就开着 `event`，程序里的 rustix 一样。
+rustix = { workspace = true, features = ["event"] }
+# 图片附件的 base64 边读边编（阶段 2 块四；界面的 OSC 52 本来就带进来的同一版）。
+base64 = "0.22"
+
+# 只在 macOS 上（2026-11-27 帮手三十九；MC-4 换法）：读钥匙串里信的根证书，公司代理、人自己加的根证书都认（`setup/tls.rs` 的
+# `keychain`）。原来经 `rustls-native-certs` 链 Security、CoreFoundation 两个框架，进程一起来就装好它们（对话进程白背约 0.5 MB）；
+# 现在经 `lm2-macmem` 的 `trusted_roots` 用到时才 `dlopen`，读法照 `rustls-native-certs` 0.8.5 搬。Linux 和别的 Unix 不链它。
+[target.'cfg(target_os = "macos")'.dependencies]
+lm2-macmem.workspace = true
+
+# Android 上在系统的根证书之外再带一份 Mozilla 的（`setup/tls.rs` 的 `parse`，AD-12）：Android 7.0 自带的没有 Let's Encrypt 的根。
+# 只有 Android 的程序带它，别的平台的程序里没有。许可证 CDLA-Permissive-2.0。
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = "1"
+
+# 只给迁移工具（`lm2-migrate`）开：它要的几个薄入口（`src/migrate.rs` 这些）。主程序不开，程序里一个字节都没有。
+[features]
+migrate = []
+
+[lints]
+workspace = true

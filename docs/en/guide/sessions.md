@@ -19,12 +19,12 @@ Every session uses one preset, and the preset decides which built-in tools, MCP 
 |---|---|---|
 | How to start | `/new`, `litemiyu` (while the default preset is unchanged) | `/new bare`, `litemiyu --bare` |
 | Tools | All | None |
-| Content added to the conversation automatically | Time, working directory, project instructions, skill list, memory and so on | Nothing |
+| Content added to the conversation automatically | Time, working directory, skill list, memory and so on | Only the prompt you wrote |
 | Good for | Getting work done | Just chatting with the model or asking questions |
 
 You can also define presets of your own, for example one that only turns on the `shell` and `jobs` tools, and choose it with `/new <preset>`, `litemiyu --preset <preset>` or `/preset`.
 
-Once a session has sent its first request, its preset is fixed and cannot change midway; start a new session to use another one. The session part of the sidebar always shows the preset of the current session. See [Presets](presets.md) for the details.
+A session that has already been talking can also switch to another preset on the spot with `/preset`; the new preset applies from the next message on. The session part of the sidebar always shows the preset of the current session. See [Presets](presets.md) for the details.
 
 ## Continuing an earlier session
 
@@ -51,7 +51,7 @@ Run `/sessions` (or `/resume`) to open the session list:
 
 The first row is the current session; below it the rest are grouped under `Recent`, `Past 7 days`, `Past 30 days` and `Older`. Each row shows the session's title, short ID, state and when it was last used. Untitled sessions show their first message; sessions created by `litemiyu ask` and threads started in an editor (see [Using LiteMiyu in an editor](acp.md)) are listed here as well.
 
-There are four states: `Not open`, `Running in the background` (in the background of this window), `Open in another window` and `Busy in another window`.
+There are six states: `Not open`, `Running in the background`, `In the background`, `Done`, `Open in another window` and `Busy in another window`. `Running in the background`, `In the background` and `Done` are about sessions in the background of this window: `Running in the background` means a turn is still in progress or a subagent it started has not reported yet; `In the background` means it stays in the background but nothing is running right now (for example, a loop is waiting for its next run); `Done` means it finished in the background and you have not switched to it yet. A session counts as running while a turn is in progress or a subagent it started is still running, and a spinning icon is shown in front of its name. A `Done` session has a dot in front of its name, which goes away once you have switched to it. `Recent sessions` in the sidebar uses the same icons.
 
 | Key (`Vim` mode) | Action |
 |---|---|
@@ -66,7 +66,7 @@ In `Arrow keys` mode, move with `↑` and `↓` and just type to search.
 
 ## Naming a session
 
-LiteMiyu does not title sessions automatically. Run `/rename a title` to set one yourself, or just `/rename` to have the AI write one. The title appears at the top right of the input box, in the sidebar and in the session list.
+LiteMiyu does not title sessions automatically. Run `/rename a title` to set one yourself. The title appears at the top right of the input box, in the sidebar and in the session list.
 
 ## Finding earlier content in a session
 
@@ -78,10 +78,12 @@ LiteMiyu does not title sessions automatically. Run `/rename a title` to set one
 
 | Command | What it does |
 |---|---|
-| `/undo` | Undoes the last turn and puts your message back into the input box. Can be repeated |
-| `/restore` | Brings back the turn you just undid |
-| `/redo` | Has the AI do the last turn again with the same message |
-| `/edit` | Lets you change your last message and runs the turn again |
+| `/undo` | Undoes the last message you sent and everything after it, and puts the message back into the input box. Can be repeated to go back one message at a time |
+| `/restore` | Brings back what you just undid |
+| `/redo` | Has the AI answer the last message you sent again |
+| `/edit` | Lets you change the last message you sent and runs it again |
+
+A message you sent while the AI was still answering counts too once it has reached the AI: `/undo` removes it first, and the message that started the turn after that. See [Commands](commands.md#undo-and-restore) for details.
 
 After an undo, the conversation keeps a line saying `↶ Undone · /restore to bring it back`.
 
@@ -117,6 +119,7 @@ A model can only handle so much content at once; that limit is its context windo
 - **Automatic compaction**: happens when the context reaches about 85% of the window. Afterwards the conversation shows a line such as `● Context compacted: 17.3k → 1.7k tokens`. `/status` shows how many times the session was compacted and when the next one is due, for example `1 times · auto at 9.4k`.
 - **Manual compaction**: run `/compact`, optionally followed by guidance for the summary.
 - **Pre-compaction**: when the context is nearly full, LiteMiyu prepares the summary in the background so that the switch happens without a wait.
+- **Automatic compaction paused**: when automatic compaction fails 3 times in a row, or 3 compactions in a row are followed soon by reaching the compaction line again (for example when the conversation holds one very large piece that compaction cannot shrink much), automatic compaction pauses and the conversation shows a line such as `· Auto-compaction is paused: compact manually, switch models, or start a new session`. Run `/compact` to compact by hand, or switch models with `/model`, and automatic compaction resumes. While it is paused, when the next request clearly cannot fit the model's context window, LiteMiyu does not send it, and the turn ends with an error.
 
 After compaction:
 

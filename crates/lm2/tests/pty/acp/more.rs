@@ -1,0 +1,217 @@
+//! 比旧程序多补的第二批（帮手二十二，新写的，不是搬来的）：思考程度做成会话配置项（`category: thought_level`）、`session/delete`。
+
+use serde_json::{Value, json};
+
+use super::{Editor, prompt};
+use crate::cli::{Home, serve, stream};
+use crate::replies::says;
+
+/// 一家假供应商，模型 `m1` 有两档思考程度、配置里默认 `low`。
+fn with_levels(base_url: &str) -> String {
+    format!(
+        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
+         [providers.fake.models.\"m1\"]\nreasoning = [\"low\", \"high\"]\neffort = \"low\"\n\n[models]\nchat = \"fake/m1\"\n"
+    )
+}
+
+/// 配置项里 `id` 那一项。
+fn option<'a>(options: &'a Value, id: &str) -> &'a Value {
+    options
+        .as_array()
+        .and_then(|all| all.iter().find(|o| o["id"] == id))
+        .unwrap_or_else(|| panic!("有 {id} 这一项：{options}"))
+}
+
+/// 设一项配置，交回回答。
+fn set(editor: &mut Editor, session: &str, config: &str, value: &str) -> Value {
+    let id = editor.request(
+        "session/set_config_option",
+        json!({"sessionId": session, "configId": config, "value": value}),
+    );
+    editor.answer(id)
+}
+
+#[test]
+fn thought_level_is_a_config_option_that_sets_the_effort_and_survives_reopening() {
+    let server = serve(vec![
+        stream(says(&["好。"])),
+        stream(says(&["标题"])),
+        stream(says(&["好。"])),
+        stream(says(&["好。"])),
+    ]);
+    let home = Home::new(None);
+    home.write_config(&with_levels(&server.base_url));
+    let mut editor = Editor::start(&home);
+    let id = editor.request("initialize", json!({"protocolVersion": 1}));
+    editor.answer(id);
+    let cwd = home.work.display().to_string();
+    let id = editor.request("session/new", json!({"cwd": cwd, "mcpServers": []}));
+    let made = editor.answer(id);
+    let session = made["result"]["sessionId"]
+        .as_str()
+        .expect("有会话编号")
+        .to_string();
+    let options = &made["result"]["configOptions"];
+    assert_eq!(options[0]["id"], "model", "模型那一项还是第一个：{made}");
+    let effort = option(options, "effort");
+    assert_eq!(effort["category"], "thought_level", "{made}");
+    assert_eq!(effort["type"], "select");
+    assert_eq!(effort["name"], "思考程度");
+    assert_eq!(effort["currentValue"], "default", "会话没定的跟着配置");
+    let values: Vec<&str> = effort["options"]
+        .as_array()
+        .expect("有可选的值")
+        .iter()
+        .map(|o| o["value"].as_str().unwrap_or("?"))
+        .collect();
+    assert_eq!(values, ["default", "low", "high"], "{made}");
+    assert_eq!(effort["options"][0]["name"], "继承默认设置");
+    // 这个模型没有的一档：参数不对。
+    let bad = set(&mut editor, &session, "effort", "max");
+    assert_eq!(bad["error"]["code"], -32602, "{bad}");
+    let chosen = set(&mut editor, &session, "effort", "high");
+    let effort = option(&chosen["result"]["configOptions"], "effort");
+    assert_eq!(effort["currentValue"], "high", "回的是整份配置项：{chosen}");
+    let id = editor.request("session/prompt", prompt(&session, "想一想"));
+    let done = editor.answer(id);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    assert!(
+        server.talks()[0].contains("\"reasoning_effort\":\"high\""),
+        "这一句照 high 发：{}",
+        server.talks()[0]
+    );
+    // 关掉再载入：照日志里最后一条还原成 high。
+    let id = editor.request("session/close", json!({"sessionId": session}));
+    editor.answer(id);
+    let id = editor.request(
+        "session/load",
+        json!({"sessionId": session, "cwd": cwd, "mcpServers": []}),
+    );
+    let loaded = editor.answer(id);
+    let effort = option(&loaded["result"]["configOptions"], "effort");
+    assert_eq!(effort["currentValue"], "high", "{loaded}");
+    // 回到「继承默认设置」：照配置的 low 发。
+    let back = set(&mut editor, &session, "effort", "default");
+    let effort = option(&back["result"]["configOptions"], "effort");
+    assert_eq!(effort["currentValue"], "default", "{back}");
+    let id = editor.request("session/prompt", prompt(&session, "再想想"));
+    editor.answer(id);
+    let talks = server.talks();
+    let last = talks.last().expect("发了");
+    assert!(
+        last.contains("\"reasoning_effort\":\"low\""),
+        "回到配置的 low：{last}"
+    );
+    assert_eq!(editor.close(), Some(0));
+}
+
+#[test]
+fn a_model_without_levels_has_no_thought_level_option() {
+    let server = serve(vec![stream(says(&["好。"]))]);
+    let home = Home::new(Some(&server.base_url));
+    let mut editor = Editor::start(&home);
+    let session = editor.session(&home);
+    let bad = set(&mut editor, &session, "effort", "default");
+    assert_eq!(bad["error"]["code"], -32602, "没有这一项：{bad}");
+    assert_eq!(editor.close(), Some(0));
+}
+
+#[test]
+fn delete_removes_a_session_closing_it_on_this_connection_first() {
+    let server = serve(vec![stream(says(&["记住了。"])), stream(says(&["标题"]))]);
+    let home = Home::new(Some(&server.base_url));
+    let mut editor = Editor::start(&home);
+    let id = editor.request("initialize", json!({"protocolVersion": 1}));
+    let hello = editor.answer(id);
+    let sessions = &hello["result"]["agentCapabilities"]["sessionCapabilities"];
+    assert_eq!(sessions["delete"], json!({}), "握手时声明了：{hello}");
+    let session = editor.session(&home);
+    let id = editor.request("session/prompt", prompt(&session, "暗号是蓝莓"));
+    editor.answer(id);
+    assert_eq!(home.sessions(), std::slice::from_ref(&session));
+    // 开在这条连接上的：先关掉再删，回空的结果。
+    let id = editor.request("session/delete", json!({"sessionId": session}));
+    let deleted = editor.answer(id);
+    assert_eq!(deleted["result"], json!({}), "{deleted}");
+    assert!(home.sessions().is_empty(), "磁盘上没有了");
+    let id = editor.request("session/list", json!({}));
+    let listed = editor.answer(id);
+    assert_eq!(listed["result"]["sessions"], json!([]), "{listed}");
+    // 关掉了：再对它说话是「没有这个会话」。
+    let id = editor.request("session/prompt", prompt(&session, "在吗"));
+    let gone = editor.answer(id);
+    assert_eq!(gone["error"]["code"], -32002, "{gone}");
+    // 再删一次、删一个从来没有的：照规范算删成了。
+    for which in [
+        session.as_str(),
+        "00000000-0000-0000-0000-000000000000",
+        "../x",
+    ] {
+        let id = editor.request("session/delete", json!({"sessionId": which}));
+        let again = editor.answer(id);
+        assert_eq!(again["result"], json!({}), "{again}");
+    }
+    assert_eq!(editor.close(), Some(0));
+}
+
+#[test]
+fn delete_refuses_a_session_open_in_another_window() {
+    let server = serve(vec![
+        stream(says(&["好。"])),
+        stream(says(&["在。"])),
+        stream(says(&["标题"])),
+    ]);
+    let home = Home::new(Some(&server.base_url));
+    let mut first = Editor::start(&home);
+    let session = first.session(&home);
+    let id = first.request("session/prompt", prompt(&session, "你好"));
+    first.answer(id);
+    // 另一个进程（另一个编辑器窗口）想删它：开着的不删。
+    let mut second = Editor::start(&home);
+    let id = second.request("initialize", json!({"protocolVersion": 1}));
+    second.answer(id);
+    let id = second.request("session/delete", json!({"sessionId": session}));
+    let refused = second.answer(id);
+    assert_eq!(refused["error"]["code"], -32603, "{refused}");
+    assert_eq!(
+        refused["error"]["message"], "这个会话正开在别的窗口里",
+        "{refused}"
+    );
+    assert_eq!(home.sessions(), std::slice::from_ref(&session), "没删");
+    assert_eq!(second.close(), Some(0));
+    // 第一个窗口照常能说话。
+    let id = first.request("session/prompt", prompt(&session, "还在吗"));
+    let done = first.answer(id);
+    assert!(done.get("result").is_some(), "{done}");
+    assert_eq!(first.close(), Some(0));
+}
+
+#[test]
+fn a_new_session_uses_the_default_preset_from_the_config() {
+    // 发行版的 ACP 新会话照配置里的默认预设开（2026-11-26 拿 `/usr/bin/litemiyu` 2026.11.2 比出来的：默认预设只开 `read` 的，
+    // 请求里只有 `read` 这一件工具）；原来新程序照全部功能开。
+    let server = serve(vec![
+        stream(says(&["好。"])),
+        stream(says(&["标题"])),
+        stream(says(&["好。"])),
+    ]);
+    let home = Home::new(None);
+    let base = with_levels(&server.base_url);
+    home.write_config(&format!(
+        "{base}\n[sessions]\ndefault = \"web-lite\"\n\n[presets.web-lite]\nunlisted = \"off\"\n\n[presets.web-lite.features]\nread = true\n"
+    ));
+    let mut editor = Editor::start(&home);
+    let session = editor.session(&home);
+    let id = editor.request("session/prompt", prompt(&session, "看看"));
+    let done = editor.answer(id);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    let talk: Value = serde_json::from_str(&server.talks()[0]).expect("请求是 JSON");
+    let tools: Vec<&str> = talk["tools"]
+        .as_array()
+        .expect("有工具")
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap_or("?"))
+        .collect();
+    assert_eq!(tools, ["read"], "照默认预设：{talk}");
+    editor.close();
+}

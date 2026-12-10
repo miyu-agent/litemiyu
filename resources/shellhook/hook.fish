@@ -10,6 +10,24 @@ end
 # shell 重用时会接上别人的会话。
 set -g __litemiyu_terminal $fish_pid-(random)
 
+# 装以前的「找不到命令」的处理（fish 自带的那一份，或者发行版、人自己改过的）：存一份，不是说给 LiteMiyu 的交回它，卸掉集成时
+# （程序文件不在了，`__litemiyu_unhook`）装回去。同一个 fish 里再读一遍这份脚本的，已经存过的不再存。`SIGUSR1` 用不着存：fish 里
+# 几个 `--on-signal SIGUSR1` 的函数各跑各的。
+if functions -q fish_command_not_found; and not functions -q __litemiyu_original_command_not_found
+    and not string match -q '*__litemiyu_shellhook*' -- (functions fish_command_not_found | string collect)
+    functions -c fish_command_not_found __litemiyu_original_command_not_found
+end
+
+# 找不到的命令不是说给 LiteMiyu 的：交给原来的处理，没有的照 fish 自己的说法。
+function __litemiyu_not_ours
+    if functions -q __litemiyu_original_command_not_found
+        __litemiyu_original_command_not_found $argv
+        return 127
+    end
+    printf 'fish: Unknown command: %s\n' "$argv[1]" >&2
+    return 127
+end
+
 function __litemiyu_insert_newline
     commandline -f expand-abbr
     commandline -i \n
@@ -19,6 +37,41 @@ bind ctrl-j __litemiyu_insert_newline
 bind \cj __litemiyu_insert_newline
 bind -M insert ctrl-j __litemiyu_insert_newline
 bind -M insert \cj __litemiyu_insert_newline
+
+# Ctrl+V（SP-1，同 Miyu 的 `__miyu_paste`）：程序自己读剪贴板，复制的文件、图收成块（`[图片 1]`），大段的字收成「已粘贴 N 行」，
+# 插进命令行；说这句话时换回原文、带上附件。读不到剪贴板（没装剪贴板命令、读失败、是空的，退出码 1）的照 fish 自己的粘贴；
+# 剪贴板里有东西、收不成的（不是文字、图片收不下，退出码 2）只把原因印在提示符上面，什么都不插：fish 自己的粘贴会把图片的字节
+# 插进命令行（2026-12-07 项目主人报）。
+function __litemiyu_paste
+    # 命令替换按行拆开：拼回去（`set` 之后的 $status 是命令替换的）。
+    set -l got (__litemiyu_shellhook paste --shell fish --shell-pid $fish_pid --terminal $__litemiyu_terminal 2>/dev/null)
+    switch $status
+        case 0
+            commandline -i -- (string join \n -- $got)
+        case 2
+            # 印在命令行下面、提示符照原样重画（fish 自带的 `__fish_echo`；没有它的老 fish 印了再重画）。
+            if functions -q __fish_echo
+                __fish_echo printf '%s\n' (string join \n -- $got)
+            else
+                printf '\n%s\n' (string join \n -- $got) >&2
+                commandline -f repaint
+            end
+        case '*'
+            fish_clipboard_paste
+    end
+end
+
+bind ctrl-v __litemiyu_paste
+bind \cv __litemiyu_paste
+bind -M insert ctrl-v __litemiyu_paste
+bind -M insert \cv __litemiyu_paste
+# vi 命令态的 `"*p`、`"+p`（光标后面）、`"*P`、`"+P`（光标处）：fish 自己绑的是 `fish_clipboard_paste`，同样会插进图片的字节，
+# 一起接管，挪光标照 fish 原来的。
+for __litemiyu_reg in '*' '+'
+    bind -M default "\"$__litemiyu_reg"p 'set -g fish_cursor_end_mode exclusive' forward-char 'set -g fish_cursor_end_mode inclusive' __litemiyu_paste 2>/dev/null
+    bind -M default "\"$__litemiyu_reg"P __litemiyu_paste 2>/dev/null
+end
+set -e __litemiyu_reg
 
 function __litemiyu_wrap_fish_prompt
     functions -q __litemiyu_original_fish_prompt; and return
@@ -57,6 +110,38 @@ function __litemiyu_replay_buffer
     end
 end
 
+# 放提前敲的字的临时文件（下面几处 `mktemp` 建的，[`__litemiyu_mktemp`]）：名字里是建它的 fish 的进程号，写成整个模板（`-t` 在
+# macOS 上只当前缀，名字里留着 `XXXXXX`）；建不出来的什么都不印。AI 答话的时候关了终端（fish 收到 `SIGHUP` 退出）、被信号打断的，
+# 答完以后删它的那几行跑不到：这里起来时照进程号认，建它的 shell 已经不在了的、属主是自己的删掉（2026-11-30 帮手九十七）。
+function __litemiyu_temp_dir
+    if set -q TMPDIR[1]; and test -n "$TMPDIR"
+        echo $TMPDIR
+    else
+        echo /tmp
+    end
+end
+
+function __litemiyu_mktemp
+    mktemp (__litemiyu_temp_dir)/litemiyu-shellhook.$fish_pid.XXXXXX 2>/dev/null
+end
+
+for __litemiyu_file in (__litemiyu_temp_dir)/litemiyu-shellhook.*.*
+    test -f $__litemiyu_file; and test -O $__litemiyu_file; and not test -L $__litemiyu_file; or continue
+    set -l __litemiyu_pid (string match -r -- '^litemiyu-shellhook\.([0-9]+)\.' (string replace -r -- '.*/' '' $__litemiyu_file))[2]
+    test -n "$__litemiyu_pid"; or continue
+    kill -0 $__litemiyu_pid 2>/dev/null; or rm -f -- $__litemiyu_file
+end
+# 升级以前的写法（`mktemp -t litemiyu-shellhook.XXXXXX`，名字里没有进程号）：Linux 上是 `.` 加六个字母数字，macOS 上是
+# `.XXXXXX.` 加八个，答话时另有一份 `.redo`。认不出是哪个 shell 建的：属主是自己、超过一天没动过的才删（还开着的旧 shell
+# 答话时正用着的不会一天不动；2026-11-30 帮手一百零四）。
+for __litemiyu_file in (__litemiyu_temp_dir)/litemiyu-shellhook.*
+    string match -rq -- '^litemiyu-shellhook\.([A-Za-z0-9]{6}|XXXXXX\.[A-Za-z0-9]{8})(\.redo)?$' (string replace -r -- '.*/' '' $__litemiyu_file); or continue
+    test -f $__litemiyu_file; and test -O $__litemiyu_file; and not test -L $__litemiyu_file; or continue
+    set -l __litemiyu_old (find $__litemiyu_file -prune -mtime +0 2>/dev/null)
+    test -n "$__litemiyu_old"; and rm -f -- $__litemiyu_file
+end
+set -e __litemiyu_file
+
 function __litemiyu_restore_cursor
     # 交出去时开的同步输出：出错、被打断也要关上，不然认它的终端会一直等。
     printf '\e[?2026l\e[?25h'
@@ -77,7 +162,7 @@ function __litemiyu_on_prompt --on-event fish_prompt
         # AI 答话的时候提前敲的字：程序写进这个文件，答完放回命令行。$fish_pid 告诉它是哪个 shell：一个终端一个会话。
         # 临时文件建不出来的（/tmp 只读、满了）：照样说话，只是提前敲的字留不下；不带 `--leftover`（空着带的话后面的
         # 参数会被当成它的值，这句话就交不出去了），后面也不拿空的名字去认、去删文件。
-        set -l leftover (mktemp -t litemiyu-shellhook.XXXXXX 2>/dev/null)
+        set -l leftover (__litemiyu_mktemp)
         set -l kept
         test -n "$leftover"; and set kept --leftover $leftover
         # /edit 放回来改过的这一句：替换上一轮重来（`--redo`）。
@@ -86,6 +171,8 @@ function __litemiyu_on_prompt --on-event fish_prompt
         set -e __litemiyu_pending_redo
         printf '%s' "$buffer" | __litemiyu_shellhook say --shell fish --shell-pid $fish_pid --terminal $__litemiyu_terminal --reports $kept $redo
         set litemiyu_status $status
+        # 收尾行和下一个提示符之间空一行（同 zsh、bash；fish 的提示符不自带，SH-5）。
+        printf '\n'
         # /edit 放回命令行的：旁边有一份 .redo 标记，记着「在编辑」。
         if test -n "$leftover"; and test -e "$leftover.redo"
             set -g __litemiyu_editing 1
@@ -150,13 +237,15 @@ function __litemiyu_report
     set -l above
     test (count $argv) -gt 0; and set above --above $argv[1]
     # 印的时候敲的字：接在命令行后面（原来敲到一半的 fish 自己留着）。
-    set -l leftover (mktemp -t litemiyu-shellhook.XXXXXX 2>/dev/null)
+    set -l leftover (__litemiyu_mktemp)
     set -l kept
     test -n "$leftover"; and set kept --leftover $leftover
     set -l was_busy (set -q __litemiyu_busy; and echo 1)
     set -g __litemiyu_busy 1
     __litemiyu_shellhook report --shell fish --shell-pid $fish_pid --terminal $__litemiyu_terminal $kept $above
     set -l printed $status
+    # 印了的：同答话，下面空一行再出提示符（同 zsh、bash）。
+    test $printed -eq 0; and printf '\n'
     # 程序收工时不亮光标（亮早了停在最后一行末尾闪一下），这里亮。
     __litemiyu_restore_cursor
     test -n "$was_busy"; or set -e __litemiyu_busy
@@ -242,12 +331,25 @@ end
 
 function __litemiyu_accept_line
     status is-interactive; or return
+    # 程序文件不在了（卸掉了 LiteMiyu）：钩子卸下来，装回原来的几样，这一行照 fish 原样执行。
+    if not test -x @PROGRAM@
+        __litemiyu_unhook
+        commandline -f execute
+        return
+    end
 
     commandline -f expand-abbr
     set -l buffer (commandline -b | string collect)
     set -l trimmed (string trim -- "$buffer")
     if test -z "$trimmed"
         __litemiyu_execute_or_continue
+        return
+    end
+
+    # `/edit` 放回命令行的那一行（在编辑）：不管改成了什么，回车都交给 AI、替换上一轮重来，不再判是不是命令（放回来的话首词
+    # 常常是命令名）。想跑命令的先 Ctrl+C 清掉这一行。
+    if set -q __litemiyu_editing
+        __litemiyu_hand_to_ai "$buffer"
         return
     end
 
@@ -283,14 +385,39 @@ bind \r __litemiyu_accept_line
 bind -M insert enter __litemiyu_accept_line
 bind -M insert \r __litemiyu_accept_line
 
-function fish_command_not_found
-    status is-interactive; or return 127
+# 找不到命令那条路交给 AI：提前敲的字（答话时敲的、没配供应商时问以前敲的）记着，下一个提示符放回命令行（__litemiyu_typed_back）。
+function __litemiyu_say_not_found
+    set -l leftover (__litemiyu_mktemp)
+    set -l kept
+    test -n "$leftover"; and set kept --leftover $leftover
+    printf '%s' "$argv[1]" | __litemiyu_shellhook say --shell fish --shell-pid $fish_pid --terminal $__litemiyu_terminal --reports $kept
+    printf '\n'
+    if test -s "$leftover"
+        set -g __litemiyu_typed (string collect < $leftover)
+    end
+    test -n "$leftover"; and rm -f -- $leftover "$leftover.redo"
+end
 
+function __litemiyu_typed_back --on-event fish_prompt
+    set -q __litemiyu_typed; or return
+    commandline -r -- $__litemiyu_typed
+    set -e __litemiyu_typed
+end
+
+function fish_command_not_found
+    # 只有人在命令行上交出去的那一行里、直接写着的这个命令找不到才是一句话：提示符（fish_prompt 跑在命令替换里）、命令替换、
+    # 启动文件、事件里的（这时没有正在跑的命令行）、函数、source、eval 里的（正在跑的是那个函数、source、eval）交给原来的处理。
     set -l current_line (status current-commandline 2>/dev/null | string collect)
-    if test -n "$current_line"; and not string match -qr '[\n\r]' -- "$current_line"
+    set -l running (status current-command)
+    if not status is-interactive; or status is-command-substitution; or test -z "$current_line"; or test "$running" != "$argv[1]"
+        __litemiyu_not_ours $argv
+        return 127
+    end
+
+    if not string match -qr '[\n\r]' -- "$current_line"
         set -l top_command (__litemiyu_first_command "$current_line")
         if test -z "$top_command"; or not type -q -- "$top_command"
-            printf '%s' "$current_line" | __litemiyu_shellhook say --shell fish --shell-pid $fish_pid --terminal $__litemiyu_terminal --reports
+            __litemiyu_say_not_found "$current_line"
             return 127
         end
     end
@@ -298,7 +425,34 @@ function fish_command_not_found
     set -l command $argv
     test (count $command) -eq 0; and return 127
     set -l text (string join ' ' -- $command)
-    string match -qr '[\n\r]' -- $text; and return 127
-    printf '%s' "$text" | __litemiyu_shellhook say --shell fish --shell-pid $fish_pid --terminal $__litemiyu_terminal --reports
+    if string match -qr '[\n\r]' -- $text
+        __litemiyu_not_ours $argv
+        return 127
+    end
+    __litemiyu_say_not_found "$text"
     return 127
 end
+
+# 卸下钩子：回车、Ctrl+J 换回 fish 自己的，「找不到命令」的处理装回装以前的那一份，几个事件上挂的函数拿掉。
+function __litemiyu_unhook
+    for key in enter \r ctrl-j \cj ctrl-v \cv
+        bind --erase $key 2>/dev/null
+        bind --erase -M insert $key 2>/dev/null
+    end
+    for key in '"*p' '"+p' '"*P' '"+P'
+        bind --erase -M default $key 2>/dev/null
+    end
+    functions --erase fish_command_not_found __litemiyu_on_prompt __litemiyu_report_signal __litemiyu_edit_done __litemiyu_typed_back
+    # 删掉接着 SIGUSR1 的记号（同上，没有的系统上是空的）。
+    @UNLISTENS@
+    if functions -q __litemiyu_original_command_not_found
+        functions -c __litemiyu_original_command_not_found fish_command_not_found
+    end
+    if functions -q __litemiyu_original_fish_prompt
+        functions --erase fish_prompt
+        functions -c __litemiyu_original_fish_prompt fish_prompt
+    end
+end
+# 接着 SIGUSR1 的记号（`ps` 问不出接着哪些信号的系统上才有，macOS；印脚本时换成写记号的一行，别的系统上换成空的）：程序照它认
+# 这个 shell 在听回报的信号（`lm2-ui/src/shellhook/listens.rs`）。
+@LISTENS@

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 从当前 HEAD 导出一份可以公开的树，并在导出的树里查一遍。做法和规矩见 docs/发布.md。
+# 从当前 HEAD 导出一份可以公开的树，并在导出的树里查一遍。做法和规矩见 docs/发版手册.md（不导出）。
+# 2026-11-27 从旧版搬来，白名单、例外表照单进程的新主干改；编一遍、测一遍那一步换成新树的门禁 tools/gate.py。
 #
 # 用法：
 #   tools/public-export.sh [--out <目录>] [--no-build] [--offline]
@@ -11,6 +12,10 @@
 #
 #   --offline：依赖已经在本机的缓存里，不联网（cargo 带 --offline，不做 cargo fetch）。
 #
+# 「指着施工单」单独数、单独列：代码注释和文档里指着 docs/线-主干.md（施工单，不导出）的地方另写一份清单
+# <目录>.plan-refs.txt（文件、行号、原文）。它们照样算不许出现（施工单不公开，公开以后这些引用是断的），只是和别的分开报，
+# 以后单独一步改掉出处（2026-11-27 定）。只差这一类的时候退出码是 3，别的不许出现的字、断掉的链接是 1。
+#
 # 只读 HEAD：没提交的改动、没进 git 的文件不会被导出。这个脚本不建仓库、不推送、不打标签。
 set -euo pipefail
 
@@ -18,32 +23,49 @@ set -euo pipefail
 # 只有这里列的才导出。新加的文件默认不公开：代码放在下面这些目录里的会跟着导出，别的位置（docs/ 下新的文档、
 # tools/ 下新的脚本、仓库根新的文件）要公开就在这里加一行。
 PUBLIC=(
-  .cargo/config.toml
+  .cargo/config.toml    # `cargo xtask` 的别名：homebrew-tap、packaging 两个仓库的工作流检出公开仓库跑 `cargo xtask packaging`
   .github/workflows
   .github/FUNDING.yml   # 仓库页面上的「Sponsor」按钮
   .gitignore
   Cargo.toml
   Cargo.lock
-  clippy.toml
   rust-toolchain.toml
   LICENSE
   THIRD-PARTY-LICENSES.txt
   README.md
   README.en.md
   install.sh            # 一键安装脚本：README 里的安装命令取的就是公开仓库 main 上的这一份
-  bench
+  assets                # 随安装带上、不编进程序的东西（技能 web，WS-2）：release.yml 经 xtask dist 放进发行包
+  bench                 # 量尺、排函数录轨迹用的假服务器和剧本、冒烟（ci.yml 跑 bench/smoke.py）
   crates
-  docs/00-设计.md
-  docs/发布.md
   docs/README.md        # 用户文档的入口
   docs/zh               # 用户文档（中文，正本）
   docs/en               # 用户文档（英文，和中文一一对应）
   docs/assets           # 用户文档和 README 用的截图
-  docs/designs          # 测试读的样例数据（事件、请求、回答的流），不是文档
+  docs/designs          # 测试读的样例数据，不是文档
   packaging
   resources
+  tools/gate.py         # 门禁（ci.yml 跑它）和它读的三份名单
+  tools/install-test.sh # 门禁第 10 条跑它（安装脚本的测试）
+  tools/skill-web-test.sh   # 门禁第 12 条跑它（技能 web 的脚本的测试）和它的夹具
+  tools/skill-web-test
+  tools/deps.txt
+  tools/pending.txt
+  tools/resources.sha256
+  tools/order.py        # 排函数（release.yml 经 xtask dist 跑它）和它调的两步
+  tools/sweep.py
+  tools/rodata.py
+  tools/bbsplit.py      # 拆冷块（order.py 第 3c 步；2026-11-28 加进 order.py 时这里漏了，公开仓库里 order.py 引不到它）
+  tools/selfcheck.py    # 排完的自检（order.py 第 7 步）
+  tools/walks.py        # 补录几种走法（order.py 第 3d 步，order.py 一起来就引它）和它引的认卡死（stall.py）
+  tools/stall.py
+  tools/layout.py       # 照场景的位图重排先后（order.py 第 3e 步，order.py 一起来就引它）、它引的真实用法那一路和 qemu 插件
+  tools/realwalk.py
+  tools/covplug.c
+  tools/profiles        # 真用时录下的函数、块的清单（只有函数名和块号）：bbsplit.py、layout.py、bench/macos_order.py 读它
+  tools/gzip_samples.py # 造 crates/lm2-net/src/gzip/testdata/ 的样本（那里的测试指着它）
+  tools/cross.py        # 交叉编译到嵌入式 Linux、在 qemu 里跑测试（order.py 交叉时也用它）
   tools/install-containers.sh   # 在各发行版的容器里回归 install.sh
-  tools/install-test.sh         # 不联网、用假工具回归 install.sh 的输出和结果
   tools/public-export.sh
   xtask
 )
@@ -58,7 +80,9 @@ REQUIRED=(
   THIRD-PARTY-LICENSES.txt
   README.md
   README.en.md
-  docs/00-设计.md
+  tools/gate.py
+  tools/install-test.sh
+  tools/skill-web-test.sh
   .github/workflows/ci.yml
   .github/workflows/release.yml
 )
@@ -78,21 +102,20 @@ while [ $# -gt 0 ]; do
 done
 
 # ── 编一遍、测一遍 ────────────────────────────────────────────────────────────
-# 白名单漏了编译、测试要用的文件会在这里暴露。`cargo xtask check` 是格式、clippy、全仓测试、依赖的许可证、
-# 第三方许可证清单是不是照现在的依赖生成的。
+# 白名单漏了编译、测试要用的文件会在这里暴露。`tools/gate.py` 是格式、clippy、全仓测试、行数和禁用的写法、依赖的白名单、
+# resources/ 的指纹、依赖的许可证、第三方许可证清单是不是照现在的依赖生成的。它照旧给 cargo 套 systemd-run 的内存上限；
+# 没有用户的 systemd 会话的机器上先设 LM2_NO_CAP=1。
 build_check() {
-  local dir=$1 flag=()
+  local dir=$1
   command -v cargo >/dev/null || die "找不到 cargo"
   local before after
   before=$(sha256sum "$dir/Cargo.lock" | cut -d' ' -f1)
-  if [ "$offline" = 1 ]; then
-    flag=(--offline)
-  else
+  if [ "$offline" != 1 ]; then
     echo "── 取依赖（cargo fetch --locked）"
     (cd "$dir" && cargo fetch --locked)
   fi
-  echo "── 门禁（cargo xtask check）"
-  (cd "$dir" && cargo "${flag[@]}" xtask check)
+  echo "── 门禁（tools/gate.py）"
+  (cd "$dir" && { [ "$offline" = 1 ] && export CARGO_NET_OFFLINE=true; python3 -I tools/gate.py; })
   after=$(sha256sum "$dir/Cargo.lock" | cut -d' ' -f1)
   [ "$before" = "$after" ] || die "编译改动了 Cargo.lock：导出的那一份和依赖对不上"
   echo "── 编译、测试、许可证都过"
@@ -148,8 +171,7 @@ def mail(m):
 # 通用的规则：名字、正则、要不要再判一下（None 是命中就算）、命中时印不印原文。
 RULES = [
     ("私网地址", r"(?<![0-9.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?![0-9])", None, True),
-    # `$RIVALS_ROOT/home/<程序>` 是对比测试给每一家建的沙箱家目录（`bench/rivals/`），不是谁的家目录。
-    ("家目录", r"(?<!\$RIVALS_ROOT)/(?:home|Users)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", home, True),
+    ("家目录", r"/(?:home|Users)/([A-Za-z0-9_][A-Za-z0-9_.-]*)", home, True),
     ("家目录", r"-home-([a-z0-9_]+)-", home, True),
     ("个人目录", r"~/Docu[m]ents|/tmp/clau[d]e-", None, True),
     ("邮箱", r"[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})\b", mail, True),
@@ -158,23 +180,25 @@ RULES = [
     ("像 key 的字", r"sk-[A-Za-z0-9_-]{16,}|Bearer [A-Za-z0-9._-]{20,}", None, False),
 ]
 
+# 测试里编出来的假 key 在哪几个文件（2026-11-27 逐条核对过：都是测试里现编的样例，不是谁的真 key）。
+# 2026-12-10 加了两个（PX-2）：`unbracketed/tests.rs` 测没有括号粘贴时一长串单行的字（密钥）一口气到算粘贴，要一串够长的；
+# `opening_paste.rs` 测开头设置里贴进一个带 `j`、`k` 的长密钥（Vim 键位下是上下）、存下以后屏幕上的圆点个数和原文一样长。
+KEY_SAMPLES = (r"crates/lm2-core/src/(secrets|probe|rescue)/tests\.rs"
+               r"|crates/lm2-ui/src/settings/((models|import|opening)/tests|probe/tests/mod)\.rs"
+               r"|crates/lm2-ui/src/unbracketed/tests\.rs"
+               r"|crates/lm2/tests/pty/(import|rescue|opening|opening_paste|settings_narrow)\.rs")
+
 # 例外：正当保留的样例。每条写明哪条规则、哪个文件（正则，对整个相对路径）、为什么。
 # 加例外之前先看能不能把那一处改成样例名单里的写法；例外只按文件放行，同一个文件里新出现的也会被放过，所以要少。
 ALLOW = [
-    ("私网地址", r"crates/lm-engine/src/http/loopback\.rs", "判回环地址的测试拿私网地址当「不是回环」的反例"),
-    ("私网地址", r"crates/lm-kernel/src/models/provider/tests\.rs", "局域网里的供应商的样例地址"),
+    ("私网地址", r"crates/lm2-net/src/proxy/tests\.rs", "代理的测试拿私网地址、网段当 NO_PROXY 的样例和反例"),
     ("邮箱", r"THIRD-PARTY-LICENSES\.txt|resources/licenses/.*|xtask/src/notices/.*\.txt|LICENSE",
      "第三方的许可证原文和版权声明，作者的邮箱照原样留"),
     ("邮箱", r"packaging/homebrew/litemiyu\.rb\.in",
      "配方模板的下载地址里，版本的占位后面紧跟一个横线和平台名，长得像邮箱"),
     ("指着不导出的文件", r"tools/public-export\.sh|docs/发布\.md",
      "导出脚本和它的说明要讲不许出现的名字放在哪：那份清单有意不导出"),
-    ("像 key 的字",
-     r"crates/litemiyu/src/(rescue/tests|settings/(import|models|opening)/tests|settings/probe/tests/mod)\.rs"
-     r"|crates/litemiyu/tests/pty/(import|opening|rescue|settings_narrow)\.rs"
-     r"|crates/lm-engine/src/(configured/rescue|providers/probe|store/secrets)/tests\.rs"
-     r"|crates/lm-kernel/src/config/secret/tests\.rs",
-     "测试里编出来的假 key（存取密钥、导入、试通的测试要一个长得像的）"),
+    ("像 key 的字", KEY_SAMPLES, "测试里编出来的假 key（存取密钥、导入、试通、应急模式、打码的测试要一个长得像的）"),
 ]
 
 # 项目自己的不许出现的名字（内网机器、内部的会话、用户名）：放在不公开的清单里，一行「名字<TAB>正则<TAB>放行的文件（可以空）」。
@@ -201,6 +225,9 @@ SOFT = [
 ]
 
 hits, soft, files, size, used = [], {name: 0 for name, _ in SOFT}, [], 0, set()
+# 指着施工单的（开头「指着施工单」）：单独数、单独列。
+PLAN = re.compile(r"(?:docs/)?线-主干(?:-界面清单)?\.md")
+plan = []
 for base, dirs, names in os.walk(out):
     dirs.sort()
     for name in sorted(names):
@@ -263,6 +290,9 @@ if pointing:
                 if allowed("指着不导出的文件", path):
                     used.add(("指着不导出的文件", path))
                     continue
+                if PLAN.fullmatch(m.group(0)):
+                    plan.append((path, number, line.strip()))
+                    continue
                 hits.append(("指着不导出的文件", path, number, m.group(0)))
 
 broken = []
@@ -296,13 +326,22 @@ for rule, rx in allow:
     if not any(u[0] == rule and rx.fullmatch(u[1]) for u in used):
         print(f"   提醒：例外「{rule}：{rx.pattern}」这一次没有用上，可以删掉")
 
+plan_file = out.rstrip("/") + ".plan-refs.txt"
+with open(plan_file, "w", encoding="utf-8") as f:
+    for path, number, text in plan:
+        f.write(f"{path}:{number}\t{text}\n")
 for rule, path, number, what in hits:
     where = f"{path}:{number}" if number else f"文件名 {path}"
     print(f"不许出现（{rule}）：{where}: {what}", file=sys.stderr)
 for line in broken:
     print(f"断了：{line}", file=sys.stderr)
+files_with_plan = len({path for path, _, _ in plan})
+print(f"── 指着施工单的（单独数）：{len(plan)} 处，在 {files_with_plan} 个文件里，清单写在 {plan_file}")
 if hits or broken:
-    sys.exit(f"public-export: {len(hits)} 处不许出现的字，{len(broken)} 处断掉的引用：这一份不能公开")
+    sys.exit(f"public-export: {len(hits)} 处不许出现的字，{len(broken)} 处断掉的引用（另有指着施工单的 {len(plan)} 处）：这一份不能公开")
+if plan:
+    print(f"public-export: 别的不许出现的字一处都没有，只差指着施工单的 {len(plan)} 处：改掉出处以前这一份不能公开", file=sys.stderr)
+    sys.exit(3)
 print("── 不许出现的字一处都没有，链接和工作流用到的路径都在")
 PY
 

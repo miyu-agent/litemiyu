@@ -102,6 +102,10 @@
       "name": "侧边栏跳转消息",
       "description": "侧边栏列这个会话里你说的几句话，新的在下，点一句跳过去。0 是不显示。"
     },
+    "tui.animation_interval_ms": {
+      "name": "动画刷新间隔",
+      "description": "等待模型回应时，转圈、状态行流光等动画每隔多少毫秒更新一次。数值越小动画越流畅，占用的 CPU 越多。"
+    },
     "tui.theme_mode": {
       "name": "明暗",
       "description": "跟随终端的底色，或者一直用深色、浅色。",
@@ -127,15 +131,24 @@
       "name": "后台命令最长运行时间",
       "description": "AI 放到后台跑的命令最多跑这么久，到了就停掉并告诉 AI。最长 2 小时。"
     },
-    "permission.confirm.timeout": {
-      "name": "确认超时",
-      "description": "等你确认超过这么多秒就自动拒绝。0 为一直等。"
+    "profile.name": {
+      "name": "用户名称",
+      "description": "AI 平时对你的称呼，例如名字、昵称。"
+    },
+    "profile.preferred_reply_language": {
+      "name": "期望回复语言",
+      "description": "AI 默认使用哪种语言回复，你可以在对话里随时让 AI 更换。不设时不告诉 AI。"
+    },
+    "profile.about": {
+      "name": "具体描述",
+      "description": "你想让 AI 了解的关于你的信息，可以留空。"
     }
   },
   "pages": {
     "general": "通用",
     "models": "供应商和模型",
-    "appearance": "外观"
+    "appearance": "外观",
+    "user": "提示词"
   },
   "groups": {
     "display": "显示",
@@ -149,6 +162,7 @@
     "keys": "交互",
     "theme": "配色方案",
     "icons": "图标",
-    "permission": "权限"
+    "prompt": "AI 提示词",
+    "profile": "用户提示词"
   }
 }

@@ -1,0 +1,13 @@
+Source: Firecrawl
+
+1. Installation guide - ArchWiki - Arch Linux
+   https://wiki.archlinux.org/title/Installation_guide
+   [Jump to content](https://wiki.archlinux.org/title/Installation_guide#bodyContent) This document is a guide for installing [Arch Linux](https://wiki.archlinux.org/title/Arch_Linux) using the live system booted from an installation medium made from an official installation image. For alternative means of installation, see [Category:Installation process](https://wiki.archlinux.org/title/Category:Installation_process). Before installing, it would be advised to view the [FAQ](https://wiki.archlinux.org/title/FAQ). Arch Linux should run on any [x86_64](https://en.wikipedia.org/wiki/X86-64)-compatible machine with a minimum of 512 MiB RAM, though [more memory is needed to boot the live system](https://wiki.archlinux.org/title/Frequently_asked_questions#How_much_RAM_is_needed_to_boot_the_live_environment?) for installation. A basic installation should take less than 2 GiB of disk space. As the installation process needs to retrieve packages from a remote repository, this guide assumes a working internet connection is available. ## Pre-installation ### Acquire an installation image Visit [[https://archlinux.org/download](https://archlinux.org/download)](https://archlinux.org/download) for …
+
+2. Modern Arch Linux Installation Guide [ Ideal for new users and as inspiration for already familiar user ] : r/archlinux
+   https://www.reddit.com/r/archlinux/comments/17s5ggz/modern_arch_linux_installation_guide_ideal_for/
+   Hi everyone,. I've recently written an installation guide for arch linux explained in an essential and easy-to-read format.
+
+3. Full Arch Linux Install Guide - Arch 101
+   https://forum.level1techs.com/t/full-arch-linux-install-guide-arch-101/83357
+   Linux gaming natively is quite simple, just install steam from the arch repo and then you go. As long as the drivers are set up will then there ...

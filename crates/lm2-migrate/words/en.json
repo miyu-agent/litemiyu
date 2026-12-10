@@ -1,0 +1,20 @@
+{
+  "_note": "Text shown by litemiyu-migrate (shipped only with the release that replaces the old version). {name} is replaced with its value.",
+  "help": "Usage: litemiyu-migrate [--dry-run] [session id…]\n\nConverts sessions of the old LiteMiyu (2026.11.3 and earlier) into the format the new version opens. The new records are written into the original session folder; the old files are not changed by a single byte, so the old version still opens its sessions if you reinstall it. You can run it again at any time; sessions that were already converted are skipped.\n\nWithout a session id, every old session is converted; with ids, only those sessions are converted.\n\nOptions:\n  --dry-run    Only list the sessions that would be converted; write nothing\n  -h, --help   Show this help\n  -V, --version  Show the version\n\nExit status: 0 when everything was converted (or there was nothing to convert), 1 when some sessions could not be converted, 2 when the command line is wrong.\n",
+  "data": "Data folder: {path}",
+  "none": "No old sessions need converting.",
+  "will": "Would convert: {id} ({events} records){name}",
+  "done": "Converted: {id} ({events} records, {lines} lines written){name}",
+  "cut": "  The last line of the log of session {id} was only half written (perhaps the power went off while it was written); that half line was not converted.",
+  "skip": "Already converted, skipped: {id}",
+  "missing": "There is no session {id}.",
+  "not_old": "This is not a session of the old version and needs no converting: {id}",
+  "busy": "Session {id} was not converted: it is open in another window. Close that window and run the tool again.",
+  "broken": "Session {id} was not converted: line {line} of its log cannot be read.",
+  "headless": "Session {id} was not converted: its log has no record of how the session started.",
+  "io": "Session {id} was not converted: a file could not be read or written: {error}",
+  "summary": "{done} sessions converted, {skipped} skipped, {failed} not converted.",
+  "planned": "{count} sessions would be converted, {skipped} skipped, {failed} cannot be converted. Nothing was written.",
+  "no_home": "The data folder cannot be found: {error}",
+  "bad_option": "Unknown option: {option}. Run litemiyu-migrate --help for the usage."
+}

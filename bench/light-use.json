@@ -1,0 +1,19 @@
+{
+  "source": "docs/zh/guide/benchmark.md 的「轻度使用」表（2026-12-10）；数字照表里写的原样抄，light_use_chart.py 只照它画、不改数",
+  "apps": [
+    {"name": "LiteMiyu", "mark": "accent", "memory_mib": "2.2", "cpu_percent": "0.052", "install_mib": "4.9"},
+    {"name": "NullClaw", "memory_mib": "12.1", "cpu_percent": "0.019", "install_mib": "5.2"},
+    {"name": "Miyu", "mark": "accent2", "memory_mib": "20.1", "cpu_percent": "0.086", "install_mib": "65.8"},
+    {"name": "jcode", "memory_mib": "97.0", "cpu_percent": "0.148", "install_mib": "148.4"},
+    {"name": "pi", "memory_mib": "140.1", "cpu_percent": "0.144", "install_mib": "333.0"},
+    {"name": "Claude Code", "memory_mib": "294.9", "cpu_percent": "0.140", "install_mib": "609.3"},
+    {"name": "Kimi Code", "memory_mib": "372.4", "cpu_percent": "0.183", "install_mib": "270.2"},
+    {"name": "opencode", "memory_mib": "461.4", "cpu_percent": "0.244", "install_mib": "262.9"},
+    {"name": "codex", "memory_mib": "487.3", "cpu_percent": "0.411", "install_mib": "642.6"},
+    {"name": "hermes agent", "memory_mib": "488.8", "cpu_percent": "0.355", "install_mib": null},
+    {"name": "cline", "memory_mib": "611.3", "cpu_percent": "0.686", "install_mib": "542.0"},
+    {"name": "qwen-code", "memory_mib": "643.4", "cpu_percent": "0.449", "install_mib": "501.2"},
+    {"name": {"zh": "dsh（dsh-tui）", "en": "dsh (dsh-tui)"}, "memory_mib": "966.0", "cpu_percent": "0.598", "install_mib": "1,398.6"},
+    {"name": "ZCode", "memory_mib": "2,314.5", "cpu_percent": "0.965", "install_mib": "553.9"}
+  ]
+}

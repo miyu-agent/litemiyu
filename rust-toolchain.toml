@@ -1,6 +1,8 @@
-# 钉死版本，和 Miyu 同一版：代码是从它搬的。升级工具链单独做一步。
+# 钉死日期的 nightly（2026-11-25 项目主人定直接用 nightly）：
+# 发版的编法（`tools/order.py`）让标准库跟着程序一起重编（`-Zbuild-std`），要 nightly 的 cargo 和 `rust-src`。
+# 这一版是 rustc 1.101.0-nightly（12433c307 2026-10-24），换的时候满一个月。升级工具链单独做一步。
 [toolchain]
-channel = "1.97.0"
+channel = "nightly-2026-10-25"
 profile = "minimal"
-# rust-src：发版的编法里标准库跟着程序重编（bench/order.py 的 BUILD_STD），要标准库的源码。平常的编译、测试不用它。
 components = ["rustfmt", "clippy", "rust-src"]
+targets = ["x86_64-unknown-linux-musl"]

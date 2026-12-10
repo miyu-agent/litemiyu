@@ -55,13 +55,64 @@ Once written, the skill is available to new sessions. No special command is need
 
 ### Having the AI write skills
 
-LiteMiyu comes with one skill, `skill-creator` (shown as `Write a skill` in the interface), that teaches the AI how to write skills. So you can simply say:
+LiteMiyu comes with two skills. One of them, `skill-creator` (shown as `Write a skill` in the interface), teaches the AI how to write skills. So you can simply say:
 
 ```text
 Turn the release steps we just did into a skill, so that next time I say "release" you follow them
 ```
 
 The AI writes the skill into `~/.config/litemiyu/skills/`. It can be used from the next turn on.
+
+### Web search
+
+LiteMiyu has no dedicated web search tool. The other built-in skill, `web` (shown as `Web search` in the interface), comes with two scripts that the AI can run with the command tool to search the web and read the text of web pages:
+
+| Script | Usage | What it does |
+|---|---|---|
+| `web-search.sh` | `sh web-search.sh [-n count] words to search for` | Prints search results, each with a title, a URL and an excerpt |
+| `web-fetch.sh` | `sh web-fetch.sh URL [page]` | Prints the main text of a web page as Markdown, split into pages when it is long |
+
+The scripts need only `curl` and run in any POSIX sh, such as dash or busybox, including on the Arch installation medium. They use a few free services that need no account or key (Exa, Parallel, Firecrawl, AnySearch), and move on to the next one when a service is unavailable.
+
+Keep the following in mind:
+
+- The words you search for and the URLs you read are sent to these services, and what comes back is provided by third parties.
+- Anonymous use is rate limited. After heavy use every service may refuse for a while; try again later.
+- The services fetch pages on their side, so addresses that only your machine can reach (such as `localhost` or a private network) cannot be read.
+- On a system without `curl` (such as a minimal Alpine), install `curl` first.
+- When a preset turns off the command tool, the AI cannot run the scripts.
+
+To keep the AI off the web, switch this skill off below.
+
+#### Where web search lives
+
+`web` is not compiled into the program. Its three files sit next to the program file, and LiteMiyu finds them by the program file's actual location. Depending on how you installed LiteMiyu, it is here:
+
+| Installed with | Location |
+|---|---|
+| The [install script](install.md#install-script-linux-macos) (normal user) | `~/.local/lib/litemiyu/releases/<version>/skills/web/` |
+| The install script (run as root or with `sudo`) | `/usr/local/lib/litemiyu/releases/<version>/skills/web/` |
+| deb, rpm, the Arch package, the AUR | `/usr/share/litemiyu/skills/web/` |
+| Homebrew | `$(brew --prefix)/Cellar/litemiyu/<version>/share/litemiyu/skills/web/` |
+| npm | `node_modules/litemiyu/share/litemiyu/skills/web/` in the global npm folder |
+
+It is updated and uninstalled together with the program and puts nothing in your home directory. Do not edit the files in these places: updates replace them.
+
+In these two cases the skill is missing, and everything else works as usual:
+
+- Only the program file `litemiyu` was copied out of the release archive, without the `skills/` folder next to it. Install with the [install script](install.md#install-script-linux-macos) instead.
+- LiteMiyu was installed with npm and npm did not run the installation script (from npm 12 on it does not by default). Allow the installation script as described on the [installation](install.md#npm) page.
+
+#### Changing web search
+
+To change `web`, copy it into your own skills folder and edit it there. A skill of the same name in your own folder takes precedence:
+
+```bash
+mkdir -p ~/.config/litemiyu/skills
+cp -R /usr/share/litemiyu/skills/web ~/.config/litemiyu/skills/   # use the location for your installation from the table above
+```
+
+The copied `SKILL.md` names the scripts by their full paths, which still point to the original location. To use the copied scripts, change those two paths to ones under `~/.config/litemiyu/skills/web/` (write the full path, not `~`).
 
 ### On and off
 
@@ -70,13 +121,14 @@ Run `/config` and open the `Skills` page to see all skills:
 ```text
 ┃ Commit message  On  Write a commit message for staged changes
   Write a skill   On  built-in · Write a skill into the skills folder
+  Web search      On  built-in · Search the web and read pages with curl
 ```
 
 Press `Enter` on one to switch it on or off. The AI cannot see skills that are off. The switch is stored under `[features]` in the configuration file, for example `skill-commit-message = false`.
 
 These switches apply to every session. To keep a skill away from only some sessions, use a [preset](presets.md): a skill is available only when it is on both here and in the session's preset.
 
-To remove a skill completely, delete its folder. The built-in `Write a skill` cannot be deleted, only switched off.
+To remove a skill completely, delete its folder. The built-in `Write a skill` and `Web search` cannot be deleted, only switched off.
 
 ## MCP
 
@@ -130,6 +182,8 @@ After you edit the configuration file, new sessions pick up the new server.
 
 Tools are given to the AI under the name `mcp__<server>__<tool>`, for example `mcp__echo__echo`.
 
+LiteMiyu accepts at most 1000 tools from one server, at most 64 KiB for each tool (its name, description and parameter schema together), and at most 4 MiB for the tools of all servers together. Common servers stay far below these limits. Tools over the limits are not given to the AI: a tool that is too large is skipped on its own, and when the count or the total is exceeded the remaining tools are skipped. LiteMiyu then shows a notice once, the next time you send a message, for example `MCP server github lists more tools than LiteMiyu accepts; the tools over the limit are not given to the AI`.
+
 ### MCP servers handed over by an editor
 
 When you use LiteMiyu inside an editor (see [Using LiteMiyu in an editor](acp.md)), the editor hands the MCP servers in its own configuration to LiteMiyu; they do not need to be written in the configuration file above. They are used only in threads in the editor and do not appear on the `MCP` page described below. If one has the same name as a server in the configuration file, the one in the configuration file is used. For how names are converted and which transports are supported, see "MCP servers configured in the editor" on that page.
@@ -144,21 +198,21 @@ Once MCP servers are configured, the main menu of `/config` gains an `MCP` page:
 
 There is one row per server, with its command or URL and how many tools it last listed (`not started yet` if it never ran). Press `Enter` on one to switch it on or off. The switch is stored under `[features]` as well, for example `mcp-echo = false`. As with skills, these switches apply to every session, and a [preset](presets.md) can filter further per session. Switching a server off in an open session removes its tools and instructions from the next turn on, and switching it back on brings them back; a server that was off when the session started needs a new session.
 
-When a server fails to start or a call goes wrong, look at what it printed to standard error, in `~/.local/state/litemiyu/logs/mcp-<server>.stderr`.
+When a server fails to start or a call goes wrong, look at what it printed to standard error, in `~/.local/state/litemiyu/logs/mcp-<server>.stderr`. Over 1 MiB, this file is renamed to `mcp-<server>.stderr.old` and a new one is started.
 
 ## "These entries are invalid and were ignored"
 
 If something in the configuration file, an MCP server or a skill is written wrongly, LiteMiyu still starts. It skips the broken part and tells you once, when you send your first message:
 
 ```text
-These entries are invalid and were ignored: setting ui.colour; MCP server Broken; skill broken
+These entries are invalid and were ignored: setting ui.colour; MCP server Broken; skill broken. See /config for details
 ```
 
-The message lists what was ignored in three groups:
+The message lists what was ignored in three groups. When a group has more than two entries, only the first two names and the number of the rest are shown, for example `setting a, b and 3 more`; find the others the way the table below describes:
 
 | Group | Common causes | How to find it |
 |---|---|---|
-| `setting` | A setting that does not exist, or a value of the wrong type or out of range | Check the setting's name and values against [Configuration](config.md) |
+| `setting` | A setting that does not exist, or a value of the wrong type or out of range | The bottom of the `/config` main menu lists each one, for example `Setting ui.colour in config.toml is invalid and was ignored (there is no such setting)`; then check the setting's name and values against [Configuration](config.md) |
 | `MCP server` | A server name that breaks the rules (for example an uppercase letter), neither or both of `command` and `url`, a `url` with the wrong scheme | The `MCP` page of `/config` shows `MCP server at line 20 of config.toml is invalid`, pointing at the line |
 | `skill` | `SKILL.md` has no head between two `---` lines, or the head is malformed | The `Skills` page of `/config` shows `Couldn't read:` followed by the file's path |
 

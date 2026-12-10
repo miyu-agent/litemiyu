@@ -8,7 +8,7 @@
 
 ## 选择安装方式
 
-LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件。压缩包一共三份，解压以后放进自己的目录就能用，不需要管理员权限：
+LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件；压缩包里程序的旁边另有一个 `skills/` 文件夹，是和程序一起发布的[联网搜索](skills-mcp.md#联网搜索)技能，程序照自己的位置找到它。压缩包一共五份（下表三份，另有 [Android](#androidtermux) 的两份），解压以后放进自己的目录就能用，不需要管理员权限：
 
 | 系统 | 压缩包 | 说明 |
 |---|---|---|
@@ -16,7 +16,7 @@ LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件。
 | Linux aarch64 | `litemiyu-<版本>-linux-aarch64.tar.gz` | 同上，例如树莓派 4、5 的 64 位系统和 ARM 服务器 |
 | macOS（Apple 芯片） | `litemiyu-<版本>-macos-aarch64.tar.gz` | 只链接系统自带的库 |
 
-Linux 的两份另外各有三种系统包。系统包里的程序和压缩包里的一字不差，安装在 `/usr/bin/litemiyu`，不依赖任何其他的包；安装、升级和卸载都交给系统的包管理器，需要管理员权限：
+Linux 的两份另外各有三种系统包。系统包里的程序和压缩包里的一字不差，安装在 `/usr/bin/litemiyu`，联网搜索技能在 `/usr/share/litemiyu/skills/web/`，不依赖任何其他的包；安装、升级和卸载都交给系统的包管理器，需要管理员权限：
 
 | 系统包 | 适用的系统 | x86_64 的文件 | aarch64 的文件 |
 |---|---|---|---|
@@ -38,6 +38,7 @@ Arch 的包的文件名里，预发布版的版本号写成 `2026.11.0rc1` 这�
 | 已经装了 Node.js 的 Linux、macOS（Apple 芯片） | 也可以用 [npm](#npm) |
 | Intel 芯片的 Mac、FreeBSD 等 BSD、其他 POSIX 兼容的系统 | [从源码编译](#从源码编译) |
 | Windows | 在 WSL2 里按照 Linux 的方法安装 |
+| Android 手机 | 在 Termux 里用[安装脚本](#androidtermux) |
 
 ## 安装脚本（Linux、macOS）
 
@@ -51,12 +52,14 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 |---|---|
 | Arch 系，并且装了 `base-devel` | 从 [AUR](#arch-linuxaur) 下载 `litemiyu-bin` 的打包文件，用 `makepkg -si` 装成系统包。安装进系统那一步会用到 `sudo` |
 | macOS，并且装了 Homebrew | 运行 `brew install miyu-agent/tap/litemiyu` |
+| Android（在 Termux 里） | 下载 Android 的发行包，安装到 `~/.local`，同下面的「其他情况」，见 [Android（Termux）](#androidtermux) |
 | 其他情况 | 下载[发行包](#下载发行包linuxmacos)，核对校验和，把程序放在 `~/.local/lib/litemiyu`，命令是 `~/.local/bin/litemiyu`。不需要管理员权限 |
 | 用 root 运行（live 环境这类只有 root 的地方，或者 `sudo sh`） | 不管是哪种系统，都下载发行包，把程序放在 `/usr/local/lib/litemiyu`，命令是 `/usr/local/bin/litemiyu`，这台电脑上的所有用户都能使用。脚本不修改任何 shell 的配置文件 |
 
 - 给自己一个人安装时，请用普通用户运行。用 root 运行时安装到 `/usr/local`；用 `sudo` 运行时，脚本不在任何家目录里写文件，结尾印出的更新、卸载命令前面会带上 `sudo`。
 - 已经安装过时，再运行一次就是更新到最新版。安装到 `~/.local` 的会保留上一个版本，更早的版本会被删除。
 - `PATH` 里没有 `~/.local/bin` 时，脚本会在 shell 的配置文件里加一段把它加进去，在新打开的终端里生效。不想让脚本修改配置文件的话，加上 `--no-modify-path`。
+- 联网搜索技能跟着程序放在版本目录里（例如 `~/.local/lib/litemiyu/releases/<版本>/skills/web/`），不在家目录的别处放文件；更新、卸载都跟着程序走。用 root 或者 `sudo` 安装的，这台电脑上的所有用户都能用。
 - 电脑上已经有用别的方式安装的 LiteMiyu（系统包、npm）时，脚本不会再安装第二份，只说明那一份怎么更新和卸载。
 - 下载发行包安装时（`~/.local` 或者 `/usr/local`）可以指定版本：把命令末尾的 `sh` 换成 `sh -s -- --version <版本>`。
 - 没有预编译包的系统（Intel 芯片的 Mac、BSD、其他架构的 Linux）上，脚本只给出提示，不做任何改动。
@@ -206,14 +209,21 @@ npm install -g litemiyu
 
 `litemiyu` 命令是一个很短的启动脚本。在 Node.js 22.15 或更新的版本上，它会把自己直接换成程序，运行时不会多留一个 Node.js 进程；在更早的版本上，它把程序作为子进程启动。
 
-npm 12 起默认不运行安装脚本，所以安装时会看到一条 `install scripts blocked` 的提示，这不影响使用。如果想让 `litemiyu` 命令就是程序本身、启动时完全不经过 Node.js，可以在安装时允许它的安装脚本：
+npm 12 起默认不运行安装脚本，所以安装时会看到一条 `install scripts blocked` 的提示。这时程序照常可以使用，但是没有[联网搜索](skills-mcp.md#联网搜索)技能：这个技能放在 `litemiyu` 这个包里，要由安装脚本填好它所在的路径。想要联网搜索、并且让 `litemiyu` 命令就是程序本身、启动时完全不经过 Node.js，可以在安装时允许它的安装脚本：
 
 ```bash
 npm install -g --allow-scripts=litemiyu litemiyu
 ```
 
+npm 按安装时用的包名判断允许哪个包的安装脚本。如果你用带前缀的名字安装，允许时也要写带前缀的名字：
+
+```bash
+npm install -g --allow-scripts=@miyu-agent/litemiyu @miyu-agent/litemiyu
+```
+
 - 升级：`npm install -g litemiyu@latest`。
 - 卸载：`npm uninstall -g litemiyu`。
+- 用带前缀的名字安装的，升级和卸载时也写带前缀的名字：`npm install -g @miyu-agent/litemiyu@latest`、`npm uninstall -g @miyu-agent/litemiyu`。
 
 ## 下载发行包（Linux、macOS）
 
@@ -250,7 +260,50 @@ npm install -g --allow-scripts=litemiyu litemiyu
 
     如果 `~/.local/bin` 不在 `PATH` 里，把 `export PATH="$HOME/.local/bin:$PATH"` 加进 shell 的配置文件即可。
 
+    这样只复制了程序文件，没有[联网搜索](skills-mcp.md#联网搜索)技能。想要它的话，把解开的整个文件夹放在一个固定的地方，命令链接到其中的程序，再把技能里的 `{dir}` 换成它所在的完整路径（安装脚本做的就是这几步）：
+
+    ```bash
+    mkdir -p ~/.local/lib
+    mv "litemiyu-$version-$platform" ~/.local/lib/
+    d="$HOME/.local/lib/litemiyu-$version-$platform/skills/web"
+    sed -i.bak "s|{dir}|$d|g" "$d/SKILL.md" && rm "$d/SKILL.md.bak"
+    ln -sf "$HOME/.local/lib/litemiyu-$version-$platform/litemiyu" ~/.local/bin/litemiyu
+    ```
+
     > macOS：用 `curl` 下载的文件可以直接运行。如果是用浏览器下载的，由于程序没有经过 Apple 公证，第一次运行会被系统拦下，运行 `xattr -d com.apple.quarantine ~/.local/bin/litemiyu` 去掉下载标记就可以了。
+
+## Android（Termux）
+
+在 Android 手机上，你可以在 [Termux](https://termux.dev)（Android 上的终端环境）里使用 LiteMiyu 的全屏界面、`litemiyu ask` 和 [shell 集成](shell.md)。Android 的发行包有两份，都是照 Android 的系统库（bionic）编译的：
+
+| 手机的处理器 | 压缩包 |
+|---|---|
+| 64 位 ARM（绝大多数手机） | `litemiyu-<版本>-android-aarch64.tar.gz` |
+| x86_64（模拟器、少数平板） | `litemiyu-<版本>-android-x86_64.tar.gz` |
+
+Linux 的发行包不能在 Termux 里使用：它是全静态链接的，Android 的系统调用过滤会在它写文件时结束这个进程，它也解析不了网站的域名。32 位的 Termux（`uname -m` 是 `armv7l` 或者 `armv8l`）暂时没有发行包。
+
+1. 在 Termux 里运行安装脚本
+
+    ```bash
+    curl -fsSL https://shorin.xyz/litemiyusetup | sh
+    ```
+
+    脚本认出这是 Android 以后，下载 Android 的发行包、核对校验和，把程序放在 `~/.local/lib/litemiyu`，命令是 `~/.local/bin/litemiyu`，并在 `~/.bashrc` 里把 `~/.local/bin` 加进 `PATH`。请用 Termux 的普通用户运行，不要加 `su` 或者 `sudo`。用 pacman 的 Termux 也是这样安装，不使用 AUR。
+
+2. 打开一个新的 Termux 会话，运行 `litemiyu`
+
+    更新、卸载和[安装脚本](#安装脚本linuxmacos)一节相同：再运行一次安装的命令就是更新，卸载用那一节里的 `uninstall`、`purge`。以前在 Termux 里用安装脚本装过 Linux 的发行包的，再运行一次安装的命令，脚本会换成 Android 的发行包。
+
+几点说明：
+
+- 界面语言跟着 `LANG` 走，Termux 默认是英文（`en_US.UTF-8`）。要用中文界面，在 `~/.bashrc` 里加一行 `export LANG=zh_CN.UTF-8`，或者在设置里把界面语言改成中文。
+- 时间照手机设置的时区显示，不需要设置 `TZ`。
+- AI 运行的命令用的是 Termux 的 shell 和命令，缺少的程序可以用 `pkg install <包名>` 安装。
+- 要让 LiteMiyu 读写手机的共享存储（相册、下载等），先运行一次 `termux-setup-storage` 并在系统的提示里允许，之后共享存储在 `~/storage` 下面。
+- 配置和数据的位置同 Linux，在 Termux 的家目录下，见[数据放在哪](data.md)。
+
+也可以手动安装：按照[下载发行包](#下载发行包linuxmacos)一节操作，`platform` 写 `android-aarch64` 或者 `android-x86_64`，校验用 `sha256sum`。
 
 ## 从源码编译
 
@@ -259,7 +312,7 @@ npm install -g --allow-scripts=litemiyu litemiyu
 ```bash
 git clone https://github.com/miyu-agent/litemiyu
 cd litemiyu
-cargo build --release -p litemiyu
+cargo build --release -p lm2
 install -m 755 target/release/litemiyu ~/.local/bin/litemiyu
 ```
 
@@ -285,7 +338,7 @@ LiteMiyu 没有自动更新，也没有升级命令，升级就是换掉那一�
 - Homebrew：`brew upgrade litemiyu`。
 - npm：`npm install -g litemiyu@latest`。
 - 发行包：下载新版本，按照上面的第 3 步用 `install` 覆盖 `~/.local/bin/litemiyu`。
-- 源码：`git pull` 之后重新运行 `cargo build --release -p litemiyu`，再覆盖一次。
+- 源码：`git pull` 之后重新运行 `cargo build --release -p lm2`，再覆盖一次。
 
 配置和会话不需要任何处理。正在运行的窗口不受影响，关掉重开之后用的就是新版本。
 

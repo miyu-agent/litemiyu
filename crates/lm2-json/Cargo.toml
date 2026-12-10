@@ -1,0 +1,13 @@
+[package]
+name = "lm2-json"
+description = "不带泛型的 JSON 读写：流式的拉取式读法和写法"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+memchr.workspace = true
+
+[lints]
+workspace = true

@@ -10,7 +10,7 @@ class Litemiyu < Formula
   desc "Extremely lightweight yet user-friendly TUI agent harness for everyday work"
   homepage "https://github.com/miyu-agent/litemiyu"
   version "@VERSION@"
-  license "AGPL-3.0-or-later"
+  license "@LICENSE@"
 
   on_macos do
     depends_on arch: :arm64
@@ -33,9 +33,13 @@ class Litemiyu < Formula
     end
   end
 
+  # 压缩包里的技能 skills/web/（WS-2b）放进 pkgshare（Cellar/litemiyu/<版本>/share/litemiyu/skills/web/）：程序照自己的真实位置
+  # （Cellar/litemiyu/<版本>/bin）旁边的 ../share/litemiyu/skills 认它。前缀不固定，SKILL.md 里的 {dir} 装的时候换成这里的路径。
   def install
     bin.install "litemiyu"
     prefix.install "THIRD-PARTY-LICENSES.txt"
+    pkgshare.install "skills"
+    inreplace pkgshare/"skills/web/SKILL.md", "{dir}", (pkgshare/"skills/web").to_s
   end
 
   test do

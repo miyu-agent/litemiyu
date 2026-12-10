@@ -28,7 +28,7 @@ You do not need rescue mode in normal use. It keeps no conversation and has fewe
 | `Ctrl+G` external editor | Available | Not available; shows `Not available in rescue mode: nothing is saved to disk` |
 | Images pasted with `Ctrl+V` | Kept in the cache directory until sent, then saved in the session | Kept in memory only and not written to disk; gone when the window closes |
 
-"Writes nothing" is about LiteMiyu itself. The AI changing your files with `write`, `edit` and `shell` works as usual; that is how the machine gets fixed. Blocking and confirming dangerous commands also works the same as usual.
+"Writes nothing" is about LiteMiyu itself. The AI changing your files with `write`, `edit` and `shell` works as usual; that is how the machine gets fixed.
 
 In rescue mode, the top right of the input box shows `Rescue mode`.
 
@@ -76,7 +76,7 @@ litemiyu --rescue: no usable model; missing LITEMIYU_RESCUE_BASE_URL, LITEMIYU_R
 
 ## Switching the model and thinking effort
 
-`/model` and `/effort` work in rescue mode the same way as usual; see [Commands](commands.md#model). The difference is that your choice lasts for this run only and is not written to the configuration file: after you quit, the next start uses the original default model again. The model in use is shown below the input box even before you send your first message.
+`/model` and `/effort` work in rescue mode the same way as usual; see [Commands](commands.md#model). The difference is that your choice lasts for this run only and is not written to the configuration file, so `Enter` and `s` do the same thing and the key hint below the list only says `Enter switch`: after you quit, the next start uses the original default model again. The model in use is shown below the input box even before you send your first message.
 
 If the configuration file is readable, `/model` lists the models of every provider in it. When you switch to a model of another provider, LiteMiyu uses that provider's address, API and key from the configuration. If a provider's key cannot be read (for example because `secrets.toml` is unreadable), its models show `no key`, and choosing one shows `This model has no key` without switching.
 
@@ -92,7 +92,7 @@ If the configuration file cannot be read, or you gave a single model through env
 
 ## Without full-screen: ask --rescue
 
-`litemiyu ask` also takes `--rescue`. It saves nothing either, and suits situations where all you have is a very basic terminal. Run this way, the AI has only the five tools `read`, `write`, `edit`, `shell` and `jobs` (nobody is there to answer, so the AI cannot ask you questions), and the cached model catalog is not read:
+`litemiyu ask` also takes `--rescue`. It saves nothing either, and suits situations where all you have is a very basic terminal. Run this way, the AI has only the five tools `read`, `write`, `edit`, `shell` and `jobs` (nobody is there to answer, so the AI cannot ask you questions), and the cached model catalog is not read. Adding `--yes` means someone is present, and the AI can also use the question (`ask_user`) and scheduled wakeup (`schedule_wakeup`) tools; see [Command line](cli.md#questions-and---yes):
 
 ```bash
 LITEMIYU_RESCUE_API_KEY=sk-… litemiyu ask --rescue --base-url https://api.deepseek.com/v1 --model deepseek-chat "The root partition is full; find the directories that take the most space"

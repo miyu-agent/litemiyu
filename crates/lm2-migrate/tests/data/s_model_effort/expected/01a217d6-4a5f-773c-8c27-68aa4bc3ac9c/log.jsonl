@@ -1,0 +1,12 @@
+{"k":"skills","listing":"Skills you can use, each with its instructions in the file:\n- skill-creator: Write a new LiteMiyu skill or change one. Use when asked to make, write or improve a skill (写技能、做个技能). (/sandbox/litemiyu/cache/skills/skill-creator/SKILL.md)","preset":{"name":"full"}}
+{"k":"user","context":"<env time=\"Thu 2026-11-26 12:30–12:40\" timezone=\"UTC+00:00\" cwd=\"/sandbox/work\"/>\n<session id=\"01a217d6-4a5f-773c-8c27-68aa4bc3ac9c\"/>\n<model provider=\"fake\" name=\"m1\" effort=\"default\"/>\n<memory folder=\"/sandbox/litemiyu/data/memory\">\nMemories kept across sessions: one small Markdown file per memory in this folder, and MEMORY.md as the index with one line per memory, like `- [Title](file.md) — what it is about`. The index below is shown at the start of each session; read a file when its line looks relevant.\nAdding a memory: write a new file in the folder, then add its line to MEMORY.md. Changing one: edit the file and its line. Dropping one: delete the file and remove its line.\nWorth keeping: facts about the user, their preferences and decisions, and lessons that matter in later sessions. Not worth keeping: what the code, git history or project files already say, and details of the current task.\nIndex limits: a line is cut at 150 characters when shown, and only the first 300 lines are shown. When the index is full, merge duplicates and delete outdated memories before adding one.\n\nMEMORY.md:\n(empty)\n</memory>\n","text":"头一句话","at":1795696249462}
+{"k":"assistant","text":"一","usage":{"input":120,"output":12,"cache_read":0,"cache_write":0},"model":"fake/m1","seen":2,"first":0,"ms":0,"spans":[[1,0,0]],"at":1795696249465}
+{"k":"end","reason":"completed","at":1795696249465}
+{"k":"effort","effort":"high","at":1795696252439}
+{"k":"user","context":"<model provider=\"fake\" name=\"m1\" effort=\"high\"/>\n","text":"第二句话","at":1795696253740}
+{"k":"assistant","text":"二","usage":{"input":120,"output":12,"cache_read":0,"cache_write":0},"model":"fake/m1","seen":6,"first":0,"ms":0,"spans":[[1,0,0]],"at":1795696253741}
+{"k":"end","reason":"completed","at":1795696253741}
+{"k":"model","model":"fake/m2","at":1795696256141}
+{"k":"user","context":"<model provider=\"fake\" name=\"m2\" effort=\"default\"/>\n","text":"第三句话","at":1795696257441}
+{"k":"assistant","text":"三","usage":{"input":120,"output":12,"cache_read":0,"cache_write":0},"model":"fake/m2","seen":10,"first":0,"ms":0,"spans":[[1,0,0]],"at":1795696257443}
+{"k":"end","reason":"completed","at":1795696257443}

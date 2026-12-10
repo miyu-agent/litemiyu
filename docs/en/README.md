@@ -14,13 +14,13 @@ If this is your first time, start with the [Quick start](guide/quickstart.md).
 | [Install, upgrade, uninstall](guide/install.md) | Installation on each system, building from source, upgrading, removing everything |
 | [Interface and keys](guide/interface.md) | The parts of the screen, every key, Vim and arrow-key modes, the mouse, copy and paste |
 | [Commands](guide/commands.md) | Every `/` command of the input box |
-| [Models and providers](guide/models.md) | Adding providers, choosing models, importing from Miyu, context and cost in the footer |
-| [Tools and permissions](guide/tools.md) | The tools the AI can use, which actions ask first, which are always blocked |
+| [Models and providers](guide/models.md) | Adding providers, choosing models, context and cost in the footer, retries on errors |
+| [Tools and permissions](guide/tools.md) | The tools the AI can use, the rules for the tools, permissions |
 | [Sessions](guide/sessions.md) | Starting, continuing, listing, undoing, exporting and deleting; long sessions and compaction |
-| [Presets](guide/presets.md) | Deciding which tools, MCP servers and skills a session can use; choosing, creating and editing presets |
+| [Presets](guide/presets.md) | Deciding which tools, MCP servers, skills, environment details and memory a session can use; choosing, switching, creating and editing presets |
 | [Subagents, cross-session messages and loops](guide/agents.md) | Background commands, subagents, messages between windows, `/loop` |
 | [Skills and MCP](guide/skills-mcp.md) | Writing skills for the AI, connecting MCP servers, switches, the "These entries are invalid and were ignored" message |
-| [Prompt, project instructions and memory](guide/memory.md) | Writing your own prompt, `AGENTS.md`, the AI's memory |
+| [Prompt, profile and memory](guide/memory.md) | Changing the prompt, filling in your profile, the AI's memory |
 | [Command line](guide/cli.md) | The options of `litemiyu`, using `litemiyu ask` in scripts, exit status |
 | [Using LiteMiyu in your shell](guide/shell.md) | Shell integration: talking to the AI at the prompt of fish, bash and zsh |
 | [Using LiteMiyu in an editor](guide/acp.md) | Plugging LiteMiyu into Zed and other editors over ACP |
@@ -28,11 +28,7 @@ If this is your first time, start with the [Quick start](guide/quickstart.md).
 | [Configuration](guide/config.md) | Every page of the settings screen and every entry of the configuration file |
 | [Where your data lives](guide/data.md) | Where the files are, backing up, moving, cleaning up |
 | [Troubleshooting](guide/troubleshooting.md) | Common messages and what to do about them |
-
-## About the design
-
-- [LiteMiyu design](../00-设计.md) (in Chinese): why it is a single process, the six memory budgets it keeps, and how the program is divided up inside.
-- [Exporting the public tree](../发布.md) (in Chinese): for contributors; how the public repository is exported from the development repository.
+| [Performance benchmark](guide/benchmark.md) | The "light use" test of LiteMiyu and 13 other harnesses: full results, how the test works, versions |
 
 ## Relation to Miyu
 

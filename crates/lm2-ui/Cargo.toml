@@ -1,0 +1,44 @@
+[package]
+name = "lm2-ui"
+description = "litemiyu2 的全屏界面：从 litemiyu 02f0b081 的 crates/litemiyu 整块搬来，脚下换成新主干"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lm2-core.workspace = true
+lm2-json.workspace = true
+# 只要它的缓冲、版面和部件；终端的进出、读按键、往外写都自己管（src/screen.rs），不用它的 Terminal。同旧程序。MIT。
+ratatui = { version = "0.30", default-features = false }
+# 屏幕每一行的指纹用它的快速哈希（src/screen.rs）。ratatui 经 hashbrown 带进来的同一版、同样不开默认功能。Zlib。
+foldhash = { version = "0.2", default-features = false }
+# 宽字占两格。MIT 或 Apache-2.0。
+unicode-width.workspace = true
+# 照字素簇算列、折行。MIT 或 Apache-2.0。
+unicode-segmentation = "1"
+# 回答的 Markdown。MIT。
+pulldown-cmark = { version = "0.13", default-features = false }
+# 编辑、写入点开的差异。Apache-2.0。
+similar = { version = "2", default-features = false, features = ["text"] }
+# 复制走 OSC 52 要 base64。MIT 或 Apache-2.0。
+base64 = "0.22"
+# `Ctrl+Z` 给自己发 `SIGTSTP`、读按键的线程等在 `poll` 上、等的是 0 号描述符本身（同旧程序）；终端那一层（`src/term/`）
+# 的原始模式、窗口大小、读终端也用它（换掉了 crossterm）。
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "event", "stdio", "termios", "fs"] }
+# 照终端的主色生成 MD3 的一套颜色（同旧程序，只开量化和打分）。MIT 或 Apache-2.0。
+material-colors = { version = "0.5", default-features = false, features = ["std", "quantize"] }
+# 窗口变了大小（`SIGWINCH`）叫醒读按键的线程（`reader.rs`），`src/term/` 照它交出 `Resize`。MIT 或 Apache-2.0。
+signal-hook.workspace = true
+
+# macOS 上一轮结束时把分配器手里空着的还给系统（`src/core/engine/relay.rs` 的 `end`）。只在 macOS 上编进来。
+[target.'cfg(target_os = "macos")'.dependencies]
+lm2-macmem.workspace = true
+
+# 构建时把用到得少的文字压成 gzip（ZT-1、ZT-2，`build/gzip.rs`）。只在构建脚本里用，不进程序；程序里本来就链着同一版
+# （`lm2-core` 解 PNG）。MIT 或 Zlib 或 Apache-2.0。
+[build-dependencies]
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[lints]
+workspace = true

@@ -20,6 +20,7 @@
     "tool-results/crashed": "Internal error, may be partly done",
     "sessions/retitle-failed": "Failed to change the title",
     "permissions/forbidden": "This is LiteMiyu's own data and can't be accessed",
+    "permissions/environ": "This is LiteMiyu's own environment, which holds its API keys, and can't be accessed",
     "permissions/unresolvable": "Cannot determine where the path points: {reason}",
     "commands/loop-fixed": "Loop started: every {every} · {text}",
     "commands/loop-dynamic": "Loop started: the AI picks when to run next · {text}",
@@ -99,6 +100,7 @@
     "config/expected/long-name": "it must be 1 to 128 characters without . or control characters",
     "config/bad-format": "{key} must be {expected}, not {got}",
     "config/out-of-range": "{key} must be between {min} and {max}, not {got}",
-    "config/bad-segment": "{name} in {key} is not a valid name: {expected}"
+    "config/bad-segment": "{name} in {key} is not a valid name: {expected}",
+    "mcp/tools-cut": "MCP server {server} lists more tools than LiteMiyu accepts; the tools over the limit are not given to the AI (at most {tools} tools per server, {kib} KiB per tool and {mib} MiB for all servers together)"
   }
 }

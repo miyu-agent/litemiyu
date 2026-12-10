@@ -9,7 +9,7 @@ LiteMiyu ships no model of its own; it needs at least one model provider before 
 - **Provider**: a service that offers a model API, such as DeepSeek, Anthropic or OpenAI, or a model service running on your own machine. Each provider has an ID, an address, an API type and a key.
 - **Model**: written as `provider/model`, for example `deepseek/deepseek-chat`.
 - **API**: LiteMiyu supports three: `OpenAI compatible` (`openai-chat`, used by most providers), `Anthropic` (`anthropic`) and `OpenAI Responses` (`openai-responses`).
-- **Model catalog**: a public data set (from [models.dev](https://models.dev)) with each provider's address and each model's context window, multimodal support, thinking effort levels and price. LiteMiyu does not bundle it; it is downloaded the first time it is needed and refreshed every 24 hours after that.
+- **Model catalog**: a public data set (from [models.dev](https://models.dev)) with each provider's address and each model's context window, multimodal support, thinking effort levels and price. LiteMiyu does not bundle it. The first time it needs information about a model (when you start a conversation, open `/model`, or choose a provider in the settings), it downloads the catalog once and keeps only the entries for the providers you have configured. After that it downloads again in two cases only: you use a model or provider it has no information about yet, or you open `/model` or the `Providers & models` settings page and the saved information is more than 24 hours old. Ordinary conversation never triggers a download because the information is old.
 
 A session uses one model at a time.
 
@@ -29,7 +29,7 @@ For services that are not in the catalog, such as a self-hosted service, a compa
 
 | Field | Meaning |
 |---|---|
-| `ID` | Your identifier for this provider, used when naming models. Starts with a lowercase letter; lowercase letters, digits, `-` and `_` only; at most 64 characters |
+| `ID` | Your identifier for this provider, used when naming models. Starts with a lowercase letter; lowercase letters, digits, `-` and `_` only; at most 32 characters |
 | `Display name` | The name shown in the interface; the ID is shown when this is empty |
 | `Base URL` | The API address, for example `https://api.deepseek.com/v1`. LiteMiyu appends the specific path |
 | `API` | One of the three above; switch with `←` and `→` |
@@ -49,7 +49,7 @@ Select a provider in the provider column and press `r`. On success you see `<pro
 | `cannot connect (…)` | No network, or the address is wrong |
 | `the URL must start with http:// or https://` | The address is malformed |
 
-Some services offer no model list. In that case add models yourself: press `n` on the provider, fill in `Model` (the name exactly as the provider uses it) and save.
+Some services offer no model list, or their list lacks a model that actually works (common with relays). In that case add models yourself: press `n` on the provider, fill in `Model` (the name exactly as the provider uses it) and save. A model you add yourself is marked `added = true` in the configuration file. It is always listed under its provider, ahead of the models the provider reports, even when the provider's own list does not include it, and you can pick it in `/model` as well.
 
 ### When the catalog cannot be downloaded
 
@@ -61,38 +61,9 @@ If your machine cannot reach models.dev, the add-provider list only holds `More 
 
 If you only use model services on your own machine, LiteMiyu does not download the catalog at all.
 
-## Importing from Miyu
-
-### Automatic import
-
-If this machine has a Miyu data directory (`~/.miyu` by default, or wherever the `MIYU_HOME` environment variable points) and LiteMiyu has no provider configured yet, LiteMiyu imports Miyu's providers, their keys and the default model on its own, without asking:
-
-- When the full-screen interface starts for the first time, the import happens as the first-run guide opens, and the status line says `Imported 2 providers from Miyu: deepseek, local`. By the time you reach the `Model` step it is already configured.
-- The first time you say something through shell integration or `litemiyu ask`, the import happens as well; the same line is printed and the answer follows as usual.
-
-The automatic import happens only once. Even if you later delete all the imported providers, LiteMiyu does not import again on its own.
-
-> If Miyu's default model is a model pool, the providers are imported but you have to choose the default model once yourself, because LiteMiyu has no pools (the first-run guide asks you; in the shell, type `/model`). The data directory of old versions of Miyu is not recognised and is not imported.
-
-### Manual import
-
-To import from Miyu again later (for example after adding providers in Miyu), use the last entry of the add-provider list, `Import from Miyu…`. Selecting it lists the providers set up in Miyu:
-
-```text
-Import from Miyu: tick the providers to import
-  [x] deepseek (deepseek) · catalog URL · key found
-  [x] local (local) · http://127.0.0.1:18765/v1 · no key
-```
-
-Tick or untick with Space and confirm with `Enter`. The ticked providers and their keys are copied into LiteMiyu's own configuration; if LiteMiyu has no default model yet, Miyu's default model comes along too.
-
-- Importing only reads Miyu's files. It changes nothing in Miyu.
-- When LiteMiyu already has a provider with the same ID, it asks whether to `Overwrite`, `Skip existing` or `Cancel`.
-- After the import the two configurations are independent. If you add providers to Miyu later, you can import again.
-
 ## Default models
 
-The `Providers & models` page has two sub-pages; switch with `,` and `.`. The second one, `Default models`, has two entries:
+The `Providers & models` page has three sub-pages; switch with `,` and `.`. The second one, `Default models`, has two entries (the third, `Model tiers`, is described in the next section):
 
 | Entry | Purpose |
 |---|---|
@@ -101,15 +72,75 @@ The `Providers & models` page has two sub-pages; switch with `,` and `.`. The se
 
 Select an entry, press `Enter`, and pick a model from the list.
 
+## Model tiers
+
+Model tiers sort models into three tiers: `@flagship`, `@normal` and `@lite`. Each tier holds one model, and any of them may be left unset. They are mainly for subagents: for example, you talk with the most capable model and let it hand the actual work to a normal or a lite model.
+
+### Setting a tier's model
+
+Run `/config` and open `Model tiers`, the third sub-page of the `Providers & models` page; it has the entries `flagship`, `normal` and `lite`. Select a tier, press `Enter`, and pick a model from the list; press `d` to clear the tier. `Now` on the right shows the tier's model, or `not set` when it has none.
+
+You can also write them in the `[models]` table of the configuration file:
+
+```toml
+[models]
+chat = "deepseek/deepseek-chat"
+flagship = "anthropic/claude-opus-4"
+normal = "deepseek/deepseek-chat"
+lite = "deepseek/deepseek-flash"
+```
+
+### Choosing a tier for a subagent
+
+When the AI starts a subagent it can name a tier (the subagent tool has an optional `model` parameter that takes `flagship`, `normal` or `lite`). A subagent started on a tier uses that tier's current model, and its context window, effort and price are those of that model; its cost is still included in the main session's cost. A subagent started without a tier uses the model of the session that started it. A fork subagent always uses the model of the session that started it and ignores the parameter.
+
+- When the named tier has no model, the subagent is not started. The AI gets a result saying that no model is set for that tier, and the call shows `No model is set for @lite` in the interface.
+- When the tier's model cannot be used (for example its provider has been removed, or its key cannot be found), the subagent is not started either, and the call shows `Could not start the subagent`.
+
+To have the AI hand out work in a certain way, tell it in the conversation, for example "give the research to a lite subagent".
+
+### Using a tier in a session
+
+The top of the `/model` list always shows the three tiers, each followed by the model it holds, or `not set`. Select a tier and press `Enter` (or `Ctrl+S`) and the session uses that tier: every turn after that uses the tier's model at that moment, and when you change the tier's model in the settings, the session follows on its next turn. `Enter` also makes the tier the default chat model, written as `chat = "@flagship"` in the configuration file.
+
+For a session on a tier, the footer and `/status` show only a name such as `@flagship`, without the provider and model; the line at the end of each answer shows the model the turn actually used.
+
+A tier with no model cannot be picked in `/model`, and the status line tells you where to set one. If the tier a session uses is cleared later, the next message reports `No model is set for @flagship`: switch to another model, or set one for that tier where the message says. LiteMiyu does not switch to another model on its own.
+
+Places where you write a model name also take the tiers: `/model @lite`, `litemiyu ask --model @lite`, and `chat = "@normal"` in the configuration file. Both the English names (`@flagship`, `@normal`, `@lite`) and the Chinese ones (`@旗舰`, `@普通`, `@轻量`) work; the configuration file stores the English ones.
+
+## Deleting a provider or a model
+
+On the `Providers & models` page, select a provider in the provider column and press `d` to delete it; select a model you added yourself in the model column and press `d` to delete that model. Models reported by the provider cannot be deleted: pressing `d` on one shows `Only models added with n can be deleted`. LiteMiyu asks once before deleting.
+
+Settings in the configuration that point at the deleted provider or model are cleared together with it: the default chat model, the default multimodal model, and any model tier that holds it. Deleting a provider clears every setting that points at any of its models; deleting a model clears only the settings that point at that model. A setting written as a tier (for example `chat = "@flagship"`) is not cleared.
+
+The confirmation names the settings that use it, for example `Used by Default chat model, flagship; these will be cleared too`. After deleting, the status line names what was cleared with it, for example `Deleted; also cleared Default chat model, flagship`. When no setting points at it, the status line shows `Saved` as before.
+
+After deleting:
+
+- When the default chat model has been cleared, new sessions have no model to use, and sending a message shows `No usable model`. Pick a new one on the `Default models` sub-page, or with `/model`.
+- A session that is using the deleted provider switches to the default chat model the next time you send a message. If the default chat model has been cleared as well, that turn ends with `No usable model`; switch to another model with `/model` to carry on. Earlier sessions that used the deleted provider still open and can be read, under the same rules; when there is no default chat model, opening such a session shows `↻ The pinned model is gone: <the old model>, and no default model is set; switch with /model`. The same holds in an editor (ACP): without a default chat model, threads still open and earlier threads still load, and sending a message asks you to switch to another model; see [Using LiteMiyu in an editor](acp.md).
+- When you delete a model you added yourself and its provider is still there, a session that is using it keeps sending requests to the provider under that model name; if the provider does not have that model, the session shows the error the provider returns, and you can switch with `/model`.
+- Once a model tier has been cleared, subagents started on that tier cannot start; see [Choosing a tier for a subagent](#choosing-a-tier-for-a-subagent).
+- Keys stored in the secrets file are not deleted, because another provider may still use them. The models recorded in your sessions are not changed.
+
 ## Changing the model in a session
 
 Run `/model`, select a model and press `Enter`. The session uses the new model from your next message on, and the conversation so far is kept.
 
-> A model chosen with `/model` also becomes the new default, so sessions you start later use it too.
+> A model chosen with `Enter` also becomes the new default, so sessions you start later use it too. To change only the current session and keep the default model, press `Ctrl+S` (or `s` with the `Vim` key mode); see [Commands](commands.md#model).
 
-Which models are listed: when a provider can report its own model list, that list decides. Models the provider has removed are no longer shown, even if your configuration still has a context window or price for them; the model catalog only supplies details such as window and price. The same goes for models in use (the default chat model and the vision model): when the provider no longer lists one of them, it is not shown either. The "Default models" tab of the "Providers & models" page in the settings then adds `(no longer offered by the provider)` after the model's name, so that you know to switch. The models of each provider in the settings follow the same rule. When a provider has no model list, or it has not been fetched yet, the list still shows what your configuration names and what the catalog has.
+Which models are listed: when a provider can report its own model list, that list decides. Models the provider has removed are no longer shown, even if your configuration still has a context window or price for them; the model catalog only supplies details such as window and price. The same goes for models in use (the default chat model and the vision model): when the provider no longer lists one of them, it is not shown either. The "Default models" tab of the "Providers & models" page in the settings then adds `(no longer offered by the provider)` after the model's name, so that you know to switch. The models of each provider in the settings follow the same rule. The exception is a model you added yourself: a model marked `added = true` in the configuration is always listed, even when the provider's list does not include it. When a provider has no model list, or it has not been fetched yet, the list still shows what your configuration names and what the catalog has.
 
-Thinking effort is changed with `/effort`; see [Commands](commands.md#effort).
+Models added with `n` before this change have no such mark; if the provider reports a model list that does not include them, they are not shown. Add such a model again in the settings (press `n`, enter the same model name and save; the details you filled in before, such as the context window and the accepted inputs, are kept and only the mark is added, while any field you change in the dialog is saved with its new value), or add a line `added = true` to its section in the configuration file, for example:
+
+```toml
+[providers.relay.models."my-model"]
+added = true
+```
+
+Thinking effort is changed with `/effort`: `Enter` also makes the level this model's default, and `s` changes only the current session; see [Commands](commands.md#effort).
 
 ## Model details
 
@@ -150,6 +181,26 @@ So for models that are not in the catalog, filling in `Context window` in the mo
 
 ## Retries on errors
 
-When a request fails, LiteMiyu retries automatically and the conversation shows the progress, such as `Retry 3/5: HTTP 500: boom`. After 5 failed attempts the turn ends with `Error: …`; once the problem is resolved, send your message again. When a provider limits your request rate, LiteMiyu waits as long as the provider says.
+When a request fails, LiteMiyu retries automatically and the conversation shows the progress, such as `Retry 3/8: HTTP 500: boom`; the number after the slash is how many retries this kind of error gets. Different errors are retried differently:
 
-Problems that retrying cannot fix, such as a wrong key, are not retried; you see `Error: HTTP 401: …` right away. Common errors are covered in [Troubleshooting](troubleshooting.md).
+| Error | How it is retried |
+|---|---|
+| The provider cannot be reached, the connection drops midway, the server fails (HTTP 5xx), or requests are too frequent (HTTP 429) | Waits 1, 2, 4, 8, 16, 30, 30 and 30 seconds before the attempts, at most 8 retries, about 2 minutes in all |
+| The reply is malformed or empty | Waits 1, 2, 4, 8 and 16 seconds before the attempts, at most 5 retries |
+| Problems retrying cannot fix, such as a wrong key, a certificate that fails verification or a mistyped address | Not retried; the reason such as `Error: HTTP 401: …` is shown right away |
+
+When the provider says in its response how long to wait (`Retry-After`), LiteMiyu waits that long, but at most 2 minutes. Counting from the first error, retrying takes at most about 151 seconds in all; when the next wait would go past that, LiteMiyu stops retrying. After the last failure the turn ends with `Error: …`; once the problem is resolved, send your message again.
+
+When the model sends nothing for a long time, LiteMiyu keeps waiting; it never treats a long wait as an error or sends the request again. Some providers, for example, send a large piece of content for a file only once all of it is ready. Meanwhile the spinner and the elapsed time keep running, and you can wait or interrupt with `Esc` twice or `Ctrl+C`. When the connection really drops (the other side closes it, or LiteMiyu cannot reach the other side for about two minutes), it is retried as in the first row of the table.
+
+Common errors are covered in [Troubleshooting](troubleshooting.md).
+
+## Using another agent as the model
+
+This version no longer supports using another agent as the model, that is, a provider with `driver = "acp"` in the configuration file.
+
+If the configuration file still has such a provider, LiteMiyu starts as usual and the other providers keep working; only that provider is disabled and left out of `/model`. After your first message, a hint above the input box says `These entries are invalid and were ignored: setting providers.<name>.driver`, and the reason is listed at the bottom of the `/config` main menu. If a session is using a model of that provider, the turn ends with `No usable model: …` followed by the reason and what to do; `litemiyu ask` exits with status 5; in an editor (ACP) the same sentence comes back. The editor's model option only offers models of other providers; the model in use is shown by name only and cannot be chosen again.
+
+Switch to a regular provider. To keep using that agent, connect it as a regular provider through a gateway that offers a compatible interface: set `driver` to the API the gateway offers (for example `openai-chat`) and `base_url` to the gateway's address, as described in [Custom](#custom).
+
+Sessions that used such a provider can still be opened and read; each step the agent ran is shown as an ordinary tool call. After switching to another model you can go on talking, but LiteMiyu no longer reconnects to that agent's own session.

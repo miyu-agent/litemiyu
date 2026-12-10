@@ -1,0 +1,125 @@
+# 同上，读钥匙串的子进程（`litemiyu __litemiyu_keychain`）
+# 录在主线 f7f61133（加 MC-1、MC-2 的补丁，程序的源码同主线）带函数入口标记（sancov）编的那一份上；一行一个 `nm -C` 解开的名字（去掉局部符号的 ` (.123)`），照头一次执行到的先后。
+std::rt::lang_start::<std::process::ExitCode>::{closure#0}
+__rustc::__rust_alloc
+__rustc::__rust_dealloc
+litemiyu::main
+_main
+<alloc::raw_vec::RawVecInner>::deallocate
+<alloc::raw_vec::RawVecInner>::try_allocate_in
+<alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop
+<core::slice::iter::Iter<u8> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+<core::ffi::c_str::CStr>::from_bytes_with_nul
+<core::alloc::layout::Layout>::is_size_alignment_valid
+core::ptr::drop_glue::<core::option::Option<std::ffi::os_str::OsString>>
+<core::option::Option<&std::ffi::os_str::OsStr> as core::cmp::PartialEq>::ne
+lm2_core::tools::shell::alone::bounce
+lm2_core::setup::tls::keychain::entry
+<std::alloc::System as core::alloc::global::GlobalAlloc>::alloc
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::alloc
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::dealloc
+rustix::backend::process::syscalls::rlimit_to_libc
+<<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<(u64, u64)>>>,)>>::call_once
+rustls_native_certs::load_native_certs
+<alloc::vec::Vec<*const core::ffi::c_void> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<*const core::ffi::c_void, core::iter::adapters::map::Map<core::slice::iter::Iter<security_framework::certificate::SecCertificate>, <core_foundation::array::CFArray<security_framework::certificate::SecCertificate>>::from_CFTypes::{closure#0}>>>::from_iter
+<alloc::vec::Vec<*const core::ffi::c_void>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<security_framework::certificate::SecCertificate>, <core_foundation::array::CFArray<security_framework::certificate::SecCertificate>>::from_CFTypes::{closure#0}>>
+<std::thread::local::LocalKey<core::cell::Cell<(u64, u64)>>>::with::<<std::hash::random::RandomState>::new::{closure#0}, std::hash::random::RandomState>
+<core_foundation::array::CFArray<security_framework::certificate::SecCertificate>>::from_CFTypes
+<core_foundation::array::CFArray<security_framework::certificate::SecCertificate> as core::ops::drop::Drop>::drop
+<security_framework::trust_settings::TrustSettings>::iter
+<std::sys::sync::rwlock::queue::RwLock>::read
+<std::sys::pal::unix::sync::mutex::Mutex>::init
+<std::sys::pal::unix::sync::mutex::AttrGuard as core::ops::drop::Drop>::drop
+std::thread::current::current_os_id
+<std::sync::poison::mutex::Mutex<()>>::lock
+<alloc::vec::into_iter::IntoIter<std::ffi::os_str::OsString> as core::ops::drop::Drop>::drop
+<std::sync::poison::rwlock::RwLockReadGuard<()> as core::ops::drop::Drop>::drop
+std::sys::pal::unix::stack_overflow::thread_info::spin_lock_in_setup
+std::sys::env::unix::getenv
+<&mut alloc::vec::into_iter::IntoIter<std::ffi::os_str::OsString> as core::iter::traits::exact_size::ExactSizeIterator>::len
+std::sys::random::apple::fill_bytes
+std::sys::thread::unix::set_name
+std::sys::pal::unix::stack_overflow::handler_signal::make_handler
+std::sys::pal::unix::stack_overflow::handler_signal::get_stack_start
+std::sys::pal::unix::stack_overflow::thread_info::set_current_info
+std::thread::current::try_with_current::<std::thread::current::with_current_name<std::sys::pal::unix::stack_overflow::thread_info::set_current_info::{closure#0}, core::option::Option<alloc::boxed::Box<str>>>::{closure#0}, core::option::Option<alloc::boxed::Box<str>>>
+<alloc::collections::btree::map::BTreeMap<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::insert
+<alloc::collections::btree::map::BTreeMap<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::entry
+<alloc::collections::btree::map::entry::VacantEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::insert_entry
+<alloc::boxed::Box<alloc::collections::btree::node::LeafNode<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>>::new_uninit_in
+std::sys::random::hashmap_random_keys
+std::env::args_os
+std::rt::lang_start_internal
+std::panicking::catch_unwind::<isize, std::rt::lang_start_internal::{closure#0}>
+std::env::var_os::<&str>
+<std::sys::thread_local::native::lazy::Storage<core::cell::Cell<(u64, u64)>, !>>::get_or_init_slow::<<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1}::{closure#0}>
+<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::mutex::Mutex>>::initialize::<<std::sys::sync::mutex::pthread::Mutex>::get::{closure#0}>
+<core_foundation::data::CFData as core::ops::drop::Drop>::drop
+<hashbrown::raw::RawTableInner>::ctrl_slice
+<std::hash::random::DefaultHasher as core::hash::Hasher>::write
+core::ptr::drop_glue::<hashbrown::scopeguard::ScopeGuard<hashbrown::raw::RawTableInner, <hashbrown::raw::RawTableInner>::prepare_resize<alloc::alloc::Global>::{closure#0}>>
+<hashbrown::raw::RawTable<(alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate)>>::insert_no_grow
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::vec::Vec<u8>>
+<hashbrown::map::HashMap<alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate, std::hash::random::RandomState>>::rustc_entry
+<security_framework::certificate::SecCertificate as core_foundation::base::FromVoid>::from_void
+<core_foundation::array::CFArrayIterator<core_foundation::dictionary::CFDictionary> as core::iter::traits::iterator::Iterator>::next
+<hashbrown::raw::RawTableInner>::new_uninitialized::<alloc::alloc::Global>
+<security_framework::certificate::SecCertificate as core::ops::drop::Drop>::drop
+<security_framework::certificate::SecCertificate>::to_der
+<security_framework::trust_settings::TrustSettings>::tls_trust_settings_for_certificate
+core::ptr::swap_nonoverlapping_bytes::swap_nonoverlapping_chunks::<8>
+<hashbrown::raw::RawTable<(alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate, std::hash::random::RandomState>::{closure#0}>
+__rustc::__rust_realloc
+<alloc::vec::Vec<u8> as alloc::vec::spec_extend::SpecExtend<&u8, core::slice::iter::Iter<u8>>>::spec_extend
+<alloc::raw_vec::RawVecInner>::grow_amortized
+<<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<u8>>::extend_from_slice
+<<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard>::remaining
+<<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard>::done
+core::slice::memchr::memrchr_aligned
+core::ptr::drop_glue::<core::result::Result<(), core::io::error::Error>>
+core::ptr::drop_glue::<alloc::vec::Vec<u8>>
+<alloc::vec::Vec<&[u8]> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&[u8], core::iter::adapters::map::Map<core::slice::iter::Iter<rustls_pki_types::CertificateDer>, lm2_core::setup::tls::keychain::entry::{closure#0}>>>::from_iter
+<alloc::vec::Vec<&[u8]>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<rustls_pki_types::CertificateDer>, lm2_core::setup::tls::keychain::entry::{closure#0}>>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<rustls_pki_types::CertificateDer>, lm2_core::setup::tls::keychain::entry::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<&[u8], <alloc::vec::Vec<&[u8]>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<rustls_pki_types::CertificateDer>, lm2_core::setup::tls::keychain::entry::{closure#0}>>::{closure#0}>::{closure#0}>
+core::ptr::drop_glue::<alloc::vec::Vec<&[u8]>>
+core::ptr::drop_glue::<rustls_native_certs::CertificateResult>
+<std::alloc::System as core::alloc::global::GlobalAlloc>::realloc
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::realloc
+core::ptr::drop_glue::<rustls_pki_types::BytesInner>
+<alloc::vec::Vec<rustls_pki_types::CertificateDer> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<&[u8]> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<rustls_pki_types::CertificateDer> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<&[u8]>>::reserve
+<alloc::vec::Vec<std::path::PathBuf> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<rustls_native_certs::Error> as core::ops::drop::Drop>::drop
+<hashbrown::raw::RawTableInner>::drop_inner_table::<(alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate), alloc::alloc::Global>
+<hashbrown::raw::RawTableInner>::drop_elements::<(alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate)>
+<hashbrown::raw::RawDrain<(alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate)> as core::ops::drop::Drop>::drop
+<hashbrown::raw::RawIter<(alloc::vec::Vec<u8>, security_framework::trust_settings::TrustSettingsForCertificate)>>::drop_elements
+<alloc::raw_vec::RawVec<rustls_native_certs::Error> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<rustls_pki_types::CertificateDer>>::grow_one
+<rustls_pki_types::CertificateDer as core::convert::From<alloc::vec::Vec<u8>>>::from
+<rustls_pki_types::CertificateDer as core::convert::AsRef<[u8]>>::as_ref
+std::sys::pal::unix::cvt::<isize>
+<std::sys::sync::once::queue::WaiterQueue as core::ops::drop::Drop>::drop
+<std::sys::stdio::unix::Stdout as core::io::write::Write>::write_all
+<std::io::stdio::StdoutLock as core::io::write::Write>::write_all
+<alloc::io::buffered::linewritershim::LineWriterShim<std::io::stdio::StdoutRaw> as core::io::write::Write>::write_all
+<std::io::stdio::StdoutRaw as core::io::write::Write>::write_all
+<alloc::io::buffered::bufwriter::BufWriter<std::io::stdio::StdoutRaw>>::flush_buf
+<std::io::stdio::StdoutRaw as core::io::write::Write>::write
+<std::io::stdio::StdoutLock as core::io::write::Write>::flush
+<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>::lock
+<alloc::io::buffered::bufwriter::BufWriter<std::io::stdio::StdoutRaw> as core::ops::drop::Drop>::drop
+std::io::stdio::stdout
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::stdout::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+<alloc::io::buffered::bufwriter::BufWriter<std::io::stdio::StdoutRaw>>::with_capacity
+std::rt::cleanup
+<std::sync::once::Once>::call_once::<std::rt::cleanup::{closure#0}>::{closure#0}
+<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>::try_lock
+<std::io::stdio::Stdout>::lock
+<std::sys::pal::unix::sync::mutex::Mutex>::unlock
+<alloc::raw_vec::RawVecInner>::finish_grow
+<std::sys::sync::once::queue::Once>::call
+<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::stdout::{closure#0}>::{closure#0}, !>

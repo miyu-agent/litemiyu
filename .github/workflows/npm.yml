@@ -127,6 +127,13 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/assets/litemiyu-${version}-linux-x86_64.tar.gz" -C "${RUNNER_TEMP}"
           cmp node_modules/litemiyu/bin/litemiyu "${RUNNER_TEMP}/litemiyu-${version}-linux-x86_64/litemiyu"
           cmp node_modules/@miyu-agent/litemiyu-linux-x64/bin/litemiyu "${RUNNER_TEMP}/litemiyu-${version}-linux-x86_64/litemiyu"
+          # 主包带着压缩包里的技能 web（WS-2b，程序照 bin/ 旁边的 ../share/litemiyu/skills/ 认它）：两个脚本一字不差，
+          # SKILL.md 里的 {dir} 由 install.js 换成了那个文件夹的真实路径。
+          for f in web-fetch.sh web-search.sh; do
+            cmp "node_modules/litemiyu/share/litemiyu/skills/web/${f}" "${RUNNER_TEMP}/litemiyu-${version}-linux-x86_64/skills/web/${f}"
+          done
+          skill=$(realpath node_modules/litemiyu/share/litemiyu/skills/web)
+          sed "s|{dir}|${skill}|g" "${RUNNER_TEMP}/litemiyu-${version}-linux-x86_64/skills/web/SKILL.md" | cmp - "${skill}/SKILL.md"
           # 三、带组织前缀的那个名字（@miyu-agent/litemiyu）装出来是同一个程序。
           mkdir -p "${RUNNER_TEMP}/try-scoped"
           cd "${RUNNER_TEMP}/try-scoped"

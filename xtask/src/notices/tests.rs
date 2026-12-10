@@ -1,9 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use serde_json::json;
-
 use super::{DATA, Shipped, page, read, shipped, texts};
+use crate::json::Value;
 
 /// 一个空的临时目录，测试完删掉。
 struct Scratch(PathBuf);
@@ -45,37 +44,58 @@ fn package(dir: &Path, license: Option<&str>, authors: &[&str]) -> Shipped {
     }
 }
 
+/// 依赖图的样子同 `cargo metadata`：`me` 正常依赖 `a`（`a` 再依赖 `b`）、开发依赖 `dev`、构建依赖 `build`；`tool` 是工作区里
+/// 另一个成员，正常依赖 `c`。
+const GRAPH: &[u8] = br#"{
+    "workspace_members": ["me", "tool"],
+    "packages": [
+        {"id": "me", "name": "me", "version": "0.0.0", "manifest_path": "/w/me/Cargo.toml"},
+        {"id": "tool", "name": "tool", "version": "0.0.0", "manifest_path": "/w/tool/Cargo.toml"},
+        {"id": "a", "name": "a", "version": "1.0.0", "license": "MIT", "authors": ["A <a@x>"],
+         "manifest_path": "/r/a-1.0.0/Cargo.toml", "license_file": null},
+        {"id": "b", "name": "b", "version": "2.0.0", "manifest_path": "/r/b-2.0.0/Cargo.toml"},
+        {"id": "c", "name": "c", "version": "3.0.0", "manifest_path": "/r/c-3.0.0/Cargo.toml"},
+        {"id": "dev", "name": "dev", "version": "1.0.0", "manifest_path": "/r/dev/Cargo.toml"},
+        {"id": "build", "name": "build", "version": "1.0.0", "manifest_path": "/r/build/Cargo.toml"},
+        {"id": "devdep", "name": "devdep", "version": "1.0.0", "manifest_path": "/r/devdep/Cargo.toml"}
+    ],
+    "resolve": {"nodes": [
+        {"id": "me", "deps": [{"pkg": "a", "dep_kinds": [{"kind": null}]}, {"pkg": "dev", "dep_kinds": [{"kind": "dev"}]},
+                              {"pkg": "build", "dep_kinds": [{"kind": "build"}]}]},
+        {"id": "tool", "deps": [{"pkg": "c", "dep_kinds": [{"kind": null}]}]},
+        {"id": "a", "deps": [{"pkg": "b", "dep_kinds": [{"kind": null}]}]},
+        {"id": "b", "deps": []},
+        {"id": "c", "deps": []},
+        {"id": "dev", "deps": [{"pkg": "devdep", "dep_kinds": [{"kind": null}]}]},
+        {"id": "build", "deps": []},
+        {"id": "devdep", "deps": []}
+    ]}
+}"#;
+
 #[test]
 fn only_what_normal_dependencies_reach_is_shipped() {
-    let node = |id: &str, deps: serde_json::Value| json!({"id": id, "deps": deps});
-    let dep =
-        |pkg: &str, kind: serde_json::Value| json!({"pkg": pkg, "dep_kinds": [{"kind": kind}]});
-    let json = json!({
-        "workspace_members": ["me"],
-        "packages": [
-            {"id": "me", "name": "me", "version": "0.0.0", "manifest_path": "/w/me/Cargo.toml"},
-            {"id": "a", "name": "a", "version": "1.0.0", "license": "MIT", "authors": ["A <a@x>"],
-             "manifest_path": "/r/a-1.0.0/Cargo.toml", "license_file": null},
-            {"id": "b", "name": "b", "version": "2.0.0", "manifest_path": "/r/b-2.0.0/Cargo.toml"},
-            {"id": "dev", "name": "dev", "version": "1.0.0", "manifest_path": "/r/dev/Cargo.toml"},
-            {"id": "build", "name": "build", "version": "1.0.0", "manifest_path": "/r/build/Cargo.toml"},
-            {"id": "devdep", "name": "devdep", "version": "1.0.0", "manifest_path": "/r/devdep/Cargo.toml"},
-        ],
-        "resolve": {"nodes": [
-            node("me", json!([dep("a", json!(null)), dep("dev", json!("dev")), dep("build", json!("build"))])),
-            node("a", json!([dep("b", json!(null))])),
-            node("b", json!([])),
-            node("dev", json!([dep("devdep", json!(null))])),
-            node("build", json!([])),
-            node("devdep", json!([])),
-        ]},
-    });
-    let got: Vec<String> = shipped(&json).into_iter().map(|p| p.name).collect();
-    // 顺着正常依赖走：a、a 带进来的 b；开发、构建依赖和它们带进来的不算，工作区自己不算。
-    assert_eq!(got, ["a", "b"]);
-    let a = &shipped(&json)[0];
+    let json = Value::parse(GRAPH).unwrap();
+    let got: Vec<String> = shipped(&json, None).into_iter().map(|p| p.name).collect();
+    // 顺着正常依赖走：a、a 带进来的 b、另一个成员的 c；开发、构建依赖和它们带进来的不算，工作区自己不算。
+    assert_eq!(got, ["a", "b", "c"]);
+    let a = &shipped(&json, None)[0];
     assert_eq!(a.dir, Path::new("/r/a-1.0.0"));
     assert_eq!(a.authors, ["A <a@x>"]);
+}
+
+/// 迁移工具的清单只从它自己走（`roots`）：别的成员带进来的不列。
+#[test]
+fn roots_limit_the_walk_to_the_named_members() {
+    let json = Value::parse(GRAPH).unwrap();
+    let names = |roots: &[&str]| -> Vec<String> {
+        shipped(&json, Some(roots))
+            .into_iter()
+            .map(|p| p.name)
+            .collect()
+    };
+    assert_eq!(names(&["me"]), ["a", "b"]);
+    assert_eq!(names(&["tool"]), ["c"]);
+    assert!(names(&["nobody"]).is_empty());
 }
 
 #[test]
@@ -182,7 +202,7 @@ fn identical_texts_share_one_section_in_a_stable_order() {
     );
 }
 
-/// musl 的版权只随 Linux 的两份全静态的走，macOS 的包里没有；配色每一份都带（LM-7）。
+/// musl 的版权只随 Linux 的两份全静态的走，macOS 的包里没有；配色每一份主程序都带，迁移工具不带。
 #[test]
 fn musl_is_listed_for_the_linux_builds_only() {
     let carried = |label: &str, target: &str| {
@@ -195,4 +215,9 @@ fn musl_is_listed_for_the_linux_builds_only() {
     assert!(!carried("musl", "aarch64-apple-darwin"));
     assert!(!carried("musl", "x86_64-unknown-linux-gnu"));
     assert!(carried("TokyoNight", "aarch64-apple-darwin"));
+    let main_only = |label: &str| {
+        DATA.iter()
+            .any(|data| data.label.starts_with(label) && data.main_only)
+    };
+    assert!(main_only("TokyoNight") && !main_only("musl"));
 }

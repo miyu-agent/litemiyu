@@ -1,0 +1,57 @@
+Title: Installation guide - ArchWiki
+URL: https://wiki.archlinux.org/title/Installation_guide
+Source: Exa
+
+Installation guide - ArchWiki
+
+# Installation guide
+
+This document is a guide for installing Arch Linux using the live system booted from an installation medium made from an official installation image. Its accessibility features are described on the page Install Arch Linux with accessibility options. For alternative means of installation, see Category:Installation process. 
+
+Before installing, it would be advised to view the FAQ. For conventions used in this document, see Help:Reading. In particular, code examples may contain placeholders (formatted in `italics`) that must be replaced manually. 
+
+This guide is kept concise and you are advised to follow the instructions in the presented order per section. For more detailed instructions, see the respective ArchWiki articles or the various programs' man pages, both linked from this guide. For interactive help, the IRC channel and the forums are also available. 
+
+Arch Linux should run on any x86_64-compatible machine with a minimum of 512 MiB RAM, though more memory is needed to boot the live system for installation. A basic installation should take less than 2 GiB of disk space. As the installation process needs to retrieve packages from a remote repository, this guide assumes a working internet connection is available. 
+
+## Pre-installation
+
+### Acquire an installation image
+
+Visit https://archlinux.org/download for official images, and, depending on how you want to boot, acquire the ISO file or a netboot image, and the respective PGP signature. 
+
+### Verify signature
+
+It is recommended to verify the image signature before use, especially when downloading from an HTTP mirror, where downloads are generally prone to be intercepted to serve malicious images. 
+
+Download the ISO PGP signature from https://archlinux.org/download/#checksums to the ISO directory and follow the instructions there to verify it. 
+
+Alternatively, from an existing Arch Linux installation run: 
+
+```
+$ pacman-key -v archlinux-version-x86_64.iso.sig
+
+```
+
+Note
+
+- The signature itself could be manipulated if it is downloaded from a mirror site, instead of from archlinux.org. In this case, ensure that the public key, which is used to decode the signature, is signed by another, trustworthy key. The `gpg` command will output the fingerprint of the public key.
+- Another method to verify the authenticity of the signature is to ensure that the public key's fingerprint is identical to the key fingerprint of the Arch Linux developer who signed the ISO-file. See Wikipedia:Public-key cryptography for more information on the public-key process to authenticate keys.
+
+### Prepare an installation medium
+
+The ISO can be supplied to the target machine via a USB flash drive, an optical disc or a network with PXE: follow the appropriate article to prepare yourself an installation medium from the ISO file. 
+
+For the netboot image, follow Netboot#Boot from a USB
+
+[...]
+
+llows noticing any "busy" partitions, and finding the cause with fuser(1). 
+
+Finally, restart the machine by typing `reboot`: any partitions still mounted will be automatically unmounted by systemd. Remember to remove the installation medium and then login into the new system with the root account. 
+
+## Post-installation
+
+See General recommendations for system management directions and post-installation tutorials (like creating unprivileged user accounts, setting up a graphical user interface, sound or a touchpad). 
+
+For a list of applications that may be of interest, see List of applications.

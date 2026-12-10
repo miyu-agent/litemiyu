@@ -1,0 +1,54 @@
+Title: Installation guide - ArchWiki
+URL: https://wiki.archlinux.org/title/Installation_guide
+Source: Firecrawl
+
+- [Home](https://archlinux.org/)
+- [Packages](https://archlinux.org/packages/)
+- [Forums](https://bbs.archlinux.org/)
+- [Wiki](https://wiki.archlinux.org/)
+- [GitLab](https://gitlab.archlinux.org/archlinux)
+- [Security](https://security.archlinux.org/)
+- [AUR](https://aur.archlinux.org/)
+- [Download](https://archlinux.org/download/)
+
+[Jump to content](https://wiki.archlinux.org/title/Installation_guide#bodyContent)
+
+[This page is protected from editing (protected (allow only sysops)).](https://mediawiki.org/wiki/Special:MyLanguage/Help:Protection "This page is protected from editing (protected (allow only sysops)).")
+
+From ArchWiki
+
+This document is a guide for installing [Arch Linux](https://wiki.archlinux.org/title/Arch_Linux "Arch Linux") using the live system booted from an installation medium made from an official installation image. Its accessibility features are described on the page [Install Arch Linux with accessibility options](https://wiki.archlinux.org/title/Install_Arch_Linux_with_accessibility_options "Install Arch Linux with accessibility options"). For alternative means of installation, see [Category:Installation process](https://wiki.archlinux.org/title/Category:Installation_process "Category:Installation process").
+
+Before installing, it would be advised to view the [FAQ](https://wiki.archlinux.org/title/FAQ "FAQ"). For conventions used in this document, see [Help:Reading](https://wiki.archlinux.org/title/Help:Reading "Help:Reading"). In particular, code examples may contain placeholders (formatted in `italics`) that must be replaced manually.
+
+This guide is kept concise and you are advised to follow the instructions in the presented order per section. For more detailed instructions, see the respective [ArchWiki](https://wiki.archlinux.org/title/ArchWiki "ArchWiki") articles or the various programs' [man pages](https://wiki.archlinux.org/title/Man_page "Man page"), both linked from this guide. For interactive help, the [IRC channel](https://wiki.archlinux.org/title/IRC_channel "IRC channel") and the [forums](https://bbs.archlinux.org/) are also available.
+
+Arch Linux should run on any [x86\_64](https://en.wikipedia.org/wiki/X86-64 "wikipedia:X86-64")-compatible machine with a minimum of 512 MiB RAM, though [more memory is needed to boot the live system](https://wiki.archlinux.org/title/Frequently_asked_questions#How_much_RAM_is_needed_to_boot_the_live_environment? "Frequently asked questions") for installation. A basic installation should take less than 2 GiB of disk space. As the installation process needs to retrieve packages from a remote repository, this guide assumes a working internet connection is available.
+
+## Pre-installation
+
+### Acquire an installation image
+
+Visit [https://archlinux.org/download](https://archlinux.org/download) for official images, and, depending on how you want to boot, acquire the ISO file or a netboot image, and the respective PGP signature.
+
+### Verify signature
+
+It is recommended to verify the 
+
+[...]
+
+interest, see [List of applications](https://wiki.archlinux.org/title/List_of_applications "List of applications").
+
+Retrieved from " [https://wiki.archlinux.org/index.php?title=Installation\_guide&oldid=886382](https://wiki.archlinux.org/index.php?title=Installation_guide&oldid=886382)"
+
+[Category](https://wiki.archlinux.org/title/Special:Categories "Special:Categories"):
+
+- [Installation process](https://wiki.archlinux.org/title/Category:Installation_process "Category:Installation process")
+
+Search
+
+Search
+
+Installation guide
+
+[Add topic](https://wiki.archlinux.org/title/Installation_guide#)

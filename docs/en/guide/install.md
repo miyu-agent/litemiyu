@@ -8,7 +8,7 @@ This page covers installing, upgrading and uninstalling LiteMiyu. If you just wa
 
 ## Choose a method
 
-All of LiteMiyu is one file, `litemiyu`. It ships no other resource files. There are three archives; unpack one into your own directory and it is ready to use, with no administrator rights needed:
+All of LiteMiyu is one file, `litemiyu`. It ships no other resource files; next to the program, the archive also holds a `skills/` folder with the [web search](skills-mcp.md#web-search) skill released together with it, which the program finds by its own location. There are five archives (three in the table below, plus two for [Android](#android-termux)); unpack one into your own directory and it is ready to use, with no administrator rights needed:
 
 | System | Archive | Notes |
 |---|---|---|
@@ -16,7 +16,7 @@ All of LiteMiyu is one file, `litemiyu`. It ships no other resource files. There
 | Linux aarch64 | `litemiyu-<version>-linux-aarch64.tar.gz` | Same as above; for example 64-bit Raspberry Pi 4 and 5, and ARM servers |
 | macOS (Apple silicon) | `litemiyu-<version>-macos-aarch64.tar.gz` | Links only against system libraries |
 
-Each of the two Linux builds also comes as three system packages. The program inside a system package is byte for byte the one in the archive. It is installed at `/usr/bin/litemiyu` and depends on no other package; installing, upgrading and removing it go through the system's package manager and need administrator rights:
+Each of the two Linux builds also comes as three system packages. The program inside a system package is byte for byte the one in the archive. It is installed at `/usr/bin/litemiyu`, the web search skill goes to `/usr/share/litemiyu/skills/web/`, and the package depends on no other package; installing, upgrading and removing it go through the system's package manager and need administrator rights:
 
 | System package | For | x86_64 file | aarch64 file |
 |---|---|---|---|
@@ -38,6 +38,7 @@ The recommended method for each system:
 | Linux or macOS (Apple silicon) with Node.js installed | [npm](#npm) works too |
 | Intel Macs, FreeBSD and other BSDs, other POSIX-compatible systems | [Build from source](#building-from-source) |
 | Windows | Install inside WSL2 the same way as on Linux |
+| Android phones | The [install script](#android-termux) inside Termux |
 
 ## Install script (Linux, macOS)
 
@@ -51,12 +52,14 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 |---|---|
 | Arch-based, with `base-devel` installed | Downloads the packaging files of `litemiyu-bin` from the [AUR](#arch-linux-aur) and installs a system package with `makepkg -si`. The step that installs into the system uses `sudo` |
 | macOS with Homebrew | Runs `brew install miyu-agent/tap/litemiyu` |
+| Android (inside Termux) | Downloads the Android release package and installs it into `~/.local`, as in "Anything else" below; see [Android (Termux)](#android-termux) |
 | Anything else | Downloads the [release package](#download-a-release-package-linux-macos), verifies its checksum, and puts the program in `~/.local/lib/litemiyu` with the command at `~/.local/bin/litemiyu`. No administrator rights are needed |
 | Run as root (a live system where only root exists, or `sudo sh`) | On any system, downloads the release package and puts the program in `/usr/local/lib/litemiyu` with the command at `/usr/local/bin/litemiyu`, for every user of the computer. The script does not edit any shell startup file |
 
 - To install for yourself only, run it as a normal user. Run as root, it installs into `/usr/local`; run with `sudo`, it writes nothing into any home directory, and the update and uninstall commands it prints at the end start with `sudo`.
 - If LiteMiyu is already installed, running the script again updates it to the latest version. An installation in `~/.local` keeps the previous version and deletes older ones.
 - If `~/.local/bin` is not on your `PATH`, the script adds it in your shell's startup file; this takes effect in new terminals. Add `--no-modify-path` if you do not want the script to edit that file.
+- The web search skill stays with the program in its version folder (for example `~/.local/lib/litemiyu/releases/<version>/skills/web/`); nothing else is put in your home directory, and it is updated and uninstalled together with the program. Installed as root or with `sudo`, it is available to every user of the computer.
 - If LiteMiyu was already installed another way (a system package, npm), the script does not install a second copy; it only tells you how to update and uninstall that one.
 - An installation from the release package (in `~/.local` or `/usr/local`) can use a specific version: replace the final `sh` with `sh -s -- --version <version>`.
 - On systems without a prebuilt package (Intel Macs, the BSDs, Linux on other architectures), the script only prints a notice and changes nothing.
@@ -206,14 +209,21 @@ The installed program is the same file as the one in the release package.
 
 The `litemiyu` command is a short launcher script. On Node.js 22.15 or later it replaces itself with the program, so no Node.js process stays around while LiteMiyu runs; on earlier versions it starts the program as a child process.
 
-Starting with npm 12, installation scripts are not run by default, so you will see an `install scripts blocked` notice during installation. This does not affect use. If you want the `litemiyu` command to be the program itself, with Node.js not involved at startup at all, allow its installation script when installing:
+Starting with npm 12, installation scripts are not run by default, so you will see an `install scripts blocked` notice during installation. The program then works as usual, but without the [web search](skills-mcp.md#web-search) skill: the skill is in the `litemiyu` package, and the installation script fills in the path where it lives. To get web search, and to make the `litemiyu` command the program itself, with Node.js not involved at startup at all, allow its installation script when installing:
 
 ```bash
 npm install -g --allow-scripts=litemiyu litemiyu
 ```
 
+npm matches allowed scripts by the package name you install. If you install under the scoped name, allow the scoped name as well:
+
+```bash
+npm install -g --allow-scripts=@miyu-agent/litemiyu @miyu-agent/litemiyu
+```
+
 - Upgrade: `npm install -g litemiyu@latest`.
 - Uninstall: `npm uninstall -g litemiyu`.
+- If you installed it under the scoped name, use the scoped name to upgrade and uninstall too: `npm install -g @miyu-agent/litemiyu@latest`, `npm uninstall -g @miyu-agent/litemiyu`.
 
 ## Download a release package (Linux, macOS)
 
@@ -250,7 +260,50 @@ npm install -g --allow-scripts=litemiyu litemiyu
 
     If `~/.local/bin` is not on your `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your shell's configuration file.
 
+    This copies only the program, without the [web search](skills-mcp.md#web-search) skill. To have it, keep the whole unpacked folder in a fixed place, link the command to the program in it, and replace `{dir}` in the skill with the full path where it lives (these are the steps the install script takes):
+
+    ```bash
+    mkdir -p ~/.local/lib
+    mv "litemiyu-$version-$platform" ~/.local/lib/
+    d="$HOME/.local/lib/litemiyu-$version-$platform/skills/web"
+    sed -i.bak "s|{dir}|$d|g" "$d/SKILL.md" && rm "$d/SKILL.md.bak"
+    ln -sf "$HOME/.local/lib/litemiyu-$version-$platform/litemiyu" ~/.local/bin/litemiyu
+    ```
+
     > macOS: a file downloaded with `curl` runs as is. If you downloaded it with a browser, the system blocks the first run because the program is not notarized by Apple; run `xattr -d com.apple.quarantine ~/.local/bin/litemiyu` to remove the download mark.
+
+## Android (Termux)
+
+On an Android phone, you can use LiteMiyu's full-screen interface, `litemiyu ask` and the [shell integration](shell.md) inside [Termux](https://termux.dev), a terminal environment for Android. There are two Android release packages, both built against Android's own C library (bionic):
+
+| Phone processor | Archive |
+|---|---|
+| 64-bit ARM (almost every phone) | `litemiyu-<version>-android-aarch64.tar.gz` |
+| x86_64 (emulators, a few tablets) | `litemiyu-<version>-android-x86_64.tar.gz` |
+
+The Linux release packages do not work in Termux: they are fully static, Android's system call filter ends the process when it writes a file, and they cannot resolve the names of websites. There is no release package for 32-bit Termux yet (`uname -m` prints `armv7l` or `armv8l`).
+
+1. Run the install script in Termux
+
+    ```bash
+    curl -fsSL https://shorin.xyz/litemiyusetup | sh
+    ```
+
+    When the script recognizes Android, it downloads the Android release package, verifies its checksum, puts the program in `~/.local/lib/litemiyu` with the command at `~/.local/bin/litemiyu`, and adds `~/.local/bin` to `PATH` in `~/.bashrc`. Run it as Termux's normal user, without `su` or `sudo`. Termux with pacman installs the same way; it does not use the AUR.
+
+2. Open a new Termux session and run `litemiyu`
+
+    Updating and uninstalling work as in the [install script](#install-script-linux-macos) section: running the install command again updates LiteMiyu, and that section's `uninstall` and `purge` remove it. If you installed the Linux release package in Termux with the install script before, run the install command again and the script replaces it with the Android release package.
+
+Notes:
+
+- The interface language follows `LANG`, which is English (`en_US.UTF-8`) in Termux by default. For the Chinese interface, add `export LANG=zh_CN.UTF-8` to `~/.bashrc`, or change the interface language in the settings.
+- Times are shown in the time zone set on the phone; you do not need to set `TZ`.
+- Commands that the AI runs use Termux's shell and programs. You can install a missing program with `pkg install <package>`.
+- For LiteMiyu to read and write the phone's shared storage (photos, downloads and so on), run `termux-setup-storage` once and allow access when Android asks. Shared storage is then under `~/storage`.
+- The configuration and data live in Termux's home directory, in the same places as on Linux; see [Where your data lives](data.md).
+
+You can also install it by hand: follow [Download a release package](#download-a-release-package-linux-macos), set `platform` to `android-aarch64` or `android-x86_64`, and verify with `sha256sum`.
 
 ## Building from source
 
@@ -259,7 +312,7 @@ Building needs Rust and a C compiler. Installing Rust with `rustup` is recommend
 ```bash
 git clone https://github.com/miyu-agent/litemiyu
 cd litemiyu
-cargo build --release -p litemiyu
+cargo build --release -p lm2
 install -m 755 target/release/litemiyu ~/.local/bin/litemiyu
 ```
 
@@ -285,7 +338,7 @@ LiteMiyu has no automatic updates and no upgrade command. Upgrading means replac
 - Homebrew: `brew upgrade litemiyu`.
 - npm: `npm install -g litemiyu@latest`.
 - Release package: download the new version and overwrite `~/.local/bin/litemiyu` with `install`, as in step 3 above.
-- Source: run `git pull`, then `cargo build --release -p litemiyu` again, and overwrite the file once more.
+- Source: run `git pull`, then `cargo build --release -p lm2` again, and overwrite the file once more.
 
 Your configuration and sessions need no attention. Running windows are not affected; they use the new version after you close and reopen them.
 

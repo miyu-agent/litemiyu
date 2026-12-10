@@ -1,0 +1,1133 @@
+# 同上，全新的数据目录（有配置，没有用过的记录）头一次起来 8 秒
+# 录在主线 f7f61133（加 MC-1、MC-2 的补丁，程序的源码同主线）带函数入口标记（sancov）编的那一份上；一行一个 `nm -C` 解开的名字（去掉局部符号的 ` (.123)`），照头一次执行到的先后。
+core::ptr::drop_glue::<alloc::vec::Vec<alloc::string::String>>
+core::ptr::drop_glue::<alloc::vec::Vec<u8>>
+std::rt::lang_start::<std::process::ExitCode>::{closure#0}
+__rustc::__rust_alloc
+__rustc::__rust_dealloc
+__rustc::__rust_realloc
+__rustc::__rust_alloc_zeroed
+litemiyu::main
+_main
+<alloc::vec::Vec<u8> as alloc::vec::spec_extend::SpecExtend<&u8, core::slice::iter::Iter<u8>>>::spec_extend
+<alloc::string::String as core::fmt::Write>::write_str
+<alloc::string::String as core::fmt::Write>::write_char
+<alloc::raw_vec::RawVecInner>::grow_amortized
+<alloc::raw_vec::RawVecInner>::deallocate
+<alloc::vec::Vec<u8>>::into_boxed_slice
+<alloc::raw_vec::RawVecInner>::shrink_unchecked
+<alloc::raw_vec::RawVecInner>::try_allocate_in
+<[u8] as alloc::borrow::ToOwned>::to_owned
+<alloc::vec::Vec<u8> as core::clone::Clone>::clone
+<<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard as core::ops::drop::Drop>::drop
+<alloc::ffi::c_str::CString>::_from_vec_unchecked
+<alloc::raw_vec::RawVecInner>::reserve_exact
+<alloc::raw_vec::RawVec<u8>>::grow_one
+<alloc::raw_vec::RawVecInner>::try_reserve_exact
+<alloc::raw_vec::RawVecInner>::grow_exact
+<alloc::vec::Vec<u8> as core::convert::From<alloc::string::String>>::from
+<alloc::raw_vec::RawVec<u8> as core::ops::drop::Drop>::drop
+<alloc::string::String as core::clone::Clone>::clone
+<alloc::borrow::Cow<str> as core::ops::deref::Deref>::deref
+alloc::fmt::format::format_inner
+alloc::rcs::arc::arcinner_layout_for_value_layout
+<alloc::vec::Vec<u8>>::truncate
+<alloc::vec::Vec<u8>>::reserve
+<alloc::borrow::Cow<str>>::into_owned
+<alloc::vec::Vec<u8>>::extend_from_slice
+<<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard>::remaining
+<<alloc::io::buffered::bufwriter::BufWriter<_>>::flush_buf::BufGuard>::done
+core::fmt::write
+core::slice::memchr::memchr_aligned
+<core::slice::iter::Iter<u8> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+<core::fmt::Formatter>::pad_integral
+<usize as core::fmt::Display>::fmt
+core::fmt::num::imp::display_u64_small
+<core::fmt::Formatter>::padding
+<core::fmt::Formatter>::pad_integral::write_prefix
+<u8 as core::fmt::LowerHex>::fmt
+<core::fmt::Formatter>::pad
+<u8 as core::fmt::Display>::fmt
+<&str as core::fmt::Display>::fmt
+<str as core::fmt::Display>::fmt
+<core::byte_str::ByteStr as core::fmt::Display>::fmt
+<core::byte_str::ByteStr as core::fmt::Display>::fmt::emit
+<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next
+<&[&str] as core::iter::traits::collect::IntoIterator>::into_iter
+<u32 as core::fmt::Display>::fmt
+<f64 as core::str::traits::FromStr>::from_str
+core::num::imp::dec2flt::parse::parse_number
+core::num::imp::dec2flt::lemire::compute_float::<f64>
+core::num::imp::dec2flt::lemire::compute_product_approx
+core::num::imp::dec2flt::parse::try_parse_digits
+<[u8] as core::cmp::Ord>::cmp
+<&mut core::ops::index_range::IndexRange as core::iter::traits::exact_size::ExactSizeIterator>::len
+core::io::error::os_functions::get_os_functions
+core::slice::memchr::memrchr_aligned
+core::str::converts::from_utf8
+<core::str::pattern::TwoWaySearcher>::reverse_maximal_suffix
+<core::str::pattern::StrSearcher>::new
+<core::ffi::c_str::CStr>::from_bytes_with_nul
+<core::alloc::layout::Layout>::is_size_alignment_valid
+<core::str::pattern::CharSearcher>::utf8_size
+<core::mem::alignment::Alignment>::max
+<[u8]>::ends_with
+core::slice::copy_from_slice_impl::<u8>
+core::slice::copy_from_slice_impl::<core::mem::maybe_uninit::MaybeUninit<u8>>
+<hashbrown::raw::RawTableInner>::ctrl_slice
+<str>::strip_prefix::<&str>
+lm2_core::setup::tls::keychain::keychain_wanted
+<lm2_core::setup::Paths>::from_env
+lm2_core::private::dirs
+<lm2_core::setup::Paths>::located::{closure#1}
+core::ptr::drop_glue::<core::option::Option<std::ffi::os_str::OsString>>
+<core::slice::iter::Iter<usize> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+<core::slice::iter::Iter<bool> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+<core::slice::iter::Iter<alloc::string::String> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+<core::option::Option<&std::ffi::os_str::OsStr> as core::cmp::PartialEq>::ne
+<alloc::vec::Vec<usize> as core::default::Default>::default
+<alloc::vec::Vec<alloc::string::String> as core::default::Default>::default
+<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::condvar::Condvar> as core::ops::drop::Drop>::drop
+<lm2_core::mpsc::Sender<()> as core::ops::drop::Drop>::drop
+<alloc::rcs::arc::Arc<lm2_core::mpsc::Shared<()>>>::drop_slow
+<alloc::collections::vec_deque::VecDeque<()>>::slice_ranges::<core::ops::range::RangeFull>
+<std::sync::poison::mutex::Mutex<lm2_core::mpsc::State<()>>>::lock
+<alloc::vec::Vec<std::fs::File> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<alloc::string::String> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<[alloc::string::String]>
+<lm2_core::mpsc::Receiver<()> as core::ops::drop::Drop>::drop
+<str>::trim_start_matches::<char>
+<alloc::raw_vec::RawVec<bool> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<(usize, usize)> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<std::fs::File> as core::ops::drop::Drop>::drop
+lm2_core::private::create
+lm2_core::mpsc::channel::<()>
+<lm2_core::mpsc::Receiver<()>>::recv_timeout
+<lm2_core::mpsc::State<()>>::take
+<lm2_core::mpsc::Sender<()>>::send
+alloc::vec::from_elem::<bool>
+<str>::trim_start_matches::<<char>::is_whitespace>
+lm2_core::private::write
+lm2_core::setup::tier_of
+<lm2_core::setup::Paths>::config_file
+<std::fs::File>::open::<&str>
+lm2_core::tools::shell::alone::bounce
+lm2_core::setup::tls::keychain::entry
+lm2_core::setup::tls::keychain_prefetch
+<alloc::vec::Vec<alloc::string::String>>::is_empty
+<hashbrown::set::HashSet<alloc::string::String, std::hash::random::RandomState>>::with_hasher
+alloc::collections::btree::node::slice_shr::<alloc::string::String>
+alloc::collections::btree::node::slice_shl::<alloc::string::String>
+alloc::collections::btree::node::move_to_slice::<alloc::string::String>
+alloc::collections::btree::node::slice_remove::<alloc::string::String>
+alloc::collections::btree::node::slice_insert::<alloc::string::String>
+alloc::raw_vec::new_cap::<alloc::string::String>
+<str>::starts_with::<&alloc::string::String>
+<lm2_json::reader::Reader as core::ops::drop::Drop>::drop
+lm2_json::reader::scan::stop_at
+<lm2_json::reader::Reader>::new
+<lm2_json::reader::Reader>::head
+<lm2_json::reader::Reader>::decode_into
+<lm2_json::reader::Reader>::scan_string
+<lm2_json::reader::Reader>::refill
+<lm2_json::reader::Reader>::byte
+<lm2_json::reader::Reader>::ws
+<lm2_json::reader::Reader>::read_text
+<lm2_json::reader::Reader>::literal
+<lm2_json::reader::Reader>::number
+<core::iter::adapters::map::Map<core::slice::iter::Iter<u8>, <lm2_json::reader::Reader>::number::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<char, <alloc::string::String as core::iter::traits::collect::Extend<char>>::extend<core::iter::adapters::map::Map<core::slice::iter::Iter<u8>, <lm2_json::reader::Reader>::number::{closure#0}>>::{closure#0}>::{closure#0}>
+<lm2_json::reader::Reader>::next
+<lm2_json::reader::Reader>::colon
+<lm2_json::reader::Reader>::finish
+<lm2_json::reader::Reader>::text
+<std::alloc::System as core::alloc::global::GlobalAlloc>::realloc
+<std::alloc::System as core::alloc::global::GlobalAlloc>::alloc
+<std::alloc::System as core::alloc::global::GlobalAlloc>::alloc_zeroed
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::realloc
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::alloc
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::dealloc
+<lm2_macmem::direct::Direct as core::alloc::global::GlobalAlloc>::alloc_zeroed
+<alloc::rcs::arc::Arc<std::thread::scoped::ScopeData>>::drop_slow
+<str>::strip_prefix::<char>
+<u64 as lm2_ui::config::read::Read>::take
+<lm2_ui::config::read::Fields>::value
+core::ptr::drop_glue::<lm2_ui::json::value::Value>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::drop_tree::<alloc::alloc::Global>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::drop_kvs
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, _, _, alloc::collections::btree::node::marker::LeafOrInternal>>::drop_tree::deallocate_and_next_postorder_node::<alloc::string::String, lm2_ui::json::value::Value, alloc::alloc::Global>
+<<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, _, _, alloc::collections::btree::node::marker::LeafOrInternal>>::drop_tree::DropGuard<alloc::string::String, lm2_ui::json::value::Value, alloc::alloc::Global> as core::ops::drop::Drop>::drop
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, lm2_ui::json::value::Value>>::remove::<str>
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, lm2_ui::json::value::Value>>::remove_entry::<str>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::find_key_index::<str>
+<alloc::collections::btree::map::entry::OccupiedEntry<alloc::string::String, lm2_ui::json::value::Value>>::remove_kv
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>, alloc::collections::btree::node::marker::KV>>::remove_kv_tracking::<<alloc::collections::btree::map::entry::OccupiedEntry<alloc::string::String, lm2_ui::json::value::Value>>::remove_kv::{closure#0}, alloc::alloc::Global>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Owned, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::pop_internal_level::<alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Internal>, alloc::collections::btree::node::marker::KV>>::remove_internal_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<alloc::string::String, lm2_ui::json::value::Value>>::remove_kv::{closure#0}, alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<alloc::string::String, lm2_ui::json::value::Value>>::remove_kv::{closure#0}, alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::choose_parent_kv
+<alloc::collections::btree::node::BalancingContext<alloc::string::String, lm2_ui::json::value::Value>>::bulk_steal_left
+<alloc::collections::btree::node::BalancingContext<alloc::string::String, lm2_ui::json::value::Value>>::merge_tracking_child_edge::<alloc::alloc::Global>
+<alloc::collections::btree::node::BalancingContext<alloc::string::String, lm2_ui::json::value::Value>>::bulk_steal_right
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::fix_node_through_parent::<alloc::alloc::Global>
+<alloc::collections::btree::node::BalancingContext<alloc::string::String, lm2_ui::json::value::Value>>::do_merge::<<alloc::collections::btree::node::BalancingContext<alloc::string::String, lm2_ui::json::value::Value>>::merge_tracking_child<alloc::alloc::Global>::{closure#0}, alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>, alloc::alloc::Global>
+<u16 as lm2_ui::config::read::Read>::build
+<usize as lm2_ui::config::read::Read>::take
+<f64 as lm2_ui::config::read::Read>::build
+core::ptr::drop_glue::<core::io::error::Error>
+<core::str::pattern::CharSearcher as core::str::pattern::Searcher>::next_match
+<str as unicode_width::UnicodeWidthStr>::width
+unicode_width::lookup::lookup_width_generic::<false>
+<lm2_ui::config::read::Fields>::text
+<[alloc::string::String; 3] as lm2_ui::config::read::Read>::build
+<alloc::vec::Vec<alloc::string::String> as lm2_ui::config::read::Read>::build
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <alloc::string::String as lm2_ui::config::read::Read>::build>, alloc::string::String>
+<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value> as core::iter::traits::iterator::Iterator>::try_fold::<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, core::iter::adapters::map::map_try_fold<lm2_ui::json::value::Value, alloc::string::String, alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, !>, <alloc::string::String as lm2_ui::config::read::Read>::build, alloc::vec::in_place_collect::write_in_place_with_drop<alloc::string::String>::{closure#0}>::{closure#0}, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, !>>
+<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>>::forget_allocation_drop_remaining
+<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value> as core::ops::drop::Drop>::drop
+<alloc::string::String as lm2_ui::config::read::Read>::build
+<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value> as core::iter::traits::iterator::Iterator>::next
+core::ptr::drop_glue::<core::option::Option<alloc::string::String>>
+<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value> as core::ops::drop::Drop>::drop
+<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>>::dying_next
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::deallocating_end::<alloc::alloc::Global>
+<alloc::collections::btree::navigate::LazyLeafRange<alloc::collections::btree::node::marker::Dying, alloc::string::String, lm2_ui::json::value::Value>>::init_front
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::deallocating_next_unchecked::<alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Dying, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::deallocating_next::<alloc::alloc::Global>
+<lm2_ui::ui::drawer::preview::Look as lm2_ui::config::read::Read>::build
+<lm2_ui::ui::drawer::preview::Look as lm2_ui::config::read::Read>::build_from
+lm2_ui::config::read::check
+lm2_ui::config::read::list
+lm2_ui::config::read::object
+alloc::fmt::format
+<alloc::collections::btree::map::Iter<alloc::string::String, lm2_ui::json::value::Value> as core::iter::traits::iterator::Iterator>::next
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, lm2_ui::json::value::Value>>::get::<str>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Immut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::find_key_index::<str>
+<alloc::collections::btree::navigate::LazyLeafRange<alloc::collections::btree::node::marker::Immut, alloc::string::String, lm2_ui::json::value::Value>>::init_front
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Immut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::perform_next_unchecked::<<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Immut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::next_unchecked::{closure#0}, (&alloc::string::String, &lm2_ui::json::value::Value)>
+<lm2_ui::config::panels::UsageCellTexts as lm2_ui::config::read::Read>::build
+<lm2_ui::config::panels::UsageCellTexts as lm2_ui::config::read::Read>::build_from
+<lm2_ui::config::motion::CompactionMotion as lm2_ui::config::read::Read>::build
+<lm2_ui::config::motion::CompactionMotion as lm2_ui::config::read::Read>::build_from
+<[u64; 2] as lm2_ui::config::read::Read>::build
+<alloc::vec::Vec<u64> as lm2_ui::config::read::Read>::build
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <u64 as lm2_ui::config::read::Read>::build>, u64>
+<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value> as core::iter::traits::iterator::Iterator>::try_fold::<alloc::vec::in_place_drop::InPlaceDrop<u64>, core::iter::adapters::map::map_try_fold<lm2_ui::json::value::Value, u64, alloc::vec::in_place_drop::InPlaceDrop<u64>, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<u64>, !>, <u64 as lm2_ui::config::read::Read>::build, alloc::vec::in_place_collect::write_in_place_with_drop<u64>::{closure#0}>::{closure#0}, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<u64>, !>>
+<lm2_ui::config::layout::Shimmer as lm2_ui::config::read::Read>::build
+<lm2_ui::config::layout::Shimmer as lm2_ui::config::read::Read>::build_from
+<lm2_ui::config::layout::Layout as lm2_ui::config::read::Read>::read
+<lm2_ui::config::layout::Layout as lm2_ui::config::read::Read>::build
+<lm2_ui::config::layout::Layout as lm2_ui::config::read::Read>::build_from
+<lm2_ui::config::layout::Bar as lm2_ui::config::read::Read>::build
+<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::config::read::Read>::build
+<lm2_ui::config::layout::Dots as lm2_ui::config::read::Read>::build
+<lm2_ui::config::layout::Dots as lm2_ui::config::read::Read>::build_from
+<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as core::iter::traits::collect::FromIterator<(alloc::string::String, alloc::string::String)>>::from_iter::<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::config::read::Read>::build::{closure#0}>>
+<hashbrown::map::HashMap<alloc::string::String, alloc::string::String, std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, alloc::string::String)>>::extend::<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::config::read::Read>::build::{closure#0}>>
+<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::config::read::Read>::build::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<(alloc::string::String, alloc::string::String), <hashbrown::map::HashMap<alloc::string::String, alloc::string::String, std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, alloc::string::String)>>::extend<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::config::read::Read>::build::{closure#0}>>::{closure#0}>::{closure#0}>
+<<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<(u64, u64)>>>,)>>::call_once
+<lm2_ui::config::layout::Bar as lm2_ui::config::read::Read>::build_from
+<lm2_ui::config::words::IgnoredTexts as lm2_ui::config::read::Read>::build
+<lm2_ui::config::words::IgnoredTexts as lm2_ui::config::read::Read>::build_from
+<lm2_ui::language::LanguageTable>::builtin
+lm2_ui::json::text::parse
+core::ptr::drop_glue::<lm2_ui::language::LanguageTable>
+core::ptr::drop_glue::<alloc::vec::Vec<lm2_ui::language::Entry>>
+core::ptr::drop_glue::<lm2_ui::language::Entry>
+<lm2_ui::json::Fields>::of
+<alloc::string::String as core::fmt::Display>::fmt
+core::ptr::drop_glue::<alloc::vec::Vec<lm2_ui::commands::Spec>>
+<lm2_ui::json::Fields>::take::<alloc::string::String>
+<alloc::string::String as lm2_ui::json::FromJson>::from_json
+<bool as lm2_ui::json::FromJson>::from_json
+<alloc::vec::Vec<alloc::string::String> as lm2_ui::json::FromJson>::from_json
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <alloc::string::String as lm2_ui::json::FromJson>::from_json>, alloc::string::String, core::result::Result<!, lm2_ui::json::Error>, <core::result::Result<alloc::vec::Vec<alloc::string::String>, lm2_ui::json::Error> as core::iter::traits::collect::FromIterator<core::result::Result<alloc::string::String, lm2_ui::json::Error>>>::from_iter<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <alloc::string::String as lm2_ui::json::FromJson>::from_json>>::{closure#0}, alloc::vec::Vec<alloc::string::String>>
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <alloc::string::String as lm2_ui::json::FromJson>::from_json>, core::result::Result<!, lm2_ui::json::Error>>, alloc::string::String>
+<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value> as core::iter::traits::iterator::Iterator>::try_fold::<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, core::iter::adapters::map::map_try_fold<lm2_ui::json::value::Value, core::result::Result<alloc::string::String, lm2_ui::json::Error>, alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, core::ops::control_flow::ControlFlow<core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, !>, alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>>, <alloc::string::String as lm2_ui::json::FromJson>::from_json, <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <alloc::string::String as lm2_ui::json::FromJson>::from_json>, core::result::Result<!, lm2_ui::json::Error>> as core::iter::traits::iterator::Iterator>::try_fold<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, alloc::vec::in_place_collect::write_in_place_with_drop<alloc::string::String>::{closure#0}, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, !>>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>, !>, alloc::vec::in_place_drop::InPlaceDrop<alloc::string::String>>>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Owned, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Internal>>::new_internal::<alloc::alloc::Global>
+<alloc::boxed::Box<alloc::collections::btree::node::LeafNode<alloc::string::String, lm2_ui::json::value::Value>>>::new_uninit_in
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Internal>>::push
+<alloc::boxed::Box<alloc::collections::btree::node::InternalNode<alloc::string::String, lm2_ui::json::value::Value>>>::new_uninit_in
+lm2_ui::json::text::build
+core::ptr::drop_glue::<lm2_json::reader::Reader>
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, lm2_ui::json::value::Value>>::insert
+<alloc::raw_vec::RawVec<lm2_ui::json::value::Value>>::grow_one
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, lm2_ui::json::value::Value>>::entry
+<alloc::collections::btree::map::entry::VacantEntry<alloc::string::String, lm2_ui::json::value::Value>>::insert_entry
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::insert_recursing::<alloc::alloc::Global, <alloc::collections::btree::map::entry::VacantEntry<alloc::string::String, lm2_ui::json::value::Value>>::insert_entry::{closure#0}>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::insert::<alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Internal>, alloc::collections::btree::node::marker::Edge>>::insert::<alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Internal>, alloc::collections::btree::node::marker::Edge>>::insert_fit
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::split::<alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::insert_fit
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::split_leaf_data
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, lm2_ui::json::value::Value, alloc::collections::btree::node::marker::LeafOrInternal>>::find_key_index::<alloc::string::String>
+core::ptr::drop_glue::<alloc::string::String>
+<&[u8] as alloc::io::buf_read::BufRead>::fill_buf
+<&[u8] as alloc::io::buf_read::BufRead>::consume
+lm2_ui::json::from_str::<lm2_ui::language::LanguageTable>
+<lm2_ui::language::LanguageTable>::find
+core::ptr::drop_glue::<core::option::Option<lm2_ui::language::Language>>
+<lm2_ui::language::LanguageTable as lm2_ui::json::FromJson>::from_json
+<lm2_ui::json::Fields>::take::<alloc::vec::Vec<lm2_ui::language::Entry>>
+<lm2_ui::json::Fields>::deny_unknown
+<alloc::vec::Vec<lm2_ui::language::Entry> as lm2_ui::json::FromJson>::from_json
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json>, lm2_ui::language::Entry, core::result::Result<!, lm2_ui::json::Error>, <core::result::Result<alloc::vec::Vec<lm2_ui::language::Entry>, lm2_ui::json::Error> as core::iter::traits::collect::FromIterator<core::result::Result<lm2_ui::language::Entry, lm2_ui::json::Error>>>::from_iter<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json>>::{closure#0}, alloc::vec::Vec<lm2_ui::language::Entry>>
+<alloc::vec::Vec<lm2_ui::language::Entry> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<lm2_ui::language::Entry, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json>, core::result::Result<!, lm2_ui::json::Error>>>>::from_iter
+<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json>, core::result::Result<!, lm2_ui::json::Error>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::try_for_each::call<lm2_ui::language::Entry, core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>, core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>>
+<alloc::vec::Vec<lm2_ui::language::Entry>>::extend_desugared::<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json>, core::result::Result<!, lm2_ui::json::Error>>>
+<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::adapters::map::map_try_fold<lm2_ui::json::value::Value, core::result::Result<lm2_ui::language::Entry, lm2_ui::json::Error>, (), core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json, <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::json::value::Value>, <lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json>, core::result::Result<!, lm2_ui::json::Error>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<lm2_ui::language::Entry, core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>, core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<lm2_ui::language::Entry>>>
+<lm2_ui::language::Entry as lm2_ui::json::FromJson>::from_json
+<lm2_ui::json::Fields>::take::<alloc::vec::Vec<alloc::string::String>>
+<lm2_ui::json::Fields>::take::<u64>
+<u64 as lm2_ui::json::FromJson>::from_json
+<lm2_ui::ui::live::CLOCK::{K#0}::{closure#1} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<core::option::Option<lm2_ui::ui::live::Clock>>>>,)>>::call_once
+<lm2_ui::ui::live::USED::{K#0}::{closure#1} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<u8>>>,)>>::call_once
+<lm2_ui::term::out::Patient<std::io::stdio::Stdout> as core::io::write::Write>::write_all
+<lm2_ui::term::out::Patient<std::io::stdio::Stdout> as core::io::write::Write>::write
+<lm2_ui::term::out::Patient<&mut std::io::stdio::Stdout> as core::io::write::Write>::write_all
+<lm2_ui::term::out::Patient<&mut std::io::stdio::Stdout> as core::io::write::Write>::write
+<core::option::Option<&str> as core::cmp::PartialEq>::ne
+<core::str::pattern::StrSearcher as core::str::pattern::Searcher>::next_match
+<core::str::iter::Lines as core::iter::traits::iterator::Iterator>::next
+core::ptr::drop_glue::<core::option::Option<std::path::PathBuf>>
+<alloc::vec::Vec<(alloc::string::String, f64)> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<[(core::option::Option<usize>, ratatui_core::text::line::Line)]>
+core::ptr::drop_glue::<lm2_core::mpsc::Receiver<()>>
+core::ptr::drop_glue::<lm2_core::setup::Paths>
+core::ptr::drop_glue::<std::thread::join_handle::JoinHandle<()>>
+core::ptr::drop_glue::<lm2_core::mpsc::Sender<()>>
+core::ptr::drop_glue::<lm2_ui::term::event::Event>
+core::ptr::drop_glue::<[lm2_ui::jobs::tree::Branch]>
+core::ptr::drop_glue::<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Sync + core::marker::Send>>>
+<alloc::collections::btree::map::Iter<alloc::string::String, lm2_ui::compat::session::Meter> as core::iter::traits::iterator::Iterator>::next
+<std::sync::poison::rwlock::RwLockReadGuard<lm2_ui::theme::Current> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<hashbrown::scopeguard::ScopeGuard<hashbrown::raw::RawTableInner, <hashbrown::raw::RawTableInner>::prepare_resize<alloc::alloc::Global>::{closure#0}>>
+<alloc::vec::into_iter::IntoIter<lm2_ui::term::event::Event> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<lm2_ui::jobs::tree::Branch> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<lm2_ui::ui::footer::Part> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<lm2_ui::ui::usage_cell::Piece> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<[lm2_ui::ui::usage_cell::Piece]>
+<alloc::vec::into_iter::IntoIter<ratatui_core::text::span::Span> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<lm2_ui::core::Command> as core::ops::drop::Drop>::drop
+<std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind> as lm2_ui::json::FromJson>::from_json
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind> as lm2_ui::json::FromJson>::from_json::{closure#0}>, (alloc::string::String, lm2_ui::config::timeline::ToolKind), core::result::Result<!, lm2_ui::json::Error>, <core::result::Result<std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind>, lm2_ui::json::Error> as core::iter::traits::collect::FromIterator<core::result::Result<(alloc::string::String, lm2_ui::config::timeline::ToolKind), lm2_ui::json::Error>>>::from_iter<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind> as lm2_ui::json::FromJson>::from_json::{closure#0}>>::{closure#0}, std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind>>
+<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind> as lm2_ui::json::FromJson>::from_json::{closure#0}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>> as core::iter::traits::iterator::Iterator>::try_fold<(), <core::ops::try_trait::NeverShortCircuit<()>>::wrap_mut_2<(), (alloc::string::String, lm2_ui::config::timeline::ToolKind), core::iter::traits::iterator::Iterator::for_each::call<(alloc::string::String, lm2_ui::config::timeline::ToolKind), <hashbrown::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind, std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, lm2_ui::config::timeline::ToolKind)>>::extend<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>>>::{closure#0}>::{closure#0}>::{closure#0}, core::ops::try_trait::NeverShortCircuit<()>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::try_trait::NeverShortCircuit<()>>>
+lm2_ui::json::variant::<lm2_ui::config::timeline::ToolKind>
+<hashbrown::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind, std::hash::random::RandomState>>::insert
+<std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body> as lm2_ui::json::FromJson>::from_json
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body> as lm2_ui::json::FromJson>::from_json::{closure#0}>, (alloc::string::String, lm2_ui::config::timeline::Body), core::result::Result<!, lm2_ui::json::Error>, <core::result::Result<std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body>, lm2_ui::json::Error> as core::iter::traits::collect::FromIterator<core::result::Result<(alloc::string::String, lm2_ui::config::timeline::Body), lm2_ui::json::Error>>>::from_iter<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body> as lm2_ui::json::FromJson>::from_json::{closure#0}>>::{closure#0}, std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body>>
+<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body> as lm2_ui::json::FromJson>::from_json::{closure#0}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>> as core::iter::traits::iterator::Iterator>::try_fold<(), <core::ops::try_trait::NeverShortCircuit<()>>::wrap_mut_2<(), (alloc::string::String, lm2_ui::config::timeline::Body), core::iter::traits::iterator::Iterator::for_each::call<(alloc::string::String, lm2_ui::config::timeline::Body), <hashbrown::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body, std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, lm2_ui::config::timeline::Body)>>::extend<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>>>::{closure#0}>::{closure#0}>::{closure#0}, core::ops::try_trait::NeverShortCircuit<()>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::try_trait::NeverShortCircuit<()>>>
+lm2_ui::json::variant::<lm2_ui::config::timeline::Body>
+<hashbrown::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body, std::hash::random::RandomState>>::insert
+<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}>, (alloc::string::String, alloc::string::String), core::result::Result<!, lm2_ui::json::Error>, <core::result::Result<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>, lm2_ui::json::Error> as core::iter::traits::collect::FromIterator<core::result::Result<(alloc::string::String, alloc::string::String), lm2_ui::json::Error>>>::from_iter<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}>>::{closure#0}, std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>>
+<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as core::iter::traits::collect::FromIterator<(alloc::string::String, alloc::string::String)>>::from_iter::<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>>>
+<hashbrown::map::HashMap<alloc::string::String, alloc::string::String, std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, alloc::string::String)>>::extend::<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>>>
+<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>> as core::iter::traits::iterator::Iterator>::try_fold<(), <core::ops::try_trait::NeverShortCircuit<()>>::wrap_mut_2<(), (alloc::string::String, alloc::string::String), core::iter::traits::iterator::Iterator::for_each::call<(alloc::string::String, alloc::string::String), <hashbrown::map::HashMap<alloc::string::String, alloc::string::String, std::hash::random::RandomState> as core::iter::traits::collect::Extend<(alloc::string::String, alloc::string::String)>>::extend<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<alloc::collections::btree::map::IntoIter<alloc::string::String, lm2_ui::json::value::Value>, <std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String> as lm2_ui::json::FromJson>::from_json::{closure#0}>, core::result::Result<!, lm2_ui::json::Error>>>::{closure#0}>::{closure#0}>::{closure#0}, core::ops::try_trait::NeverShortCircuit<()>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::try_trait::NeverShortCircuit<()>>>
+<lm2_ui::json::Fields>::take::<usize>
+<usize as lm2_ui::json::FromJson>::from_json
+lm2_ui::local::home_short
+lm2_ui::theme::dim
+<unicode_segmentation::grapheme::Graphemes as core::iter::traits::iterator::Iterator>::next
+unicode_segmentation::tables::is_incb_linker
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Sync + core::marker::Send>>>::initialize<<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Sync + core::marker::Send>>>::get_or_init<lm2_ui::config::later::init::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+<lm2_ui::config::parts::Parts>::value
+<lm2_ui::config::parts::Parts>::get
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<lm2_ui::config::Texts>>>::initialize<<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<lm2_ui::config::Texts>>>::get_or_init<<lm2_ui::config::Config>::text::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+std::thread::scoped::scope::<<lm2_ui::config::Config>::text::{closure#0}::{closure#0}, core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>
+std::panicking::catch_unwind::<core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>, core::panic::unwind_safe::AssertUnwindSafe<std::thread::scoped::scope<<lm2_ui::config::Config>::text::{closure#0}::{closure#0}, core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>::{closure#0}>>
+<std::thread::builder::Builder>::spawn_scoped::<<lm2_ui::config::Config>::text::{closure#0}::{closure#0}::{closure#0}, core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>
+<std::thread::lifecycle::JoinInner<core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>>::join
+<lm2_ui::config::Config>::text::{closure#0}::{closure#0}::{closure#0}
+lm2_ui::config::localize::text
+<lm2_ui::config::Texts as lm2_ui::config::read::Read>::build_from
+<lm2_ui::config::later::Later<lm2_ui::markdown::kit::Labels> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::ui::help::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::drawer::texts::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::transcript::failure::RetryAfter> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::FilesTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::JobTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::open::OpenTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::human::why::Why> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::ModelTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::ExportTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::RenameTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::UndoTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::panels::SessionTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::panels::HistoryTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::panels::MenuTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::ui::model_list::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::ui::effort_list::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::ui::preset_list::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::ui::status_box::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::ui::sidebar::Texts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::notes::CompactionTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::words::ShellTexts> as lm2_ui::config::read::Read>::take
+<lm2_ui::config::later::Later<lm2_ui::config::timeline::Summary> as lm2_ui::config::read::Read>::take
+lm2_ui::config::later::boxed::<lm2_ui::ui::model_list::Texts>
+<lm2_ui::ui::model_list::Texts as core::any::Any>::type_id
+<lm2_ui::ui::model_list::Texts as lm2_ui::config::read::Read>::build
+<lm2_ui::ui::model_list::Texts as lm2_ui::config::read::Read>::build_from
+<alloc::rcs::arc::Arc<std::thread::lifecycle::Packet<core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>>>::drop_slow
+<std::thread::lifecycle::Packet<core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<core::option::Option<core::result::Result<core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>, alloc::boxed::Box<dyn core::any::Any + core::marker::Send>>>>
+std::thread::lifecycle::spawn_unchecked::<<lm2_ui::config::Config>::text::{closure#0}::{closure#0}::{closure#0}, core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>
+<std::thread::lifecycle::spawn_unchecked<<lm2_ui::config::Config>::text::{closure#0}::{closure#0}::{closure#0}, core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+std::panicking::catch_unwind::<core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>, core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked<<lm2_ui::config::Config>::text::{closure#0}::{closure#0}::{closure#0}, core::result::Result<alloc::rcs::arc::Arc<lm2_ui::config::Texts>, alloc::string::String>>::{closure#1}::{closure#0}>>
+<std::path::Path>::strip_prefix::<std::path::PathBuf>
+core::ptr::drop_glue::<lm2_core::mpsc::Receiver<bool>>
+<lm2_core::mpsc::Receiver<bool> as core::ops::drop::Drop>::drop
+<alloc::rcs::arc::Arc<lm2_core::mpsc::Shared<bool>>>::drop_slow
+<alloc::collections::vec_deque::VecDeque<bool>>::slice_ranges::<core::ops::range::RangeFull>
+<std::sync::poison::mutex::Mutex<lm2_core::mpsc::State<bool>>>::lock
+<alloc::vec::Vec<u16> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u16, core::iter::adapters::map::Map<core::slice::iter::Iter<ratatui_core::layout::position::Position>, <lm2_ui::ui::live::Live>::finish::{closure#4}>>>::from_iter
+<alloc::vec::Vec<u16>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<ratatui_core::layout::position::Position>, <lm2_ui::ui::live::Live>::finish::{closure#4}>>
+<alloc::vec::Vec<u32> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u32, core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#2}>>>::from_iter
+<alloc::vec::Vec<u32>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#2}>>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#2}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<u32, <alloc::vec::Vec<u32>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#2}>>::{closure#0}>::{closure#0}>
+<alloc::vec::Vec<usize> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<usize, core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::draw::{closure#2}>>>::from_iter
+<alloc::vec::Vec<usize>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::draw::{closure#2}>>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::draw::{closure#2}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<usize, <alloc::vec::Vec<usize>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::draw::{closure#2}>>::{closure#0}>::{closure#0}>
+<alloc::vec::Vec<(i64, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(i64, usize), core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<lm2_ui::ui::footer::Part>>, lm2_ui::ui::footer::choose::{closure#0}>>>::from_iter
+<alloc::vec::Vec<(i64, usize)>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<lm2_ui::ui::footer::Part>>, lm2_ui::ui::footer::choose::{closure#0}>>
+<alloc::vec::Vec<(usize, usize)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(usize, usize), core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::input::pasted::Block>, <lm2_ui::input::editor::Editor>::blocks::{closure#0}>>>::from_iter
+<alloc::vec::Vec<(usize, usize)>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::input::pasted::Block>, <lm2_ui::input::editor::Editor>::blocks::{closure#0}>>
+<alloc::vec::Vec<(bool, core::option::Option<lm2_ui::ui::usage_cell::Hit>)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(bool, core::option::Option<lm2_ui::ui::usage_cell::Hit>), core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::draw::{closure#3}>>>::from_iter
+<alloc::vec::Vec<(bool, core::option::Option<lm2_ui::ui::usage_cell::Hit>)>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::draw::{closure#3}>>
+<&str as core::cmp::PartialEq>::eq
+lm2_ui::ui::panel::clip_spans
+<alloc::vec::Vec<ratatui_core::text::span::Span> as alloc::vec::spec_extend::SpecExtend<ratatui_core::text::span::Span, alloc::vec::into_iter::IntoIter<ratatui_core::text::span::Span>>>::spec_extend
+<alloc::vec::into_iter::IntoIter<ratatui_core::text::span::Span>>::forget_allocation_drop_remaining
+<lm2_ui::config::later::Later<lm2_ui::ui::model_list::Texts> as core::ops::deref::Deref>::deref
+<alloc::vec::Vec<&lm2_ui::ui::footer::Part> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&lm2_ui::ui::footer::Part, core::slice::iter::Iter<lm2_ui::ui::footer::Part>>>::from_iter
+<alloc::vec::Vec<&lm2_ui::ui::footer::Part>>::extend_trusted::<core::slice::iter::Iter<lm2_ui::ui::footer::Part>>
+core::ptr::drop_glue::<core::result::Result<alloc::string::String, std::env::VarError>>
+<alloc::string::String>::push
+<str as core::cmp::PartialEq>::eq
+<alloc::vec::Vec<ratatui_core::text::line::Line> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<ratatui_core::text::line::Line, core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::iter::adapters::take::Take<core::slice::iter::Iter<alloc::string::String>>>, lm2_ui::ui::status::queued::{closure#0}>>>::from_iter
+<alloc::vec::Vec<ratatui_core::text::line::Line>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::iter::adapters::take::Take<core::slice::iter::Iter<alloc::string::String>>>, lm2_ui::ui::status::queued::{closure#0}>>
+<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::iter::adapters::take::Take<core::slice::iter::Iter<alloc::string::String>>>, lm2_ui::ui::status::queued::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<ratatui_core::text::line::Line, <alloc::vec::Vec<ratatui_core::text::line::Line>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::iter::adapters::take::Take<core::slice::iter::Iter<alloc::string::String>>>, lm2_ui::ui::status::queued::{closure#0}>>::{closure#0}>::{closure#0}>
+<alloc::vec::Vec<lm2_ui::focus::Button> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<lm2_ui::focus::Button, core::option::IntoIter<lm2_ui::focus::Button>>>::from_iter
+<alloc::vec::Vec<lm2_ui::focus::Button>>::extend_trusted::<core::option::IntoIter<lm2_ui::focus::Button>>
+<alloc::vec::Vec<material_colors::color::Rgb> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<material_colors::color::Rgb, core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#1}>>>::from_iter
+<alloc::vec::Vec<material_colors::color::Rgb>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#1}>>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#1}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<material_colors::color::Rgb, <alloc::vec::Vec<material_colors::color::Rgb>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<usize>, lm2_ui::theme::derived::ranked::{closure#1}>>::{closure#0}>::{closure#0}>
+lm2_ui::screen::attributes
+lm2_ui::screen::color
+<alloc::vec::Vec<u32> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u32, core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<material_colors::color::Rgb>, lm2_ui::theme::derived::ranked::{closure#3}>, lm2_ui::theme::derived::ranked::{closure#4}>>>::from_iter
+<alloc::vec::into_iter::IntoIter<material_colors::color::Rgb> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::adapters::map::map_try_fold<material_colors::color::Rgb, u32, (), core::ops::control_flow::ControlFlow<u32>, lm2_ui::theme::derived::ranked::{closure#3}, core::iter::traits::iterator::Iterator::find::check<u32, &mut lm2_ui::theme::derived::ranked::{closure#4}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<u32>>
+<alloc::vec::Vec<u32>>::extend_desugared::<core::iter::adapters::filter::Filter<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<material_colors::color::Rgb>, lm2_ui::theme::derived::ranked::{closure#3}>, lm2_ui::theme::derived::ranked::{closure#4}>>
+<&mut lm2_ui::theme::derived::ranked::{closure#4} as core::ops::function::FnMut<(&u32,)>>::call_mut
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::jobs::tree::Branch>, <lm2_ui::jobs::Jobs>::listed::{closure#0}>, &lm2_ui::jobs::Job>
+<alloc::vec::into_iter::IntoIter<lm2_ui::jobs::tree::Branch> as core::iter::traits::iterator::Iterator>::try_fold::<alloc::vec::in_place_drop::InPlaceDrop<&lm2_ui::jobs::Job>, core::iter::adapters::map::map_try_fold<lm2_ui::jobs::tree::Branch, &lm2_ui::jobs::Job, alloc::vec::in_place_drop::InPlaceDrop<&lm2_ui::jobs::Job>, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<&lm2_ui::jobs::Job>, !>, <lm2_ui::jobs::Jobs>::listed::{closure#0}, alloc::vec::in_place_collect::write_in_place_with_drop<&lm2_ui::jobs::Job>::{closure#0}>::{closure#0}, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<&lm2_ui::jobs::Job>, !>>
+<alloc::vec::into_iter::IntoIter<lm2_ui::jobs::tree::Branch>>::forget_allocation_drop_remaining
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<lm2_ui::ui::usage_cell::Piece>, <lm2_ui::ui::footer::Part as core::convert::From<lm2_ui::ui::usage_cell::Piece>>::from>, lm2_ui::ui::footer::Part>
+<alloc::vec::into_iter::IntoIter<lm2_ui::ui::usage_cell::Piece>>::forget_allocation_drop_remaining
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<ratatui_core::text::span::Span>, lm2_ui::ui::footer::left_line::{closure#0}>, ratatui_core::text::span::Span>
+<alloc::vec::into_iter::IntoIter<ratatui_core::text::span::Span> as core::iter::traits::iterator::Iterator>::try_fold::<alloc::vec::in_place_drop::InPlaceDrop<ratatui_core::text::span::Span>, core::iter::adapters::map::map_try_fold<ratatui_core::text::span::Span, ratatui_core::text::span::Span, alloc::vec::in_place_drop::InPlaceDrop<ratatui_core::text::span::Span>, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<ratatui_core::text::span::Span>, !>, lm2_ui::ui::footer::left_line::{closure#0}, alloc::vec::in_place_collect::write_in_place_with_drop<ratatui_core::text::span::Span>::{closure#0}>::{closure#0}, core::result::Result<alloc::vec::in_place_drop::InPlaceDrop<ratatui_core::text::span::Span>, !>>
+<alloc::vec::Vec<u16>>::extend_trusted::<core::ops::range::Range<u16>>
+<core::str::pattern::CharSearcher as core::str::pattern::ReverseSearcher>::next_match_back
+<alloc::vec::Vec<alloc::string::String>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::option::Iter<[(u8, u8, u8); 16]>>, lm2_ui::theme::record::line::{closure#0}>>
+<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::option::Iter<[(u8, u8, u8); 16]>>, lm2_ui::theme::record::line::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<alloc::string::String, <alloc::vec::Vec<alloc::string::String>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::option::Iter<[(u8, u8, u8); 16]>>, lm2_ui::theme::record::line::{closure#0}>>::{closure#0}>::{closure#0}>
+lm2_ui::theme::record::hex
+<alloc::vec::Vec<alloc::string::String>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::option::Iter<[(u8, u8, u8); 16]>>, lm2_ui::theme::memo::key::{closure#0}>>
+<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::option::Iter<[(u8, u8, u8); 16]>>, lm2_ui::theme::memo::key::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<alloc::string::String, <alloc::vec::Vec<alloc::string::String>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::flatten::Flatten<core::option::Iter<[(u8, u8, u8); 16]>>, lm2_ui::theme::memo::key::{closure#0}>>::{closure#0}>::{closure#0}>
+lm2_ui::theme::memo::hex
+<alloc::vec::Vec<alloc::string::String>>::extend_trusted::<core::array::iter::IntoIter<alloc::string::String, 3>>
+<alloc::vec::Vec<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)>>, <lm2_ui::ui::live::Live>::finish::{closure#3}>>
+<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>), alloc::vec::Vec<ratatui_core::buffer::cell::Cell>, (), <lm2_ui::ui::live::Live>::finish::{closure#3}, core::iter::traits::iterator::Iterator::for_each::call<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>, <alloc::vec::Vec<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)>>, <lm2_ui::ui::live::Live>::finish::{closure#3}>>::{closure#0}>::{closure#0}>::{closure#0}>
+<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>>>::extend_trusted::<core::iter::adapters::map::Map<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)>>, <lm2_ui::ui::live::Live>::begin::{closure#0}>>
+<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>), alloc::vec::Vec<ratatui_core::buffer::cell::Cell>, (), <lm2_ui::ui::live::Live>::begin::{closure#0}, core::iter::traits::iterator::Iterator::for_each::call<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>, <alloc::vec::Vec<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>>>::extend_trusted<core::iter::adapters::map::Map<core::iter::adapters::rev::Rev<alloc::vec::drain::Drain<(u16, alloc::vec::Vec<ratatui_core::buffer::cell::Cell>)>>, <lm2_ui::ui::live::Live>::begin::{closure#0}>>::{closure#0}>::{closure#0}>::{closure#0}>
+<lm2_ui::config::timeline::Timeline as lm2_ui::json::FromJson>::from_json
+<lm2_ui::json::Fields>::take::<std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::ToolKind>>
+<lm2_ui::json::Fields>::take::<bool>
+<lm2_ui::json::Fields>::take::<lm2_ui::config::timeline::Expand>
+<lm2_ui::json::Fields>::or_default::<std::collections::hash::map::HashMap<alloc::string::String, lm2_ui::config::timeline::Body>>
+<lm2_ui::config::timeline::Expand as lm2_ui::json::FromJson>::from_json
+<lm2_ui::term::out::Patient<&mut std::io::stdio::Stdout> as core::io::write::Write>::flush
+<lm2_ui::term::out::Patient<std::io::stdio::Stdout> as core::io::write::Write>::flush
+<alloc::rcs::arc::Arc<std::sync::poison::mutex::Mutex<alloc::collections::btree::map::BTreeMap<alloc::string::String, std::time::Instant>>> as core::default::Default>::default
+<core::str::iter::Split<char> as core::iter::traits::iterator::Iterator>::next
+<u8 as alloc::string::ToString>::to_string
+<std::sync::poison::mutex::Mutex<lm2_core::mpsc::State<lm2_ui::incoming::Incoming>>>::lock
+<std::sync::poison::mutex::Mutex<lm2_core::mpsc::State<lm2_ui::reader::Control>>>::lock
+<core::option::Option<alloc::string::String> as core::clone::Clone>::clone_from
+<std::thread::local::LocalKey<core::cell::Cell<u8>>>::initialize_with::<<std::thread::local::LocalKey<core::cell::Cell<u8>>>::set::{closure#0}, ()>
+lm2_ui::ui::live::current
+<&mut lm2_ui::theme::answer::channel as core::ops::function::FnOnce<(&str,)>>::call_once
+<alloc::raw_vec::RawVec<lm2_ui::input::wrap::VisualLine>>::grow_one
+lm2_ui::input::wrap::wrap
+lm2_ui::input::wrap::locate
+<str as core::ops::index::Index<core::ops::range::RangeFrom<usize>>>::index
+<lm2_core::mpsc::Sender<bool> as core::ops::drop::Drop>::drop
+<lm2_ui::app::talk::Talk>::usage_total
+<lm2_ui::app::seen::Seen>::spent
+<lm2_core::mpsc::Sender<lm2_ui::incoming::Incoming> as core::clone::Clone>::clone
+<lm2_ui::config::Front as lm2_ui::config::read::Read>::build_from
+<alloc::vec::Vec<lm2_ui::term::event::Event> as alloc::vec::spec_extend::SpecExtend<lm2_ui::term::event::Event, alloc::vec::into_iter::IntoIter<lm2_ui::term::event::Event>>>::spec_extend
+<alloc::collections::vec_deque::VecDeque<lm2_ui::term::parse::Internal>>::slice_ranges::<core::ops::range::RangeFull>
+core::ptr::drop_glue::<std::path::PathBuf>
+lm2_ui::term::terminal::execute::<std::io::stdio::Stdout>
+<std::sync::poison::mutex::Mutex<core::option::Option<rustix::termios::types::Termios>>>::lock
+lm2_ui::term::front::look
+lm2_ui::term::terminal::set_now
+lm2_ui::term::terminal::size
+lm2_ui::term::terminal::window_size
+lm2_ui::term::terminal::or_default
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<rustix::pid::Pid>>::initialize<<std::sync::once_lock::OnceLock<rustix::pid::Pid>>::get_or_init<rustix::process::id::getpgrp>::{closure#0}, !>::{closure#0}>::{closure#0}
+lm2_ui::term::terminal::input
+<&lm2_ui::run::run::{closure#0} as core::ops::function::Fn<(&str,)>>::call
+<core::str::iter::SplitInternal<char>>::next_back
+<alloc::vec::Vec<&lm2_ui::ui::footer::Part> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&lm2_ui::ui::footer::Part, core::iter::adapters::filter::Filter<core::slice::iter::Iter<lm2_ui::ui::footer::Part>, lm2_ui::ui::footer::split::{closure#0}>>>::from_iter
+<alloc::vec::Vec<&lm2_ui::jobs::Job> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&lm2_ui::jobs::Job, core::iter::adapters::filter::Filter<core::iter::adapters::copied::Copied<core::slice::iter::Iter<&lm2_ui::jobs::Job>>, lm2_ui::jobs::tree::grow::{closure#0}>>>::from_iter
+<core::iter::adapters::copied::Copied<core::slice::iter::Iter<&lm2_ui::jobs::Job>> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::find::check<&lm2_ui::jobs::Job, &mut lm2_ui::jobs::tree::grow::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<&lm2_ui::jobs::Job>>
+<alloc::vec::Vec<&lm2_ui::jobs::Job> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&lm2_ui::jobs::Job, core::iter::adapters::chain::Chain<core::iter::adapters::filter::Filter<core::slice::iter::Iter<lm2_ui::jobs::Job>, <lm2_ui::jobs::Jobs>::tree::{closure#0}>, core::slice::iter::Iter<lm2_ui::jobs::Job>>>>::from_iter
+lm2_ui::json::from_str::<lm2_ui::config::icons::Icons>
+<lm2_ui::config::icons::Icons as lm2_ui::json::FromJson>::from_json
+<lm2_ui::json::Fields>::take::<std::collections::hash::map::HashMap<alloc::string::String, alloc::string::String>>
+<alloc::vec::Vec<alloc::string::String> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::string::String, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::slice::iter::Iter<lm2_ui::transcript::entry::Entry>, <lm2_ui::transcript::Transcript>::queued::{closure#0}>, lm2_ui::ui::draw::{closure#0}>>>::from_iter
+<alloc::vec::Vec<alloc::string::String> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::string::String, core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}>, core::option::Option<!>>>>::from_iter
+<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::next
+<alloc::vec::Vec<alloc::string::String>>::extend_desugared::<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}>, core::option::Option<!>>>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}> as core::iter::traits::iterator::Iterator>::try_fold::<(), <core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::try_fold<(), core::iter::traits::iterator::Iterator::try_for_each::call<alloc::string::String, core::ops::control_flow::ControlFlow<alloc::string::String>, core::ops::control_flow::ControlFlow<alloc::string::String>::Break>::{closure#0}, core::ops::control_flow::ControlFlow<alloc::string::String>>::{closure#0}, core::ops::control_flow::ControlFlow<core::ops::control_flow::ControlFlow<alloc::string::String>>>
+<lm2_ui::transcript::Transcript as core::default::Default>::default
+<core::str::iter::Chars as core::iter::traits::iterator::Iterator>::next
+core::ptr::drop_glue::<core::result::Result<alloc::string::String, core::io::error::Error>>
+<str>::split_once::<char>
+<alloc::raw_vec::RawVec<bool>>::grow_one
+<std::sync::poison::mutex::Mutex<lm2_ui::local::probe::State>>::lock
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<lm2_ui::local::probe::Probe>>::initialize<<std::sync::once_lock::OnceLock<lm2_ui::local::probe::Probe>>::get_or_init<lm2_ui::local::probe::probe::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+lm2_ui::config::icons::named
+lm2_ui::settings::startup::read_at
+<lm2_ui::config::Config>::load
+<lm2_ui::settings::startup::Startup>::tui
+lm2_ui::theme::install
+<std::sync::poison::mutex::Mutex<core::option::Option<lm2_ui::theme::memo::Held>>>::lock
+lm2_ui::theme::generate
+core::ptr::drop_glue::<core::option::Option<lm2_ui::theme::memo::Held>>
+lm2_ui::theme::derived::grounds
+lm2_ui::theme::derived::ranked
+lm2_ui::json::from_str::<lm2_ui::config::timeline::Timeline>
+lm2_ui::settings::startup::opening_mark
+<std::path::Path>::exists
+lm2_ui::settings::startup::scan_string
+<core::option::Option<&str>>::map::<&str, <str>::trim>
+<str>::contains::<char>
+<lm2_ui::app::App>::new
+core::ptr::drop_glue::<core::option::Option<alloc::vec::Vec<lm2_ui::input::pasted::Sent>>>
+<lm2_ui::rng::Rng>::from_clock
+lm2_ui::ui::wide::tidy_marked
+lm2_ui::theme::degrade
+lm2_ui::theme::record::path
+<core::option::Option<&std::path::Path>>::and_then::<lm2_ui::theme::record::Recorded, lm2_ui::theme::record::read>
+lm2_ui::theme::start
+<lm2_ui::term::front::Doors>::install
+lm2_core::mpsc::channel::<lm2_ui::reader::Control>
+<lm2_ui::core::Core>::language
+<lm2_ui::app::App>::release_held
+<lm2_ui::app::App>::renumber_images
+<lm2_ui::app::App>::footer_default
+<lm2_ui::transcript::Transcript>::show_reference
+<lm2_core::mpsc::State<bool>>::take
+<lm2_ui::app::App>::files_open
+<lm2_ui::app::App>::menu_matches
+core::ptr::drop_glue::<lm2_ui::ui::history::Laid>
+lm2_ui::commands::typed
+<lm2_ui::transcript::Transcript>::shown_model
+lm2_ui::ui::model_list::tier_name
+<lm2_ui::app::App>::settle_agents
+<lm2_ui::app::seen::Seen>::footer_buttons
+<lm2_ui::app::seen::Seen>::agent_stops
+<lm2_ui::jobs::Jobs>::listed
+<lm2_ui::jobs::Jobs>::tree
+lm2_ui::jobs::tree::grow
+<lm2_ui::transcript::Transcript>::ran
+<lm2_ui::app::App>::keep_window
+lm2_core::mpsc::channel::<bool>
+<lm2_core::mpsc::Sender<bool>>::send
+core::ptr::drop_glue::<lm2_core::mpsc::Sender<bool>>
+<alloc::collections::vec_deque::VecDeque<bool>>::push_back_mut
+<alloc::collections::vec_deque::VecDeque<bool>>::grow
+<lm2_ui::app::App>::terminal_color
+<lm2_ui::theme::seen::Ground>::of
+lm2_ui::theme::memo::path
+lm2_ui::theme::memo::save
+core::iter::adapters::try_process::<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}>, alloc::string::String, core::option::Option<!>, <core::option::Option<alloc::vec::Vec<alloc::string::String>> as core::iter::traits::collect::FromIterator<core::option::Option<alloc::string::String>>>::from_iter<core::iter::adapters::map::Map<core::slice::iter::Iter<lm2_ui::theme::palette::Tone>, lm2_ui::theme::memo::line::{closure#0}>>::{closure#0}, alloc::vec::Vec<alloc::string::String>>
+lm2_ui::theme::seen::lightness
+<lm2_ui::transcript::Transcript>::busy
+<std::thread::local::LocalKey<core::cell::Cell<core::option::Option<lm2_ui::ui::live::Clock>>>>::initialize_with::<<std::thread::local::LocalKey<core::cell::Cell<core::option::Option<lm2_ui::ui::live::Clock>>>>::set::{closure#0}, ()>
+lm2_ui::theme::level
+lm2_ui::cells::tail_marked
+<core::iter::adapters::map::Map<unicode_segmentation::grapheme::Graphemes, <str as unicode_width::UnicodeWidthStr>::width> as core::iter::traits::iterator::Iterator>::fold::<usize, <usize as core::iter::traits::accum::Sum>::sum<core::iter::adapters::map::Map<unicode_segmentation::grapheme::Graphemes, <str as unicode_width::UnicodeWidthStr>::width>>::{closure#0}>
+<lm2_ui::app::App>::deadlines
+lm2_ui::term::signals::install_with
+lm2_ui::reader::waiting::hung
+lm2_ui::term::source::poll
+lm2_ui::term::source::read
+<lm2_ui::theme::answer::Catch>::feed
+<lm2_ui::unbracketed::Bursts>::end
+lm2_ui::unbracketed::release
+lm2_ui::term::source::supports_keyboard_enhancement
+lm2_ui::term::source::attributes_ended
+lm2_ui::term::source::esc_due
+lm2_ui::reader::waiting::wait
+lm2_ui::reader::obey
+core::ptr::drop_glue::<alloc::vec::Vec<lm2_ui::term::event::Event>>
+lm2_ui::term::terminal::enable_raw_mode
+lm2_ui::term::terminal::enable_raw_mode::{closure#0}
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<rustix::termios::types::Termios>>::initialize<<std::sync::once_lock::OnceLock<rustix::termios::types::Termios>>::get_or_init<<std::sync::once_lock::OnceLock<rustix::termios::types::Termios>>::try_insert::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+<lm2_core::mpsc::Receiver<lm2_ui::reader::Control>>::try_recv
+<lm2_core::mpsc::State<lm2_ui::reader::Control>>::take
+<std::sync::poison::mutex::Mutex<core::option::Option<lm2_ui::term::source::Source>>>::lock
+<lm2_ui::term::parse::Parser>::esc_due
+lm2_ui::term::source::query_keyboard
+lm2_ui::term::source::source
+<alloc::collections::vec_deque::iter::Iter<lm2_ui::term::parse::Internal> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::position::check<&lm2_ui::term::parse::Internal, &lm2_ui::term::source::query_keyboard::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<usize>>
+<alloc::collections::vec_deque::VecDeque<lm2_ui::term::parse::Internal>>::remove
+<lm2_ui::term::source::Source>::fill
+<lm2_ui::term::parse::Parser>::expire
+<alloc::collections::vec_deque::VecDeque<lm2_ui::term::parse::Internal>>::push_back_mut
+<lm2_ui::term::source::Source>::regain
+lm2_ui::term::terminal::is_raw_mode_enabled
+<lm2_ui::term::parse::Parser>::advance
+lm2_ui::term::parse::parse_event
+lm2_ui::term::parse::parse_csi
+<core::option::Option<lm2_ui::term::parse::Internal>>::map::<lm2_ui::term::parse::Internal, lm2_ui::term::parse::parse_event::{closure#0}>
+<alloc::collections::vec_deque::VecDeque<lm2_ui::term::parse::Internal>>::grow
+<alloc::raw_vec::RawVec<lm2_ui::term::parse::Internal>>::grow_one
+<alloc::collections::vec_deque::VecDeque<lm2_ui::term::parse::Internal>>::wrap_copy
+lm2_ui::theme::answer::plausible
+<alloc::raw_vec::RawVec<lm2_ui::term::event::Event>>::grow_one
+lm2_ui::theme::answer::spec_plausible
+<lm2_ui::term::parse::Parser>::has_event
+lm2_ui::term::front::door
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<core::sync::atomic::Atomic<bool>>>>::initialize<<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<core::sync::atomic::Atomic<bool>>>>::get_or_init<<lm2_ui::term::front::Doors>::install::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+lm2_ui::term::source::prepare
+lm2_ui::term::front::helper
+lm2_ui::pixel_mouse::cell
+core::ptr::drop_glue::<core::option::Option<ratatui_core::buffer::buffer::Buffer>>
+lm2_ui::run::paint::frame
+lm2_ui::ui::draw
+<alloc::vec::Vec<ratatui_core::layout::position::Position>>::retain_mut::<<alloc::vec::Vec<ratatui_core::layout::position::Position>>::retain<<lm2_ui::ui::live::Live>::finish::{closure#1}>::{closure#0}>
+alloc::vec::find_first_duplicate::<u16>
+lm2_ui::theme::paint
+<lm2_ui::screen::Screen<std::io::stdio::Stdout>>::open
+lm2_ui::screen::fingerprint
+lm2_ui::screen::row
+<lm2_ui::screen::Screen<std::io::stdio::Stdout>>::close
+lm2_ui::run::paint::after
+lm2_ui::screen::code
+lm2_ui::ui::layout::box_width
+lm2_ui::ui::draw::{closure#6}
+<lm2_ui::app::seen::Seen>::focus
+core::ptr::drop_glue::<core::option::Option<(alloc::string::String, ratatui_core::style::Style)>>
+<ratatui_core::text::line::Line>::styled::<&str, ratatui_core::style::Style>
+lm2_ui::ui::live::cells
+lm2_ui::ui::status::draw
+lm2_ui::ui::footer::left
+<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<&lm2_ui::ui::footer::Part>>, lm2_ui::ui::footer::joined_width_of::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<usize, <usize as core::iter::traits::accum::Sum>::sum<core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<&lm2_ui::ui::footer::Part>>, lm2_ui::ui::footer::joined_width_of::{closure#0}>>::{closure#0}>
+lm2_ui::ui::draw::{closure#4}
+lm2_ui::ui::layout::list_text
+lm2_ui::pacing::deadline
+lm2_ui::run::deliver
+<lm2_core::mpsc::Receiver<bool>>::recv
+<std::sync::poison::condvar::Condvar>::wait::<lm2_core::mpsc::State<bool>>
+lm2_ui::run::turn
+<lm2_ui::app::App>::send_wanted
+<lm2_core::mpsc::Receiver<lm2_ui::incoming::Incoming>>::recv_timeout
+<lm2_ui::moves::Moves>::push
+core::ptr::drop_glue::<core::iter::adapters::flatten::Flatten<core::array::iter::IntoIter<core::option::Option<lm2_ui::incoming::Incoming>, 2>>>
+<lm2_core::mpsc::Receiver<lm2_ui::incoming::Incoming>>::try_recv
+<lm2_core::mpsc::State<lm2_ui::incoming::Incoming>>::take
+<lm2_core::mpsc::Sender<lm2_ui::incoming::Incoming>>::send
+<alloc::collections::vec_deque::VecDeque<lm2_ui::incoming::Incoming>>::push_back_mut
+<alloc::collections::vec_deque::VecDeque<lm2_ui::incoming::Incoming>>::grow
+<alloc::raw_vec::RawVec<lm2_ui::incoming::Incoming>>::grow_one
+lm2_ui::run::run
+lm2_core::mpsc::channel::<lm2_ui::incoming::Incoming>
+<core::option::Option<alloc::rcs::arc::Arc<lm2_ui::term::signals::Quit>>>::filter::<lm2_ui::run::run::{closure#8}>
+lm2_ui::reader::spawn::<lm2_ui::run::run::{closure#7}>
+<lm2_ui::core::Core>::new::<lm2_ui::run::run::{closure#9}>
+lm2_ui::local::probe::wake_with::<<lm2_ui::core::Core>::waker::{closure#0}>
+<core::option::Option<lm2_core::setup::Paths>>::map::<std::path::PathBuf, lm2_ui::run::run::{closure#10}>
+<lm2_ui::input::InputBox>::keep_history
+<lm2_ui::herdr::Herdr>::detect::<lm2_ui::run::run::{closure#11}, lm2_ui::run::run::{closure#12}>
+lm2_ui::run::run::{closure#11}
+<std::thread::builder::Builder>::spawn_unchecked::<lm2_ui::reader::spawn<lm2_ui::run::run::{closure#7}>::{closure#0}, ()>
+std::thread::lifecycle::spawn_unchecked::<lm2_ui::reader::spawn<lm2_ui::run::run::{closure#7}>::{closure#0}, ()>
+<std::thread::lifecycle::spawn_unchecked<lm2_ui::reader::spawn<lm2_ui::run::run::{closure#7}>::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+std::sys::backtrace::__rust_begin_short_backtrace::<lm2_ui::reader::spawn<lm2_ui::run::run::{closure#7}>::{closure#0}, ()>
+<alloc::vec::into_iter::IntoIter<lm2_ui::term::event::Event> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::traits::iterator::Iterator::all::check<lm2_ui::term::event::Event, lm2_ui::reader::run<lm2_ui::run::run::{closure#7}>::{closure#0}::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<()>>
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<core::option::Option<std::os::fd::owned::OwnedFd>>>::initialize<<std::sync::once_lock::OnceLock<core::option::Option<std::os::fd::owned::OwnedFd>>>::get_or_init<lm2_ui::term::terminal::soon_tty>::{closure#0}, !>::{closure#0}>::{closure#0}
+<material_colors::hct::solver::HctSolver>::solve_to_rgb
+<material_colors::hct::cam16::Cam16 as core::convert::From<material_colors::color::Rgb>>::from
+<material_colors::hct::viewing_conditions::ViewingConditions>::make
+<material_colors::color::Xyz as core::convert::From<material_colors::color::Rgb>>::from
+<material_colors::hct::cam16::Cam16>::from_xyz_in_viewing_conditions
+<material_colors::color::Rgb as core::convert::From<material_colors::color::LinearRgb>>::from
+<material_colors::hct::solver::HctSolver>::hue_of
+<material_colors::color::Rgb>::as_lstar
+material_colors::dislike::fix_if_disliked
+<material_colors::hct::Hct>::new
+<alloc::vec::Vec<usize> as core::clone::Clone>::clone
+<alloc::vec::Vec<usize> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<usize, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#0}>>>::from_iter
+<alloc::vec::Vec<usize>>::extend_trusted::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#0}>>
+<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<usize, <alloc::vec::Vec<usize>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#0}>>::{closure#0}>::{closure#0}>
+<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#1}::{closure#0}>>>::from_iter
+<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex>>::extend_trusted::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#1}::{closure#0}>>
+<alloc::vec::Vec<material_colors::color::Rgb> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<material_colors::color::Rgb, core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>, <indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>::key>>>::from_iter
+<alloc::vec::Vec<material_colors::color::Rgb>>::extend_trusted::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>, <indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>::key>>
+<alloc::vec::into_iter::IntoIter<indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::adapters::map::map_fold<indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>, material_colors::color::Rgb, (), <indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>::key, core::iter::traits::iterator::Iterator::for_each::call<material_colors::color::Rgb, <alloc::vec::Vec<material_colors::color::Rgb>>::extend_trusted<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>, <indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>::key>>::{closure#0}>::{closure#0}>::{closure#0}>
+<alloc::vec::Vec<material_colors::color::Lab> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<material_colors::color::Lab, core::iter::adapters::map::Map<core::slice::iter::Iter<material_colors::color::Rgb>, <material_colors::quantize::point_provider_lab::PointProviderLab as material_colors::quantize::point_provider::PointProvider>::lab_from_int>>>::from_iter
+<alloc::vec::Vec<material_colors::color::Lab>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<material_colors::color::Rgb>, <material_colors::quantize::point_provider_lab::PointProviderLab as material_colors::quantize::point_provider::PointProvider>::lab_from_int>>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<material_colors::color::Rgb>, <material_colors::quantize::point_provider_lab::PointProviderLab as material_colors::quantize::point_provider::PointProvider>::lab_from_int> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<material_colors::color::Lab, <alloc::vec::Vec<material_colors::color::Lab>>::extend_trusted<core::iter::adapters::map::Map<core::slice::iter::Iter<material_colors::color::Rgb>, <material_colors::quantize::point_provider_lab::PointProviderLab as material_colors::quantize::point_provider::PointProvider>::lab_from_int>>::{closure#0}>::{closure#0}>
+<material_colors::color::Lab as core::convert::From<material_colors::color::Rgb>>::from
+<alloc::vec::Vec<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex>, core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#1}>>>::from_iter
+<alloc::vec::Vec<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex>>>::extend_trusted::<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#1}>>
+<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#1}> as core::iter::traits::iterator::Iterator>::fold::<(), core::iter::traits::iterator::Iterator::for_each::call<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex>, <alloc::vec::Vec<alloc::vec::Vec<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex>>>::extend_trusted<core::iter::adapters::map::Map<core::ops::range::Range<usize>, <material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize::{closure#1}>>::{closure#0}>::{closure#0}>
+alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<indexmap::Bucket<material_colors::color::Rgb, u32>>, <indexmap::map::iter::IntoKeys<material_colors::color::Rgb, u32>>::new::{closure#0}>, indexmap::Bucket<material_colors::color::Rgb, core::mem::maybe_uninit::MaybeUninit<u32>>>
+<material_colors::quantize::quantizer_wu::QuantizerWu as material_colors::quantize::quantizer::Quantizer>::quantize
+<material_colors::quantize::quantizer_map::QuantizerMap as material_colors::quantize::quantizer::Quantizer>::quantize
+<indexmap::inner::Core<material_colors::color::Rgb, u32>>::with_entries::<<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::sort_by<<material_colors::quantize::quantizer_wu::QuantizerWu as material_colors::quantize::quantizer::Quantizer>::quantize::{closure#0}>::{closure#0}>
+alloc::vec::from_elem::<i64>
+alloc::vec::from_elem::<f64>
+<material_colors::quantize::quantizer_wu::Cube as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global>
+<material_colors::quantize::quantizer_wu::QuantizerWu>::construct_histogram
+<material_colors::quantize::quantizer_wu::QuantizerWu>::compute_moments
+<material_colors::quantize::quantizer_wu::QuantizerWu>::create_boxes
+<material_colors::quantize::quantizer_wu::QuantizerWu>::create_result
+<hashbrown::raw::RawTableInner>::drop_inner_table::<usize, allocator_api2::stable::alloc::global::Global>
+<material_colors::quantize::quantizer_wu::QuantizerWu>::volume
+<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::insert
+<core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher> as core::hash::BuildHasher>::hash_one::<&material_colors::color::Rgb>
+<indexmap::inner::Core<material_colors::color::Rgb, u32>>::insert_full
+<indexmap::inner::Core<material_colors::color::Rgb, u32>>::push_entry
+<hashbrown::raw::RawTableInner>::fallible_with_capacity::<allocator_api2::stable::alloc::global::Global>
+core::ptr::drop_glue::<hashbrown::scopeguard::ScopeGuard<hashbrown::raw::RawTableInner, <hashbrown::raw::RawTableInner>::prepare_resize<allocator_api2::stable::alloc::global::Global>::{closure#0}>>
+<material_colors::quantize::quantizer_wu::QuantizerWu>::cut
+<material_colors::quantize::quantizer_wu::QuantizerWu>::variance
+<material_colors::quantize::quantizer_wu::QuantizerWu>::maximize
+<material_colors::quantize::quantizer_wu::QuantizerWu>::bottom
+<material_colors::quantize::quantizer_wu::QuantizerWu>::top
+<alloc::vec::Vec<material_colors::quantize::quantizer_wu::Cube>>::extend_with
+core::slice::sort::stable::tiny::mergesort::<indexmap::Bucket<material_colors::color::Rgb, u32>, <[indexmap::Bucket<material_colors::color::Rgb, u32>]>::sort_by<<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::sort_by<<material_colors::quantize::quantizer_wu::QuantizerWu as material_colors::quantize::quantizer::Quantizer>::quantize::{closure#0}>::{closure#0}::{closure#0}>::{closure#0}>
+<hashbrown::table::HashTable<usize>>::clear
+indexmap::inner::insert_bulk_no_grow::<material_colors::color::Rgb, u32>
+<hashbrown::table::HashTable<usize>>::insert_unique::<indexmap::inner::insert_bulk_no_grow<material_colors::color::Rgb, u32>::{closure#0}>
+core::slice::sort::stable::merge::merge::<indexmap::Bucket<material_colors::color::Rgb, u32>, <[indexmap::Bucket<material_colors::color::Rgb, u32>]>::sort_by<<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::sort_by<<material_colors::quantize::quantizer_wu::QuantizerWu as material_colors::quantize::quantizer::Quantizer>::quantize::{closure#0}>::{closure#0}::{closure#0}>::{closure#0}>
+<indexmap::map::entry::Entry<material_colors::color::Rgb, u32>>::new
+<indexmap::map::entry::Entry<material_colors::color::Rgb, u32>>::and_modify::<<material_colors::quantize::quantizer_map::QuantizerMap as material_colors::quantize::quantizer::Quantizer>::quantize::{closure#0}>
+<indexmap::map::entry::Entry<material_colors::color::Rgb, u32>>::or_insert
+<indexmap::inner::Core<material_colors::color::Rgb, u32>>::insert_unique
+<hashbrown::table::HashTable<usize>>::insert_unique::<indexmap::inner::get_hash<material_colors::color::Rgb, u32>::{closure#0}>
+<material_colors::color::Rgb as core::convert::From<material_colors::color::Xyz>>::from
+<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>> as core::ops::index::Index<&material_colors::color::Rgb>>::index
+<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::get::<material_colors::color::Rgb>
+<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::get_index_of::<material_colors::color::Rgb>
+<indexmap::inner::Core<material_colors::color::Rgb, u32>>::get_index_of::<material_colors::color::Rgb>
+<hashbrown::table::HashTable<usize>>::find::<indexmap::inner::equivalent<material_colors::color::Rgb, u32, material_colors::color::Rgb>::{closure#0}>
+<material_colors::palette::tonal::TonalPalette>::from_hue_and_chroma
+<material_colors::palette::tonal::KeyColor>::max_chroma
+<alloc::raw_vec::RawVec<material_colors::color::Rgb> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<indexmap::Bucket<material_colors::color::Rgb, u32>> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<indexmap::Bucket<material_colors::color::Rgb, material_colors::color::Rgb>> as core::ops::drop::Drop>::drop
+<material_colors::color::Rgb as core::convert::From<material_colors::color::Lab>>::from
+<material_colors::quantize::quantizer_celebi::QuantizerCelebi as material_colors::quantize::quantizer::Quantizer>::quantize
+<material_colors::quantize::quantizer_wsmeans::QuantizerWsmeans>::quantize
+<indexmap::map::IndexMap<material_colors::color::Rgb, u32, core::hash::BuildHasherDefault<ahash::fallback_hash::AHasher>>>::get_mut::<material_colors::color::Rgb>
+alloc::vec::from_elem::<usize>
+<alloc::vec::Vec<usize> as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global>
+alloc::vec::from_elem::<u32>
+<alloc::raw_vec::RawVec<material_colors::color::Lab>>::grow_one
+<indexmap::inner::Core<material_colors::color::Rgb, material_colors::color::Rgb>>::insert_full
+<alloc::raw_vec::RawVec<material_colors::color::Rgb>>::grow_one
+<alloc::raw_vec::RawVec<u32>>::grow_one
+core::slice::sort::stable::tiny::mergesort::<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex, <material_colors::quantize::quantizer_wsmeans::DistanceAndIndex as core::cmp::PartialOrd>::lt>
+core::slice::sort::stable::merge::merge::<material_colors::quantize::quantizer_wsmeans::DistanceAndIndex, <material_colors::quantize::quantizer_wsmeans::DistanceAndIndex as core::cmp::PartialOrd>::lt>
+<indexmap::inner::Core<material_colors::color::Rgb, material_colors::color::Rgb>>::push_entry
+<alloc::vec::Vec<alloc::vec::Vec<usize>>>::extend_with
+material_colors::dynamic_color::color_spec_2021::neutral_variant_palette
+material_colors::dynamic_color::color_spec_2021::secondary_palette
+material_colors::dynamic_color::color_spec_2021::tertiary_palette
+<material_colors::temperature::TemperatureCache>::new
+<material_colors::temperature::TemperatureCache>::analogous_generic::<3, 6>
+<material_colors::temperature::TemperatureCache>::raw_temperature
+material_colors::temperature::introsort_slice
+material_colors::dynamic_color::color_spec_2021::primary_palette
+material_colors::dynamic_color::color_spec_2021::neutral_palette
+<material_colors::dynamic_color::color_spec_2021::ColorSpec2021 as material_colors::dynamic_color::color_spec::ColorSpec>::get_neutral_variant_palette
+<material_colors::dynamic_color::color_spec_2021::ColorSpec2021 as material_colors::dynamic_color::color_spec::ColorSpec>::get_secondary_palette
+<material_colors::dynamic_color::color_spec_2021::ColorSpec2021 as material_colors::dynamic_color::color_spec::ColorSpec>::get_tertiary_palette
+<material_colors::dynamic_color::color_spec_2021::ColorSpec2021 as material_colors::dynamic_color::color_spec::ColorSpec>::get_primary_palette
+<material_colors::dynamic_color::color_spec_2021::ColorSpec2021 as material_colors::dynamic_color::color_spec::ColorSpec>::get_neutral_palette
+<material_colors::dynamic_color::color_spec_2021::ColorSpec2021 as material_colors::dynamic_color::color_spec::ColorSpec>::get_error_palette
+<material_colors::score::Score>::score
+<alloc::raw_vec::RawVec<material_colors::hct::Hct>>::grow_one
+core::slice::sort::stable::tiny::mergesort::<material_colors::score::ScoredHCT, <[material_colors::score::ScoredHCT]>::sort_by<<material_colors::score::Score>::score::{closure#0}>::{closure#0}>
+<alloc::raw_vec::RawVec<material_colors::score::ScoredHCT>>::grow_one
+core::slice::sort::stable::merge::merge::<material_colors::score::ScoredHCT, <[material_colors::score::ScoredHCT]>::sort_by<<material_colors::score::Score>::score::{closure#0}>::{closure#0}>
+material_colors::blend::harmonize
+<material_colors::dynamic_color::dynamic_scheme::DynamicScheme>::from_spec
+<material_colors::dynamic_color::dynamic_scheme::DynamicScheme>::spec_palette
+<alloc::vec::Vec<u32>>::reserve
+<alloc::vec::Vec<material_colors::color::Rgb>>::reserve
+<material_colors::scheme::variant::content::SchemeContent>::new
+<material_colors::palette::tonal::TonalPalette>::get_hct
+<alloc::vec::Vec<ratatui_core::text::span::Span> as core::default::Default>::default
+<alloc::vec::Vec<ratatui_core::text::line::Line> as core::default::Default>::default
+<alloc::vec::Vec<ratatui_core::buffer::cell::Cell> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<ratatui_core::text::span::Span> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<alloc::borrow::Cow<str>>
+<alloc::vec::Vec<ratatui_core::text::line::Line> as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<ratatui_core::text::line::Line>
+<alloc::vec::Vec<alloc::string::String> as core::ops::drop::Drop>::drop
+<ratatui_core::buffer::buffer::Buffer>::set_style::<ratatui_core::style::Style>
+<core::iter::adapters::map::Map<core::slice::iter::Iter<ratatui_core::text::span::Span>, <ratatui_core::text::span::Span as unicode_width::UnicodeWidthStr>::width> as core::iter::traits::iterator::Iterator>::fold::<usize, <usize as core::iter::traits::accum::Sum>::sum<core::iter::adapters::map::Map<core::slice::iter::Iter<ratatui_core::text::span::Span>, <ratatui_core::text::span::Span as unicode_width::UnicodeWidthStr>::width>>::{closure#0}>
+<&mut <ratatui_core::text::span::Span>::styled_graphemes<ratatui_core::style::Style>::{closure#0} as core::ops::function::FnMut<(&&str,)>>::call_mut
+<str as ratatui_core::buffer::cell_width::CellWidth>::cell_width
+<ratatui_core::buffer::buffer::Buffer as core::ops::index::IndexMut<(u16, u16)>>::index_mut
+<ratatui_core::buffer::cell::Cell>::set_symbol
+<ratatui_core::buffer::buffer::Buffer>::index_of
+<ratatui_core::buffer::buffer::Buffer>::index_of_opt
+<core::iter::adapters::map::Map<core::str::iter::Chars, <core::iter::adapters::filter::Filter<_, _> as core::iter::traits::iterator::Iterator>::count::to_usize<char, ratatui_core::buffer::cell_width::count_halfwidth_sound_marks::{closure#0}>::{closure#0}> as core::iter::traits::iterator::Iterator>::fold::<usize, <usize as core::iter::traits::accum::Sum>::sum<core::iter::adapters::map::Map<core::str::iter::Chars, <core::iter::adapters::filter::Filter<_, _> as core::iter::traits::iterator::Iterator>::count::to_usize<char, ratatui_core::buffer::cell_width::count_halfwidth_sound_marks::{closure#0}>::{closure#0}>>::{closure#0}>
+<&mut core::str::LinesMap as core::ops::function::FnOnce<(&str,)>>::call_once
+core::ptr::drop_glue::<ratatui_core::text::text::Text>
+<alloc::raw_vec::RawVec<ratatui_core::text::span::Span>>::grow_one
+<ratatui_core::text::text::Text as core::convert::From<alloc::vec::Vec<ratatui_core::text::line::Line>>>::from
+<ratatui_core::text::line::Line as core::convert::From<ratatui_core::text::span::Span>>::from
+<ratatui_core::text::text::Text as core::convert::From<ratatui_core::text::line::Line>>::from
+<ratatui_core::text::line::Line as core::convert::From<alloc::vec::Vec<ratatui_core::text::span::Span>>>::from
+<alloc::vec::Vec<ratatui_core::text::span::Span> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<ratatui_core::text::span::Span, core::iter::adapters::map::Map<core::str::iter::Lines, <ratatui_core::text::span::Span>::raw<&str>>>>::from_iter
+<alloc::vec::Vec<ratatui_core::text::span::Span>>::extend_desugared::<core::iter::adapters::map::Map<core::str::iter::Lines, <ratatui_core::text::span::Span>::raw<&str>>>
+<alloc::raw_vec::RawVec<ratatui_core::buffer::cell::Cell> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<ratatui_core::text::span::Span> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<ratatui_core::text::line::Line> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<alloc::string::String> as core::ops::drop::Drop>::drop
+<&mut <ratatui_core::text::span::Span>::styled_graphemes<ratatui_core::style::Style>::{closure#1} as core::ops::function::FnOnce<(&str,)>>::call_once
+<alloc::borrow::Cow<str> as core::clone::Clone>::clone
+<ratatui_core::layout::rect::Rect>::bottom
+<ratatui_core::layout::rect::Rect>::right
+<ratatui_core::layout::rect::Rect>::new
+<ratatui_core::layout::rect::Rect>::intersection
+<ratatui_core::text::text::Text>::iter
+<ratatui_core::text::span::Span>::width
+<ratatui_core::text::line::Line>::width
+<ratatui_core::text::line::Line>::right_aligned
+<alloc::vec::Vec<ratatui_core::text::span::Span>>::reserve
+<alloc::vec::Vec<ratatui_core::text::line::Line>>::reserve
+<alloc::vec::Vec<alloc::string::String>>::reserve
+<alloc::vec::Vec<ratatui_core::buffer::cell::Cell>>::extend_with
+<ratatui_core::style::Style>::new
+<ratatui_core::style::Style>::add_modifier
+<ratatui_core::symbols::merge::MergeStrategy>::merge
+<ratatui_core::buffer::cell::Cell as alloc::vec::spec_from_elem::SpecFromElem>::from_elem::<alloc::alloc::Global>
+<ratatui_core::buffer::buffer::Buffer>::empty
+<ratatui_core::buffer::cell::Cell>::symbol
+<ratatui_core::buffer::cell::Cell>::style
+<ratatui_core::buffer::cell::Cell>::reset
+<ratatui_core::buffer::cell::Cell>::merge_symbol
+ratatui_core::text::line::cow_to_spans::<&str>
+alloc::raw_vec::new_cap::<ratatui_core::text::span::Span>
+alloc::raw_vec::new_cap::<ratatui_core::text::line::Line>
+<ratatui_core::text::span::Span>::styled::<&str, ratatui_core::style::Style>
+<ratatui_core::text::span::Span>::raw::<&str>
+<ratatui_core::text::span::Span>::styled_graphemes::<ratatui_core::style::Style>
+<ratatui_core::style::Style>::patch::<ratatui_core::style::Style>
+<ratatui_core::buffer::cell::Cell>::set_style::<ratatui_core::style::Style>
+<alloc::vec::Vec<&ratatui_core::text::line::Line> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&ratatui_core::text::line::Line, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<core::iter::adapters::filter::Filter<core::slice::iter::Iter<(core::option::Option<ratatui_widgets::block::TitlePosition>, ratatui_core::text::line::Line)>, <ratatui_widgets::block::Block>::filtered_titles::{closure#0}>, <ratatui_widgets::block::Block>::filtered_titles::{closure#1}>, <ratatui_widgets::block::Block>::filtered_titles::{closure#2}>>>::from_iter
+<alloc::vec::Vec<(core::option::Option<ratatui_widgets::block::TitlePosition>, ratatui_core::text::line::Line)> as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<u64> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<ratatui_core::text::span::Span> as core::clone::Clone>::clone
+<&ratatui_widgets::block::Block as ratatui_core::widgets::widget::Widget>::render
+<ratatui_widgets::block::Block>::render_title_position
+<ratatui_widgets::block::Block>::titles_area
+<ratatui_widgets::paragraph::Paragraph as ratatui_core::widgets::widget::Widget>::render
+<&ratatui_widgets::paragraph::Paragraph as ratatui_core::widgets::widget::Widget>::render
+core::ptr::drop_glue::<ratatui_widgets::block::Block>
+core::ptr::drop_glue::<core::option::Option<ratatui_widgets::block::shadow::Shadow>>
+<ratatui_widgets::reflow::LineTruncator<core::iter::adapters::skip::Skip<core::iter::adapters::map::Map<core::slice::iter::Iter<ratatui_core::text::line::Line>, <ratatui_widgets::paragraph::Paragraph>::render_paragraph::{closure#0}>>, core::iter::adapters::flatten::FlatMap<core::slice::iter::Iter<ratatui_core::text::span::Span>, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<unicode_segmentation::grapheme::Graphemes, <ratatui_core::text::span::Span>::styled_graphemes<ratatui_core::style::Style>::{closure#0}>, <ratatui_core::text::span::Span>::styled_graphemes<ratatui_core::style::Style>::{closure#1}>, <ratatui_core::text::line::Line>::styled_graphemes<ratatui_core::style::Style>::{closure#0}>> as ratatui_widgets::reflow::LineComposer>::next_line
+ratatui_widgets::paragraph::render_line
+<&mut <ratatui_widgets::paragraph::Paragraph>::render_paragraph::{closure#0} as core::ops::function::FnOnce<(&ratatui_core::text::line::Line,)>>::call_once
+<core::iter::adapters::flatten::FlatMap<core::slice::iter::Iter<ratatui_core::text::span::Span>, core::iter::adapters::map::Map<core::iter::adapters::filter::Filter<unicode_segmentation::grapheme::Graphemes, <ratatui_core::text::span::Span>::styled_graphemes<ratatui_core::style::Style>::{closure#0}>, <ratatui_core::text::span::Span>::styled_graphemes<ratatui_core::style::Style>::{closure#1}>, <ratatui_core::text::line::Line>::styled_graphemes<ratatui_core::style::Style>::{closure#0}> as core::iter::traits::iterator::Iterator>::next
+<alloc::raw_vec::RawVec<ratatui_core::text::grapheme::StyledGrapheme>>::grow_one
+<ratatui_core::buffer::buffer::Buffer as core::ops::index::IndexMut<ratatui_core::layout::position::Position>>::index_mut
+<ratatui_widgets::block::Block as ratatui_core::widgets::widget::Widget>::render
+<alloc::raw_vec::RawVec<u64> as core::ops::drop::Drop>::drop
+<ratatui_widgets::block::Block>::new
+<ratatui_widgets::block::Block>::bordered
+alloc::raw_vec::new_cap::<u64>
+alloc::vec::from_elem::<u64>
+<str>::trim_matches::<<char>::is_whitespace>
+<[u8]>::starts_with
+<str>::starts_with::<char>
+<str>::starts_with::<&str>
+<rustix::timespec::Timespec as core::convert::TryFrom<core::time::Duration>>::try_from
+rustix::backend::termios::syscalls::tcsetattr
+rustix::backend::termios::syscalls::tcgetpgrp
+rustix::backend::termios::syscalls::tcgetattr
+rustix::backend::termios::syscalls::isatty
+rustix::backend::termios::syscalls::tcgetwinsize
+rustix::backend::io::syscalls::read
+<rustix::timespec::Timespec>::as_c_int_millis
+<alloc::vec::Vec<u8> as core::default::Default>::default
+alloc::str::join_generic_copy::<str, u8, alloc::string::String>
+<core::hash::sip::Hasher<core::hash::sip::Sip13Rounds> as core::hash::Hasher>::write
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::string::String>
+core::slice::index::range::<core::ops::range::RangeFull>
+hashbrown::map::make_hash::<alloc::string::String, std::hash::random::RandomState>
+<[alloc::string::String]>::join::<&str>
+<hashbrown::map::HashMap<alloc::string::String, alloc::string::String, std::hash::random::RandomState>>::insert
+<hashbrown::raw::RawTableInner>::new_uninitialized::<alloc::alloc::Global>
+<hashbrown::map::HashMap<alloc::string::String, alloc::string::String, std::hash::random::RandomState>>::with_hasher
+<alloc::vec::Vec<u16>>::reserve
+<hashbrown::raw::RawTable<(alloc::string::String, alloc::string::String)>>::reserve::<hashbrown::map::make_hasher<alloc::string::String, alloc::string::String, std::hash::random::RandomState>::{closure#0}>
+std::sys::io::error::unix::decode_error_kind
+signal_hook::low_level::pipe::register_raw
+signal_hook_registry::register::<signal_hook::low_level::pipe::register_raw::{closure#0}>
+signal_hook::flag::register
+signal_hook_registry::register::<signal_hook::flag::register::{closure#0}>
+signal_hook::flag::register_conditional_default
+signal_hook_registry::register::<signal_hook::flag::register_conditional_default::{closure#1}>
+<alloc::vec::Vec<(i32, signal_hook_registry::Slot)> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<(signal_hook_registry::ActionId, alloc::rcs::arc::Arc<dyn for<'a> core::ops::function::Fn<(&'a libc::unix::bsd::apple::siginfo_t,), Output = ()> + core::marker::Sync + core::marker::Send>)> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<(i32, signal_hook_registry::Slot)> as core::clone::Clone>::clone
+<alloc::vec::Vec<(signal_hook_registry::ActionId, alloc::rcs::arc::Arc<dyn for<'a> core::ops::function::Fn<(&'a libc::unix::bsd::apple::siginfo_t,), Output = ()> + core::marker::Sync + core::marker::Send>)> as core::clone::Clone>::clone
+<alloc::raw_vec::RawVec<(i32, signal_hook_registry::Slot)>>::grow_one
+<alloc::raw_vec::RawVec<(signal_hook_registry::ActionId, alloc::rcs::arc::Arc<dyn for<'a> core::ops::function::Fn<(&'a libc::unix::bsd::apple::siginfo_t,), Output = ()> + core::marker::Sync + core::marker::Send>)>>::grow_one
+<signal_hook_registry::half_lock::WriteGuard<signal_hook_registry::SignalData>>::store
+<signal_hook_registry::GlobalData>::ensure
+<std::sync::once::Once>::call_once::<<signal_hook_registry::GlobalData>::ensure::{closure#0}>::{closure#0}
+<signal_hook_registry::vec_map::VecMap<i32, signal_hook_registry::Slot>>::get_mut
+<signal_hook_registry::vec_map::VecMap<signal_hook_registry::ActionId, alloc::rcs::arc::Arc<dyn for<'a> core::ops::function::Fn<(&'a libc::unix::bsd::apple::siginfo_t,), Output = ()> + core::marker::Sync + core::marker::Send>>>::insert
+signal_hook_registry::register_unchecked_impl
+signal_hook_registry::register_sigaction_impl
+<hashbrown::raw::TableLayout>::calculate_layout_for
+<alloc::alloc::Global as core::alloc::Allocator>::allocate
+<alloc::raw_vec::RawVec<u32> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<usize> as core::ops::drop::Drop>::drop
+<alloc::raw_vec::RawVec<&str> as core::ops::drop::Drop>::drop
+<std::thread::local::LocalKey<core::cell::Cell<(u64, u64)>>>::with::<<std::hash::random::RandomState>::new::{closure#0}, std::hash::random::RandomState>
+<alloc::raw_vec::RawVecInner>::reserve
+<alloc::vec::Vec<usize>>::reserve
+core::ptr::swap_nonoverlapping_bytes::swap_nonoverlapping_chunks::<8>
+hashbrown::alloc::inner::do_alloc::<alloc::alloc::Global>
+<std::sys::sync::rwlock::queue::RwLock>::read
+std::sys::pal::unix::cvt::<isize>
+std::sys::io::error::unix::is_interrupted
+<alloc::rcs::arc::Arc<std::thread::thread::Inner, std::alloc::System>>::drop_slow
+core::ptr::drop_glue::<alloc::ffi::c_str::CString>
+<std::sys::sync::mutex::pthread::Mutex as core::ops::drop::Drop>::drop
+core::ptr::drop_glue::<alloc::boxed::Box<std::sys::pal::unix::sync::mutex::Mutex>>
+<alloc::vec::Vec<u8> as core::io::write::Write>::write_fmt
+core::io::write::default_write_fmt::<alloc::vec::Vec<u8>>
+<core::io::write::default_write_fmt::Adapter<alloc::vec::Vec<u8>> as core::fmt::Write>::write_str
+<std::sys::pal::unix::sync::mutex::Mutex>::init
+<std::sys::pal::unix::sync::mutex::AttrGuard as core::ops::drop::Drop>::drop
+std::env::current_dir
+<std::path::Path>::_strip_prefix
+std::path::iter_after::<std::path::Components, std::path::Components>
+<std::path::Components>::as_path
+<std::path::Components>::parse_next_component
+<std::path::Components>::parse_next_component_back
+<std::path::Components as core::iter::traits::iterator::Iterator>::next
+<std::path::Component as core::cmp::PartialEq>::eq
+std::thread::current::current_os_id
+<std::sync::poison::mutex::Mutex<()>>::lock
+std::sys::thread_local::destructors::list::register
+std::sys::thread_local::guard::apple::enable::run_dtors
+<alloc::raw_vec::RawVec<(*mut u8, unsafe extern "C" fn(*mut u8)), std::alloc::System>>::try_reserve
+<alloc::raw_vec::RawVecInner<std::alloc::System>>::grow_amortized
+<alloc::raw_vec::RawVecInner<std::alloc::System>>::deallocate
+std::panicking::catch_unwind::<(), std::rt::thread_cleanup::{closure#0}>
+std::thread::current::current_or_unnamed
+<std::thread::thread::Thread>::new
+<std::thread::thread::Thread>::set_os_id_to_current
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<u64>>::initialize<<std::sync::once_lock::OnceLock<u64>>::get_or_init<<std::sync::once_lock::OnceLock<u64>>::try_insert::{closure#0}>::{closure#0}, !>::{closure#0}>
+<std::sys::sync::once::queue::WaiterQueue as core::ops::drop::Drop>::drop
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<u64>>::initialize<<std::sync::once_lock::OnceLock<u64>>::get_or_init<<std::sync::once_lock::OnceLock<u64>>::try_insert::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+<std::thread::thread::thread_name_string::ThreadNameString as core::convert::From<alloc::string::String>>::from
+<alloc::rcs::arc::Arc<core::mem::maybe_uninit::MaybeUninit<std::thread::thread::Inner>>>::allocate_for_layout::<<alloc::rcs::arc::Arc<std::thread::thread::Inner, std::alloc::System>>::new_uninit_in::{closure#0}, <*mut u8>::cast<alloc::rcs::arc::ArcInner<core::mem::maybe_uninit::MaybeUninit<std::thread::thread::Inner>>>>
+<alloc::string::String as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl
+std::fs::read::inner
+<std::fs::OpenOptions>::_open
+<std::sys::fs::unix::File>::file_attr
+alloc::io::read::default_read_to_end::<std::fs::File>
+alloc::io::read::default_read_to_end::small_probe_read::<std::fs::File>
+<std::sys::fd::unix::FileDesc>::read_buf
+std::sys::pal::unix::cvt::<i32>
+<std::sys::fs::unix::File>::open_c
+<std::sys::fs::unix::OpenOptions>::get_access_mode
+<std::sys::fs::unix::OpenOptions>::get_creation_mode
+std::sys::fs::unix::stat
+<std::io::stdio::StdoutLock as core::io::write::Write>::write_all
+<alloc::io::buffered::linewritershim::LineWriterShim<std::io::stdio::StdoutRaw> as core::io::write::Write>::write_all
+<alloc::io::buffered::linewritershim::LineWriterShim<std::io::stdio::StdoutRaw>>::flush_if_completed_line
+<alloc::io::buffered::bufwriter::BufWriter<std::io::stdio::StdoutRaw>>::flush_buf
+<std::io::stdio::StdoutRaw as core::io::write::Write>::write
+<std::fs::File as core::io::write::Write>::write_all
+<std::thread::spawnhook::SPAWN_HOOKS::{K#0}::{closure#0} as core::ops::function::FnOnce<(core::option::Option<&mut core::option::Option<core::cell::Cell<std::thread::spawnhook::SpawnHooks>>>,)>>::call_once
+std::sys::thread_local::native::eager::destroy::<core::cell::Cell<std::thread::spawnhook::SpawnHooks>>
+core::ptr::drop_glue::<std::thread::spawnhook::SpawnHooks>
+<std::thread::spawnhook::SpawnHooks as core::ops::drop::Drop>::drop
+<alloc::vec::into_iter::IntoIter<std::ffi::os_str::OsString> as core::ops::drop::Drop>::drop
+<std::path::Components as core::iter::traits::double_ended::DoubleEndedIterator>::next_back
+<std::sync::poison::rwlock::RwLockReadGuard<()> as core::ops::drop::Drop>::drop
+<std::io::stdio::StdoutLock as core::io::write::Write>::write
+<alloc::io::buffered::linewritershim::LineWriterShim<std::io::stdio::StdoutRaw> as core::io::write::Write>::write
+<std::io::stdio::StdoutLock as core::io::write::Write>::flush
+<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>::lock
+<&std::io::stdio::Stdout as core::io::write::Write>::write_all
+<&std::io::stdio::Stdout as core::io::write::Write>::write
+<&std::io::stdio::Stdout as core::io::write::Write>::flush
+<alloc::vec::into_iter::IntoIter<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>> as core::ops::drop::Drop>::drop
+<std::io::stdio::Stdout as core::io::write::Write>::write_all
+<std::io::stdio::Stdout as core::io::write::Write>::write
+<std::io::stdio::Stdout as core::io::write::Write>::flush
+<core::pin::Pin<&std::sys::pal::unix::sync::mutex::Mutex> as core::ops::deref::Deref>::deref
+<std::sys::pal::unix::stack_overflow::Handler as core::ops::drop::Drop>::drop
+std::sys::pal::unix::stack_overflow::thread_info::spin_lock_in_setup
+<alloc::collections::btree::map::BTreeMap<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::remove_entry::<usize>
+core::ptr::drop_glue::<std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>
+<alloc::collections::btree::map::entry::OccupiedEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::remove_kv
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo, alloc::collections::btree::node::marker::LeafOrInternal>, alloc::collections::btree::node::marker::KV>>::remove_kv_tracking::<<alloc::collections::btree::map::entry::OccupiedEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::remove_kv::{closure#0}, alloc::alloc::Global>
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::remove_kv::{closure#0}, alloc::alloc::Global>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo, alloc::collections::btree::node::marker::LeafOrInternal>>::choose_parent_kv
+<std::path::Path>::to_path_buf
+<std::path::PathBuf>::_push
+std::env::home_dir
+std::sys::env::unix::getenv
+std::fs::read::<std::path::PathBuf>
+<std::os::fd::owned::BorrowedFd>::try_clone_to_owned
+<alloc::vec::Vec<u8> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u8, core::iter::adapters::map::Map<core::slice::iter::Iter<u8>, <[u8]>::to_ascii_lowercase::{closure#0}>>>::from_iter
+<alloc::vec::Vec<u8>>::extend_trusted::<core::iter::adapters::map::Map<core::slice::iter::Iter<u8>, <[u8]>::to_ascii_lowercase::{closure#0}>>
+<std::time::Instant as core::ops::arith::Add<core::time::Duration>>::add
+<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send> as core::ops::function::FnOnce<()>>::call_once
+<std::fs::DirBuilder as std::os::unix::fs::DirBuilderExt>::mode
+<alloc::raw_vec::RawVec<u16> as core::ops::drop::Drop>::drop
+<std::sys::fd::unix::FileDesc as std::os::fd::owned::AsFd>::as_fd
+<std::time::Instant as core::ops::arith::Sub>::sub
+<std::sys::pal::unix::time::Timespec>::sub_timespec
+<std::sys::net::connection::socket::unix::Socket as std::os::fd::owned::AsFd>::as_fd
+<std::path::Display as core::fmt::Display>::fmt
+<std::sys::thread::unix::Thread as core::ops::drop::Drop>::drop
+<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::mutex::Mutex> as core::ops::drop::Drop>::drop
+<core::mem::drop_guard::DropGuard<core::pin::Pin<&std::sys::helpers::c_opaque::COpaque<libc::new::apple::libpthread::sys::_pthread::_pthread_types::pthread_attr_t>>, <std::sys::thread::unix::Thread>::new::{closure#0}> as core::ops::drop::Drop>::drop
+<std::fs::OpenOptions as std::os::unix::fs::OpenOptionsExt>::mode
+<std::fs::OpenOptions as std::os::unix::fs::OpenOptionsExt>::custom_flags
+<&mut alloc::vec::into_iter::IntoIter<std::ffi::os_str::OsString> as core::iter::traits::exact_size::ExactSizeIterator>::len
+<alloc::vec::Vec<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>, core::iter::adapters::map::Map<core::iter::sources::successors::Successors<&std::thread::spawnhook::SpawnHook, std::thread::spawnhook::run_spawn_hooks::{closure#1}>, std::thread::spawnhook::run_spawn_hooks::{closure#2}>>>::from_iter
+<alloc::vec::Vec<u8> as alloc::vec::spec_from_iter::SpecFromIter<u8, core::iter::adapters::map::Map<core::slice::iter::Iter<u8>, <[u8]>::to_ascii_lowercase::{closure#0}>>>::from_iter
+<alloc::vec::Vec<&std::path::Path>>::extend_desugared::<core::iter::adapters::take::Take<std::path::Ancestors>>
+<std::path::Path>::parent
+std::sys::random::apple::fill_bytes
+std::env::var::inner
+core::ptr::drop_glue::<std::env::VarError>
+std::fs::read_to_string::inner
+<std::sys::thread::unix::Thread>::new::thread_start
+std::sys::thread::unix::set_name
+std::sys::pal::unix::stack_overflow::handler_signal::make_handler
+std::sys::pal::unix::stack_overflow::handler_signal::get_stack_start
+std::sys::pal::unix::stack_overflow::thread_info::set_current_info
+std::thread::current::try_with_current::<std::thread::current::with_current_name<std::sys::pal::unix::stack_overflow::thread_info::set_current_info::{closure#0}, core::option::Option<alloc::boxed::Box<str>>>::{closure#0}, core::option::Option<alloc::boxed::Box<str>>>
+<alloc::collections::btree::map::BTreeMap<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::insert
+<alloc::collections::btree::map::BTreeMap<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::entry
+<alloc::collections::btree::map::entry::VacantEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::insert_entry
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::insert_recursing::<alloc::alloc::Global, <alloc::collections::btree::map::entry::VacantEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::insert_entry::{closure#0}>
+<alloc::boxed::Box<alloc::collections::btree::node::LeafNode<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>>::new_uninit_in
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::insert::<alloc::alloc::Global>
+<std::sys::sync::rwlock::queue::RwLock>::write
+std::thread::spawnhook::run_spawn_hooks
+std::sys::random::hashmap_random_keys
+std::sys::fs::metadata
+std::io::stdio::stdout
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::stdout::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+<alloc::io::buffered::bufwriter::BufWriter<std::io::stdio::StdoutRaw>>::with_capacity
+std::panicking::take_hook
+<std::sync::nonpoison::rwlock::RwLock<std::panicking::Hook>>::replace
+std::panicking::set_hook
+std::env::args_os
+std::rt::lang_start_internal
+std::panicking::catch_unwind::<isize, std::rt::lang_start_internal::{closure#0}>
+<std::path::PathBuf>::pop
+<std::path::PathBuf>::_set_file_name
+<std::path::Path>::file_name
+<std::sys::fs::unix::DirBuilder>::mkdir
+<std::fs::OpenOptions>::truncate
+<std::fs::OpenOptions>::create
+<std::fs::OpenOptions>::write
+<std::fs::OpenOptions>::read
+<std::fs::OpenOptions>::new
+<std::sys::net::connection::socket::unix::Socket>::set_nonblocking
+<std::sys::net::connection::socket::unix::Socket>::new_pair
+<std::os::unix::net::stream::UnixStream>::try_clone
+<std::os::unix::net::stream::UnixStream>::pair
+<std::os::unix::net::stream::UnixStream>::set_nonblocking
+<std::thread::spawnhook::ChildSpawnHooks>::inherit_and_run
+<std::thread::local::LocalKey<core::cell::Cell<std::thread::spawnhook::SpawnHooks>>>::initialize_with::<<std::thread::local::LocalKey<core::cell::Cell<std::thread::spawnhook::SpawnHooks>>>::set::{closure#0}, ()>
+<alloc::vec::Vec<u8>>::is_empty
+<std::fs::DirBuilder>::_create
+<std::path::Path>::is_dir
+<std::sys::pal::unix::time::Timespec>::now
+<std::time::SystemTime>::now
+<std::time::SystemTime>::duration_since
+<std::fs::File>::options
+<std::path::Path>::_with_file_name
+<std::path::Path>::is_absolute
+<std::sys::thread::unix::Thread>::join
+<std::sys::thread::unix::Thread>::new
+<std::sys::pal::unix::sync::mutex::Mutex>::unlock
+<std::sys::pal::unix::sync::mutex::Mutex>::lock
+<std::sys::sync::condvar::pthread::Condvar>::new
+<std::sys::sync::condvar::pthread::Condvar>::wait_timeout
+<std::sync::poison::condvar::Condvar>::notify_one
+<std::sync::poison::condvar::Condvar>::notify_all
+<std::thread::builder::Builder>::name
+<std::thread::scoped::ScopeData>::increment_num_running_threads
+<std::thread::scoped::ScopeData>::decrement_num_running_threads
+<std::thread::id::ThreadId>::new
+<std::time::Instant>::now
+<std::time::Instant>::saturating_duration_since
+<std::time::Instant>::checked_duration_since
+<std::time::Instant>::checked_add
+std::env::var_os::<&str>
+std::env::var::<&str>
+std::fs::metadata::<&std::path::Path>
+<std::fs::OpenOptions>::open::<&str>
+<std::fs::OpenOptions>::open::<&std::path::Path>
+<std::path::Path>::join::<&str>
+<std::path::Path>::new::<str>
+<std::path::Path>::new::<std::ffi::os_str::OsString>
+<unicode_segmentation::grapheme::GraphemeCursor>::grapheme_category
+compiler_builtins::int::specialized_div_rem::u128_div_rem
+___udivti3
+<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+<alloc::raw_vec::RawVecInner>::finish_grow
+core::io::error::os_functions::set_functions::set_functions_inner
+<hashbrown::raw::RawTable<(alloc::string::String, lm2_ui::config::timeline::ToolKind)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, lm2_ui::config::timeline::ToolKind, std::hash::random::RandomState>::{closure#0}>
+<hashbrown::raw::RawTable<(alloc::string::String, lm2_ui::config::timeline::Body)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, lm2_ui::config::timeline::Body, std::hash::random::RandomState>::{closure#0}>
+<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<lm2_ui::config::Texts>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<lm2_ui::config::Texts>>>::get_or_init<<lm2_ui::config::Config>::text::{closure#0}>::{closure#0}, !>
+<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Sync + core::marker::Send>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::boxed::Box<dyn core::any::Any + core::marker::Sync + core::marker::Send>>>::get_or_init<lm2_ui::config::later::init::{closure#0}>::{closure#0}, !>
+<std::sync::once_lock::OnceLock<rustix::pid::Pid>>::initialize::<<std::sync::once_lock::OnceLock<rustix::pid::Pid>>::get_or_init<rustix::process::id::getpgrp>::{closure#0}, !>
+<std::sync::once_lock::OnceLock<lm2_ui::local::probe::Probe>>::initialize::<<std::sync::once_lock::OnceLock<lm2_ui::local::probe::Probe>>::get_or_init<lm2_ui::local::probe::probe::{closure#0}>::{closure#0}, !>
+<std::sync::once_lock::OnceLock<rustix::termios::types::Termios>>::initialize::<<std::sync::once_lock::OnceLock<rustix::termios::types::Termios>>::get_or_init<<std::sync::once_lock::OnceLock<rustix::termios::types::Termios>>::try_insert::{closure#0}>::{closure#0}, !>
+<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<core::sync::atomic::Atomic<bool>>>>::initialize::<<std::sync::once_lock::OnceLock<alloc::rcs::arc::Arc<core::sync::atomic::Atomic<bool>>>>::get_or_init<<lm2_ui::term::front::Doors>::install::{closure#0}>::{closure#0}, !>
+<std::sync::once_lock::OnceLock<core::option::Option<std::os::fd::owned::OwnedFd>>>::initialize::<<std::sync::once_lock::OnceLock<core::option::Option<std::os::fd::owned::OwnedFd>>>::get_or_init<lm2_ui::term::terminal::soon_tty>::{closure#0}, !>
+<hashbrown::raw::RawTable<usize>>::reserve_rehash::<indexmap::inner::get_hash<material_colors::color::Rgb, u32>::{closure#0}>
+<once_cell::race::once_box::OnceBox<[[u64; 4]; 2]>>::init::<<once_cell::race::once_box::OnceBox<_>>::get_or_init::Void, <once_cell::race::once_box::OnceBox<[[u64; 4]; 2]>>::get_or_init<ahash::random_state::get_fixed_seeds::{closure#0}>::{closure#0}>
+<hashbrown::raw::RawTable<usize>>::reserve_rehash::<indexmap::inner::get_hash<material_colors::color::Rgb, material_colors::color::Rgb>::{closure#0}>
+<hashbrown::raw::RawTable<(alloc::string::String, alloc::string::String)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, alloc::string::String, std::hash::random::RandomState>::{closure#0}>
+<std::sys::thread_local::native::lazy::Storage<core::cell::Cell<(u64, u64)>, !>>::get_or_init_slow::<<std::hash::random::RandomState>::new::KEYS::{K#0}::{closure#1}::{closure#0}>
+<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::mutex::Mutex>>::initialize::<<std::sys::sync::mutex::pthread::Mutex>::get::{closure#0}>
+<alloc::raw_vec::RawVecInner<std::alloc::System>>::finish_grow
+std::thread::current::init_current
+<std::sys::sync::once::queue::Once>::call
+<alloc::io::buffered::bufwriter::BufWriter<std::io::stdio::StdoutRaw>>::write_cold
+<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::initialize::<<std::sync::once_lock::OnceLock<std::sync::reentrant_lock::ReentrantLock<core::cell::RefCell<alloc::io::buffered::linewriter::LineWriter<std::io::stdio::StdoutRaw>>>>>::get_or_init<std::io::stdio::stdout::{closure#0}>::{closure#0}, !>
+<std::sys::sync::once_box::OnceBox<std::sys::pal::unix::sync::condvar::Condvar>>::initialize::<<std::sys::sync::condvar::pthread::Condvar>::get::{closure#0}>
+core::ptr::drop_glue::<lm2_ui::ui::live::Pulse>
+<lm2_ui::app::App>::tick
+lm2_ui::run::inside::back
+<&mut alloc::vec::Vec<ratatui_core::buffer::cell::Cell> as core::iter::traits::collect::IntoIterator>::into_iter

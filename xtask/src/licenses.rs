@@ -1,21 +1,25 @@
-//! 门禁的「许可证」一项（照 Miyu 仓库 `xtask/src/licenses.rs` 搬的）：仓库是 AGPL-3.0-or-later，发布的
-//! 平台上用得到的第三方依赖，许可证都要能和它合在一起发。照每个包 `license` 里的 SPDX 表达式算，自己算，不加依赖。
+//! 门禁的「许可证」一项（照 Miyu 仓库 `xtask/src/licenses.rs` 搬的，`cargo xtask licenses`，`tools/gate.py` 第 8 条）：本项目的许可证
+//! 照 `Cargo.toml` 的 `license`（AGPL-3.0-or-later，2026-12-09 项目主人定），发布的平台上用得到的第三方依赖
+//! （开发依赖也算），许可证都要能和它合在一起发。下面能用的那张表对 AGPL-3.0 的两种写法都成立。照每个包 `license` 里的 SPDX
+//! 表达式算，自己算，不加依赖。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
 
-use serde_json::Value;
+use crate::Workspace;
+use crate::json::Value;
 
-/// 发布的平台：三份发行目标（`docs/00-设计.md` 第二节「平台」，LM-7）。原来只有 `x86_64-unknown-linux-gnu`；glibc 动态的那一份
-/// 不再发，依赖和 musl 的一样（LM-6 量过），不另算。
-pub const PLATFORMS: [&str; 3] = [
-    "x86_64-unknown-linux-musl",
-    "aarch64-unknown-linux-musl",
-    "aarch64-apple-darwin",
+/// 发布的平台：五份发行目标（[`crate::build::RELEASES`]，连 Android 的两份）。
+pub const PLATFORMS: [&str; 5] = [
+    crate::build::RELEASES[0].0,
+    crate::build::RELEASES[1].0,
+    crate::build::RELEASES[2].0,
+    crate::build::RELEASES[3].0,
+    crate::build::RELEASES[4].0,
 ];
 
-/// 能和 AGPL-3.0-or-later 合在一起发的许可证。
+/// 能和 AGPL-3.0（`-only`、`-or-later` 都一样）合在一起发的许可证。
 const ALLOWED: [&str; 14] = [
     "MIT",
     "Apache-2.0",
@@ -54,12 +58,13 @@ pub fn check(root: &Path, cargo: &str) -> Vec<String> {
             Err(e) => problems.push(format!("跑不了 cargo metadata（{platform}）：{e}")),
         }
     }
-    problems.extend(judge(&found));
+    let ours = Workspace::get().map_or_else(|_| "本项目的许可证".to_owned(), |w| w.license.clone());
+    problems.extend(judge(&found, &ours));
     problems
 }
 
 /// 每个包说一句：许可证不能用的、没写的。同一个包在几个平台上都有，只说一次，写上是哪几个平台。
-pub(crate) fn judge(found: &[(Package, &str)]) -> Vec<String> {
+pub(crate) fn judge(found: &[(Package, &str)], ours: &str) -> Vec<String> {
     let mut platforms: BTreeMap<&Package, BTreeSet<&str>> = BTreeMap::new();
     for (package, platform) in found {
         platforms.entry(package).or_default().insert(platform);
@@ -71,7 +76,7 @@ pub(crate) fn judge(found: &[(Package, &str)]) -> Vec<String> {
         match &package.license {
             None => problems.push(format!("{head}：没写 license，要人看过")),
             Some(license) if !allowed(license) => {
-                problems.push(format!("{head}：{license} 和 AGPL-3.0-or-later 合不到一起"));
+                problems.push(format!("{head}：{license} 和 {ours} 合不到一起"));
             }
             Some(_) => {}
         }
@@ -96,7 +101,7 @@ pub(crate) fn metadata(root: &Path, cargo: &str, platform: &str) -> Result<Value
         let said = String::from_utf8_lossy(&output.stderr);
         return Err(said.lines().next().unwrap_or_default().to_string());
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+    Value::parse(&output.stdout)
 }
 
 /// 从 `cargo metadata` 的输出里取：依赖图里用得到的包，去掉工作区自己的。

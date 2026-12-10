@@ -22,6 +22,11 @@ While background commands are running, the middle of the footer shows `Backgroun
 
 By default a background command may run for at most 30 minutes; after that it is stopped and the AI is told. Change the limit under `Longest background command` on the `General` page of `/config`; the maximum is 2 hours.
 
+Background output is kept in the session's folder, with two limits:
+
+- When one command's output goes over 100 MiB, the command is stopped and the panel shows ` (stopped: output too large)`.
+- When all background output of one session together goes over 500 MiB, LiteMiyu deletes the output of the commands that ended first; a deleted one shows `Output deleted: this session's background output went over its total limit`.
+
 > Background commands belong to the window. When you close the LiteMiyu window, any that are still running stop too. With shell integration they belong to the terminal; see [Using LiteMiyu in your shell](shell.md#background-commands-loops-and-reports).
 
 ## Subagents
@@ -42,14 +47,39 @@ Once subagents are working, rows appear below the input box:
 ```
 
 - There is one row per subagent, showing its name, what it is doing (`Thinking`, `Replying`, `Done`) and the elapsed time.
-- With an empty input box, press `↓` to move focus to the rows, select a subagent and press `Enter`: the conversation switches to that subagent's, and the top right of the input box shows `Subagent · <name>`. Select `Main session` and press `Enter` to switch back.
+- The elapsed time counts from when the subagent was started, and the token count is everything it has used. Both carry on from where they were when you switch to another session and back, or close LiteMiyu and reopen the session with `-s`. For a subagent that has finished, the time stops when it finished. If you switch into a finished subagent and send it a message, it shows as running while it answers; once it is done and you go back to the main session, its row goes away as usual.
+- When a subagent starts subagents of its own and is not on the path you are viewing, those subagents are not listed one by one; its name is followed by how many of them are running, for example `Team lead（+2）`. A subagent on that path is expanded as described below. There are at most five levels counting the main session: the subagents the main session starts can start subagents three more levels down, and subagents at the bottom level cannot start any.
+
+  ```text
+   ● Main session
+   ○ Team lead（+2）      Thinking      1.2k · 12s
+   ○ Another subagent（+1） Running…    2.0k · 30s
+  ```
+
+  When you switch to a subagent, the subagents on the way from the main session to it are expanded and the subagents it started are listed under it as a tree; subagents off that path still show only a count. For example, after switching to `Transport`:
+
+  ```text
+   ○ Main session
+   ○ Team lead            Thinking      1.2k · 12s
+   ├ ○ Venue research     Reading…       800 · 5s
+   │ └ ● Transport        Running…       200 · 1s
+   └ ○ Catering           Thinking       300 · 2s
+   ○ Another subagent（+1） Running…    2.0k · 30s
+  ```
+
+  The `├` and `└` in front of a child sit in the same column as its parent's circle; while the parent has more children below, the rows in between show `│` in that column. In this example `Another subagent` is off the path, so the subagent it started shows only as `（+1）`; to see it, switch to `Another subagent` first. In deep trees the indentation stops after three levels (fewer in narrow windows); deeper rows are not indented further and show their level in front of the circle, for example `5›`.
+- With an empty input box, press `↓` to move focus to the rows, select a subagent and press `Enter` (or click its row): the conversation switches to that subagent's, and the top right of the input box shows `Subagent · <name>`. Select `Main session` and press `Enter` to switch back. Select a subagent and press `x` to stop it, together with the subagents it started; this works at any level.
 - When a subagent finishes, the main session shows a line `● Background task done · <name> · <time>` and the AI goes on to handle its report.
+- When the AI checks on a subagent (the `jobs` tool), it sees what the subagent is doing at that moment: waiting for the model's answer and for how many seconds, which tools it is running, and how many of the AI's messages it has not read yet. A subagent that has finished is described as having reported and being idle. When a subagent's context is very long, the model may take a minute or two to start answering; the subagent is not stuck.
+- When the AI sends a subagent a message (`send_message`), the result says whether the subagent is busy (it reads the message with its next request) or was idle and has been woken by it. A subagent reports back on its own when it finishes, and the report wakes the main session, so the AI does not need to keep checking on it.
+- The AI can read the conversation of a subagent it started, at any level below it, with the `history` tool, by giving the subagent's job ID (such as `j1`) or its session ID. It cannot read subagents started by other sessions.
+- When there are more subagents than the status rows can hold, a row below says `16 more` and a row above says `3 more above`. Move the focus with `↑` and `↓`, turn the mouse wheel over the status rows, or click one of these two rows to see the others. The `Main session` row always stays at the top.
 
 A few things to know:
 
 - A plain subagent sees only the task description the AI gave it, not the main session's conversation. To carry on from the conversation so far, use a fork subagent, described below.
-- Subagents use the same model as the main session, and their cost is included in the main session's cost.
-- A subagent cannot ask you questions. Confirmations for dangerous commands still come to you, and their title says which subagent is asking.
+- By default a subagent uses the same model as the session that started it. The AI can also name a model tier (`@flagship`, `@normal`, `@lite`), and then the subagent uses that tier's model; see [Model tiers](models.md#model-tiers). Whichever model it uses, its cost is included in the main session's cost. When you switch to a subagent, the footer shows its model (a name such as `@lite` for a tier), and the line at the end of each answer shows the model actually used.
+- A subagent cannot ask you questions.
 - `/stop` stops running subagents as well.
 - When you delete the main session with `/delete`, the sessions of the subagents it started are deleted too.
 
@@ -129,7 +159,7 @@ The AI runs it once right away and then sends the same prompt every 5 minutes. W
 /loop keep an eye on CI and tell me the result when it finishes
 ```
 
-Without an interval, the AI decides after each run when to come back (at least 1 minute later). If it considers the job done and schedules no further run, the loop simply ends.
+Without an interval, the AI decides after each run when to come back (at least 1 minute later). If a run ends without the AI scheduling the next one or stopping the loop, the next run happens 25 minutes later; the same applies when a run fails or you interrupt it with `Esc`. The loop ends only when the AI stops it explicitly, when you run `/loop off` or `/stop`, or when you close the window; see [Viewing and stopping](#viewing-and-stopping).
 
 The `/loop` line you typed is shown in the conversation exactly as you typed it, the same way as your other messages, and the AI runs it right away.
 
@@ -139,13 +169,13 @@ The `/loop` line you typed is shown in the conversation exactly as you typed it,
 /loop
 ```
 
-With `/loop` alone and nothing after it, the AI decides both what to do and when to come back, based on what is already in this session. You see `Loop started: the AI decides what to do and when to run next`. As with the previous form, the loop ends when the AI schedules no further run, and the time above the input box disappears.
+With `/loop` alone and nothing after it, the AI decides both what to do and when to come back, based on what is already in this session. You see `Loop started: the AI decides what to do and when to run next`. As with the previous form, when the AI schedules no further run, the next run happens 25 minutes later, and that time is shown above the input box as usual.
 
 Each later run adds one dim line to the conversation with the words the loop handed to the AI, for example `Loop · check the time`. A long line is cut short; click it to read the whole text. A loop started without a prompt shows `Loop · decided by the AI`.
 
 ### Viewing and stopping
 
-While a loop is running, the time of the next run is shown above the input box on the right.
+While a loop is running, the time of the next run is shown above the input box on the right. When you move to another session with `/new` or `/sessions`, the loop keeps running in the background: the `/sessions` list marks that session `Running in the background` while a run is in progress and `In the background` while it waits for the next one (`Done` once a run has finished there and you have not switched back yet), and when you switch back the time of the next run is shown above the input box as usual.
 
 ### Loops and undo
 

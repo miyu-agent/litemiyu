@@ -1,1 +1,0 @@
-<skill name="{name}" path="{path}">

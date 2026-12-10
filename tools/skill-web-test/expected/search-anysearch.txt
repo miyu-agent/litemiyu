@@ -1,0 +1,13 @@
+Source: AnySearch
+
+1. Installation guide - ArchWiki - Arch Linux
+   https://wiki.archlinux.org/title/Installation_guide
+   This document is a guide for installing Arch Linux using the live system booted from an installation medium made from an official installation ... date: Sep 28, 2026
+
+2. Modern Arch Linux Installation Guide [ Ideal for new users and as inspiration for already familiar user ] : r/archlinux
+   https://www.reddit.com/r/archlinux/comments/17s5ggz/modern_arch_linux_installation_guide_ideal_for/
+   It features the main installation ( terminal only ) with additional steps to configure a graphical environment, video drivers and even gaming, ... sitelinks: About to install arch for the first time, anything I should know before?r/archlinux·90+ comments·2y: https://www.reddit.com/r/archlinux/comments/1e1vefc/about_to_install_arch_for_the_first_time_anything/ I created an Arch Linux installation tutorial that lasts under 2 minutesr/archlinux·7 comments·4mo: https://www.reddit.com/r/archlinux/comments/1uy7cqd/i_created_an_arch_linux_installation_tutorial/
+
+3. Arch Linux Installation Guide [Updated July 2026]
+   https://github.com/silentz/arch-linux-install-guide
+   Section 01: Step-by-step guide of installing Arch Linux on your hardware · Step 01: Downloading Arch Linux image · Step 02: Preparing installation medium.

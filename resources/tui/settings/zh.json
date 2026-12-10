@@ -19,6 +19,7 @@
   "failed": "保存失败：{why}",
   "broken": "config.toml 第 {line} 行第 {column} 列有语法错误：请手动修正后重新打开",
   "bad_value": "「{name}」的值无效",
+  "too_small": "窗口太小，请放大窗口",
   "key_hints": {
     "menu": [
       [
@@ -71,76 +72,56 @@
         "Esc",
         "取消"
       ]
-    ]
-  },
-  "separator": "、",
-  "pools": {
-    "ticks_hints": [
-      [
-        "空格",
-        "勾选"
-      ],
-      [
-        "j/k",
-        "移动"
-      ],
+    ],
+    "sheet": [
       [
         "Enter",
-        "确定"
+        "换行"
+      ],
+      [
+        "Ctrl+G",
+        "外部编辑器"
       ],
       [
         "Esc",
-        "取消"
+        "完成"
       ]
+    ]
+  },
+  "separator": "、",
+  "profile": {
+    "unset": "不设",
+    "other": "其他…",
+    "suggestions": [
+      "简体中文",
+      "繁體中文",
+      "English",
+      "日本語",
+      "한국어",
+      "Français",
+      "Deutsch",
+      "Español",
+      "Português",
+      "Italiano",
+      "Русский",
+      "Tiếng Việt",
+      "ไทย",
+      "Bahasa Indonesia",
+      "العربية"
     ]
   },
   "prompt": {
     "name": "提示词",
-    "description": "每个会话开头交给模型的一段话，用编辑器修改。",
-    "shipped": "内置提示词",
-    "custom": "自定义提示词",
+    "description": "每个会话开头交给模型的一段话。没有改过的是内置的那一份。",
     "blank": "空（不添加任何内容）",
-    "saved": "提示词已保存，新会话开始使用"
-  },
-  "import": {
-    "title": "从 Miyu 导入：勾选要导入的供应商",
-    "by_catalog": "目录中的地址",
-    "key_none": "未设置密钥",
-    "key_found": "已找到密钥",
-    "key_env": "密钥来自环境变量 {name}",
-    "key_missing": "密钥库中没有 {name}，不导入密钥",
-    "key_unread": "无法读取密钥库（{why}），不导入密钥",
-    "taken": "已有同名供应商",
-    "dropped": "{n} 项无效，不导入",
-    "unread": {
-      "denied": "权限不足",
-      "too_big": "超过 1 MiB",
-      "not_utf8": "不是 UTF-8",
-      "broken": "格式错误",
-      "other": "无法读取"
-    },
-    "old_layout": "这是旧版 Miyu 的数据目录（布局 1、2），无法识别，没有导入",
-    "no_config": "Miyu 的数据目录中没有配置文件：{path}",
-    "unreadable": "无法读取 Miyu 的配置：{why}",
-    "empty": "Miyu 的配置中没有供应商",
-    "broken": "Miyu 的配置第 {line} 行第 {column} 列有语法错误，这之前没有供应商",
-    "partly_broken": "Miyu 的配置第 {line} 行第 {column} 列有语法错误，只列出这之前的供应商。",
-    "skipped": "无法识别：{list}",
-    "skipped_item": "{id}（{why}）",
-    "nothing": "Miyu 的配置中没有可导入的供应商：{list}",
-    "bad_name": "ID 格式无效",
-    "no_url": "未设置地址且不在目录中",
-    "none_ticked": "没有勾选供应商，未导入",
-    "clash": "LiteMiyu 中已有 {names}：",
-    "clash_buttons": [
-      "覆盖",
-      "跳过已有的",
-      "取消"
+    "saved": "提示词已保存，新会话开始使用",
+    "saved_opening": "提示词已保存",
+    "builtin": "提示词没有改过，现在用的就是内置的那一份",
+    "reset_ask": [
+      "恢复成内置的提示词？",
+      "你改过的内容会被去掉，以后跟着内置的那一份走"
     ],
-    "cancelled": "已取消导入",
-    "all_taken": "未导入：勾选的供应商都已存在",
-    "done": "已从 Miyu 导入 {n} 个供应商：{names}",
-    "passed": "；已跳过已有的 {names}"
+    "reset": "已恢复成内置的提示词，新会话开始使用"
   },
   "probe": {
     "request": "无法获取模型列表，用 {model} 发送测试请求也失败：{n}",
@@ -172,6 +153,14 @@
     "shipped": "自带",
     "unreadable": "无法读取：{what}",
     "mcp_broken": "config.toml 第 {line} 行的 MCP 服务配置无效（{why}）",
+    "ignored": "config.toml 中的配置项 {key} 无效，已忽略（{why}）",
+    "ignored_why": [
+      "值的类型或取值不符合要求",
+      "名字的写法不符合要求",
+      "没有这个配置项",
+      "没有名为「{name}」的预设",
+      "这个版本不再支持 driver = \"acp\"（把别的 agent 当作模型），这个供应商已停用。请改用普通的供应商；如果想继续使用那个 agent，可以通过提供兼容接口的网关，把它作为普通供应商接入"
+    ],
     "command": "命令 {what}",
     "url": "网址 {what}",
     "tools": "上次获取到 {n} 个工具",
@@ -244,6 +233,16 @@
         "关闭"
       ]
     ],
+    "view_hints": [
+      [
+        "↑/↓",
+        "选择"
+      ],
+      [
+        "空格/Esc",
+        "关闭"
+      ]
+    ],
     "column_hint": [
       "←/→",
       "换列"
@@ -252,8 +251,20 @@
     "groups": [
       "内置工具",
       "MCP 服务",
-      "技能"
+      "技能",
+      "注入环境信息",
+      "记忆"
     ],
+    "facts": [
+      "时间",
+      "工作目录",
+      "会话编号",
+      "模型信息",
+      "Harness 版本",
+      "本机系统",
+      "用户身份"
+    ],
+    "memory": "记忆",
     "empty": [
       "还没有 MCP 服务",
       "还没有技能"
@@ -269,7 +280,8 @@
     "name_taken": "已有同名预设",
     "created": "已新建「{name}」",
     "saved": "已保存",
-    "built_in_fixed": "自带的预设不能删除",
+    "built_in_fixed": "无法删除内置预设。",
+    "built_in_edit": "无法编辑内置预设。",
     "delete_ask": [
       "删除「{name}」？",
       "已开始的会话不受影响",
@@ -280,24 +292,21 @@
   },
   "opening": {
     "steps": [
-      "语言",
       "操作方式",
       "图标",
       "模型",
-      "配色方案"
+      "AI 提示词",
+      "用户身份",
+      "选择预设",
+      "shell 集成"
     ],
-    "language": {
-      "title": "界面语言",
-      "sub": "以后可以在配置界面中修改",
-      "auto": "跟随系统（{name}）"
-    },
     "controls": {
       "title": "你喜欢的操作方式",
-      "sub": "决定列表里怎样移动和搜索，以后可以在配置界面中修改",
+      "sub": "操作方式决定在列表里怎样移动和搜索。",
       "arrows": "方向键",
-      "arrows_note": "↑↓ 上下，打字直接搜",
+      "arrows_note": "用 ↑↓ 移动，直接输入文字搜索",
       "vim": "Vim",
-      "vim_note": "j/k 上下，按 / 搜索"
+      "vim_note": "用 j/k 移动，按 / 开始搜索"
     },
     "icons": {
       "title": "图标",
@@ -307,7 +316,7 @@
     },
     "model": {
       "title": "选择模型供应商",
-      "sub": "选择供应商并填写密钥",
+      "sub": "模型供应商提供 AI 使用的模型。选择一家供应商并填写它的密钥。",
       "found": "已找到密钥",
       "configured": "已配置",
       "other": "其他",
@@ -345,7 +354,7 @@
       "testing": "正在连接…",
       "connected": "连接成功，找到 {count} 个模型",
       "connected_request": "连接成功：{model} 可以用",
-      "pick_sub": "选择模型",
+      "pick_sub": "选择 AI 默认使用的模型。",
       "no_list": "未获取到模型列表，请填写模型名后重试",
       "model_name": "模型名",
       "model_example": "例如 gpt-4o",
@@ -357,39 +366,62 @@
       "saving": "正在保存…",
       "test": "测试连接",
       "custom_title": "自定义",
-      "custom_sub": "支持兼容接口",
+      "custom_sub": "填写供应商的地址和接口类型，支持兼容接口。",
       "stages": [
         "获取模型列表",
         "发送请求",
         "配置"
       ]
     },
-    "import": [
-      "从 Miyu 导入…",
-      "导入 Miyu 中已配置的供应商和密钥"
-    ],
-    "theme": {
-      "title": "配色方案",
-      "sub": "选择明暗，立即生效，以后可以在配置界面中修改",
-      "rows": [
-        "明暗",
-        "背景填充"
-      ],
-      "modes": [
-        "自动",
-        "深色",
-        "浅色"
-      ],
-      "ground": [
-        "开",
-        "关"
-      ],
-      "ground_note": "整个界面使用配色方案的底色",
+    "prompt": {
+      "title": "AI 提示词",
+      "sub": "提示词是每次对话开头交给 AI 的一段话，AI 会按照其中的要求工作。你可以在这里写下希望 AI 遵守的规则，也可以跳过这一步。",
+      "field": "提示词",
       "next": "下一步"
+    },
+    "profile": {
+      "title": "AI 怎么认识你",
+      "sub": "用户身份告诉 AI 你是谁、希望 AI 用哪种语言回答，AI 会据此调整回答方式。你可以只填其中几项，也可以跳过这一步。",
+      "fields": [
+        "用户名称",
+        "期望回复语言",
+        "具体描述"
+      ],
+      "hints": [
+        "例如：小林",
+        "不设",
+        "例如你的职业、希望 AI 怎样和你交流"
+      ],
+      "next": "下一步",
+      "skip": "跳过"
+    },
+    "preset": {
+      "title": "选择预设",
+      "sub": "预设决定 AI 可以使用的功能，默认预设开启了全部功能。可以新建或编辑预设以专门应对不同的需求。",
+      "keep": [
+        "保留现在的默认预设",
+        "{name}"
+      ],
+      "full": [
+        "使用默认预设",
+        "全部功能"
+      ],
+      "new": [
+        "新建自定义预设",
+        "填写名称并选择功能，建好以后设为默认预设"
+      ]
+    },
+    "shell": {
+      "title": "无缝集成进终端",
+      "sub": "无缝集成后可以在终端直接和 AI 对话，无须打开 TUI 界面。不影响终端原本的功能。",
+      "install": "安装到 {shell}",
+      "replace": "停用 Miyu 的集成，安装到 {shell}",
+      "other": "{file} 里已经装有 Miyu 的 shell 集成。两份集成同时装着时都会接管回车，一句话会被发送两遍，所以要先停用 Miyu 的集成，再安装 LiteMiyu 的。",
+      "skip": "跳过"
     },
     "done": {
       "title": "完成",
-      "summary": "模型 {model} · 人格 {persona} · 预设 {preset}",
+      "summary": "模型 {model} · 预设 {preset}",
       "start": "按 Enter 开始对话"
     },
     "keys": {
@@ -404,8 +436,8 @@
       "more": "输入以搜索 · ↑↓ 选择 · Enter 确定 · Esc 关闭",
       "more_vim": "/ 搜索 · j/k 选择 · Enter 确定 · Esc 关闭",
       "theme": "Enter 选择 · j/k 移动 · Esc 上一步",
+      "preset": "Enter 选择 · 空格 查看详情 · j/k 移动 · Esc 上一步",
       "enter_edit": "Enter 编辑",
-      "enter_pick": "Enter 选择",
       "first": "↑↓ 选择 · Enter 下一步 · Esc 退出"
     }
   },
@@ -418,10 +450,11 @@
   "not_set": "未设置此项",
   "models": {
     "entry": "供应商和模型",
-    "entry_note": "供应商、默认模型",
+    "entry_note": "供应商、默认模型、模型分级",
     "pages": [
       "供应商",
-      "默认模型"
+      "默认模型",
+      "模型分级"
     ],
     "cols": [
       "供应商",
@@ -435,11 +468,17 @@
     ],
     "uses": [
       "默认对话模型",
-      "默认多模态模型"
+      "默认多模态模型",
+      "旗舰",
+      "普通",
+      "轻量"
     ],
     "use_notes": [
       "回合未指定模型时使用",
-      "对话模型不支持多模态时提供多模态能力"
+      "对话模型不支持多模态时提供多模态能力",
+      "能力最强的一档。派子代理时 AI 可以指定用它，/model 里也可以选",
+      "普通的一档。派子代理时 AI 可以指定用它，/model 里也可以选",
+      "最快、最便宜的一档。派子代理时 AI 可以指定用它，/model 里也可以选"
     ],
     "detail": [
       "当前",
@@ -592,13 +631,12 @@
       "更多供应商…",
       "自定义…",
       "正在读取…",
-      "无匹配结果",
-      "从 Miyu 导入…"
+      "无匹配结果"
     ],
     "confirm": [
       "删除供应商 {name}？",
       "删除模型 {name}？",
-      "{list} 正在使用，删除后将标记为失效",
+      "{list} 正在使用，删除后将一并清空",
       "删除",
       "、"
     ],
@@ -621,6 +659,7 @@
       "test_failed": "{name} 连接失败：{why}",
       "save_first": "请先按 s 保存新供应商再测试",
       "saved": "已保存",
+      "deleted_cleared": "已删除，并已清空 {list}",
       "saved_restart": "重启 LiteMiyu 后生效",
       "saving": "正在保存…",
       "conflict": "此项已在别处修改（当前为 {current}）：请重新打开后再保存",
@@ -655,6 +694,7 @@
       "bad_number": "请输入数字",
       "need_key": "请填写变量名，或者改用密钥",
       "bad_key": "密钥中不能包含控制字符",
+      "env_like_key": "这看起来像密钥，不是变量名（变量名只能包含字母、数字和 _，不能以数字开头）。要直接填密钥，请改用密钥",
       "failed": "保存失败：{why}"
     },
     "empty": [
@@ -742,6 +782,24 @@
         [
           "Esc",
           "取消筛选"
+        ]
+      ],
+      [
+        [
+          "j/k",
+          "移动"
+        ],
+        [
+          "Enter",
+          "选择模型"
+        ],
+        [
+          "d",
+          "清除"
+        ],
+        [
+          "h/l",
+          "切换页面"
         ]
       ]
     ]

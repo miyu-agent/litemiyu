@@ -1,23 +1,23 @@
 //! 第三方许可证清单 `THIRD-PARTY-LICENSES.txt`（照 Miyu 仓库 `xtask/src/notices.rs` 搬的）：发出去的程序
 //! 里编进了的第三方包，每个的版权和许可证原文，随发行包、系统包发（MIT、BSD、Apache 都要求分发时附上）。
 //!
-//! 两种清单（LM-7）：
-//! - 仓库里的这一份（[`PATH`]）是三个发行目标（[`licenses::PLATFORMS`]）的并集，源码仓库照它；`cargo xtask notices` 写它，
-//!   `cargo xtask check` 查它是最新的。
-//! - 发行包里的那一份只算那一个目标（[`render_for`]）：macOS 的包里不列只在 Linux 用的库（`linux-raw-sys`、`openssl-probe`、
-//!   musl），Linux 的包里不列只在 macOS 用的（`security-framework`、`core-foundation`）。`cargo xtask dist` 现写进包里，
-//!   `dist-check` 重算一遍对。
+//! 三种清单：
+//! - 仓库里的这一份（[`PATH`]）是五个发行目标（[`licenses::PLATFORMS`]）的并集，源码仓库照它；`cargo xtask notices` 写它，
+//!   `cargo xtask notices --check`（门禁 `tools/gate.py` 第 8 条）查它是最新的。
+//! - 发行包里的那一份只算那一个目标（[`render_for`]）：macOS 的包里不列只在 Linux 用的库（`linux-raw-sys`、musl）。
+//!   `cargo xtask dist` 现写进包里，`dist-check` 重算一遍对。
+//! - 迁移工具的包里的那一份只算那一个目标、只从 `lm2-migrate` 走（[`render_for`] 的 `roots`），不列界面才用的库和配色。
 //!
 //! 每个目标取正常依赖（开发依赖、构建依赖不编进程序，不算），每个包读它源码目录里带的许可证文件；一份都没带的用这里自带的
 //! 标准原文，版权行写清单里的 `authors`。原文一字不差的合成一段，段前列出用它的包。编进程序的第三方数据（[`DATA`]）的原文
 //! 也并进来。按名字排，同样的依赖图生成出来一字不差。
 //!
-//! `cargo xtask notices` 写这份文件；`cargo xtask check` 重算一遍，和仓库里的不一样就算没过，算在「许可证」那一项里。
+//! `cargo xtask notices` 写这份文件；`cargo xtask notices --check` 重算一遍，和仓库里的不一样就算没过。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use crate::json::Value;
 
 use crate::licenses;
 
@@ -31,21 +31,22 @@ const STANDARD: [(&str, &str); 3] = [
     ("BSD-3-Clause", include_str!("notices/BSD-3-Clause.txt")),
 ];
 
-/// 编进程序的第三方数据：写在段前的说明、原文在仓库里的位置、哪些目标带它。（models.dev 的目录快照 LM-9 起不编进程序了，用到时
-/// 从网上取。）tokyonight 两套配色照 Miyu 终端带的那一份写成常量（`theme/builtin.rs`），Miyu 终端的清单也列它，每个目标都带。
-/// musl（LM-6）：Linux 的两份全静态的（`*-unknown-linux-musl`）把 Rust 工具链自带的 musl 的 C 库和分配器链进程序，MIT 要求附上
-/// 版权；原文照本机 musl 1.2.6 的 `COPYRIGHT`（工具链 1.97 自带的是 1.2.5，照符号判的；两版这份文件有没有差没核，不联网）。
+/// 编进程序的第三方数据：写在段前的说明、原文在仓库里的位置、哪些目标带它、只有主程序带的（迁移工具没有界面）。tokyonight 两套
+/// 配色照 Miyu 终端带的那一份写成常量（`crates/lm2-ui/src/theme/builtin.rs`），每个目标的主程序都带。musl：Linux 的两份全静态的
+/// （`*-unknown-linux-musl`）把 Rust 工具链自带的 musl 的 C 库和分配器链进程序，MIT 要求附上版权（原文照旧版仓库的那一份）。
 /// macOS 的那一份链的是系统的 libSystem，不带它。
 pub(crate) const DATA: [Data; 2] = [
     Data {
         label: "musl libc (statically linked into the Linux builds, x86_64-unknown-linux-musl and aarch64-unknown-linux-musl: the C library and its allocator, from the Rust toolchain's self-contained musl)",
         path: "resources/licenses/musl-COPYRIGHT",
         carried: |target| target.ends_with("-musl"),
+        main_only: false,
     },
     Data {
         label: "TokyoNight color palette (built into litemiyu theme/builtin.rs; ported from folke/tokyonight.nvim)",
         path: "resources/tui/themes/LICENSE-tokyonight.txt",
         carried: |_| true,
+        main_only: true,
     },
 ];
 
@@ -57,6 +58,8 @@ pub(crate) struct Data {
     pub(crate) path: &'static str,
     /// 编哪个目标时带它。
     pub(crate) carried: fn(&str) -> bool,
+    /// 只有主程序带（迁移工具的清单不列）。
+    pub(crate) main_only: bool,
 }
 
 /// 文件名照大写比，以这几样开头的是许可证文件。
@@ -117,27 +120,33 @@ pub fn check(root: &Path, cargo: &str) -> Vec<String> {
     }
 }
 
-/// 仓库里的那一份：三个发行目标的并集（[`render_for`]）。
+/// 仓库里的那一份：五个发行目标的并集（[`render_for`]）。
 ///
 /// # Errors
 ///
 /// 同 [`render_for`]。
 pub fn render(root: &Path, cargo: &str) -> Result<String, String> {
-    render_for(root, cargo, &licenses::PLATFORMS)
+    render_for(root, cargo, &licenses::PLATFORMS, None)
 }
 
 /// 照 `targets` 这几个目标的依赖图、各包带的许可证文件生成清单：几个目标的包合在一起，[`DATA`] 里有一个目标带的就列。
+/// `roots` 是从工作区的哪几个包走（迁移工具的包只从 `lm2-migrate` 走）；`None` 是整个工作区（主程序、仓库里的那一份）。
 ///
 /// # Errors
 ///
 /// `cargo metadata` 跑不了；有包的许可证文件读不了、是空的；有包一份都没带、`license` 里也没有自带原文的那几种；资源里
 /// 第三方数据的原文读不了。
-pub fn render_for(root: &Path, cargo: &str, targets: &[&str]) -> Result<String, String> {
+pub fn render_for(
+    root: &Path,
+    cargo: &str,
+    targets: &[&str],
+    roots: Option<&[&str]>,
+) -> Result<String, String> {
     let mut all = BTreeMap::new();
     for platform in targets {
         let json = licenses::metadata(root, cargo, platform)
             .map_err(|e| format!("跑不了 cargo metadata（{platform}）：{e}"))?;
-        for package in shipped(&json) {
+        for package in shipped(&json, roots) {
             all.insert((package.name.clone(), package.version.clone()), package);
         }
     }
@@ -148,7 +157,9 @@ pub fn render_for(root: &Path, cargo: &str, targets: &[&str]) -> Result<String, 
         }
     }
     for data in DATA {
-        if !targets.iter().any(|target| (data.carried)(target)) {
+        if !targets.iter().any(|target| (data.carried)(target))
+            || (data.main_only && roots.is_some())
+        {
             continue;
         }
         let path = data.path;
@@ -161,8 +172,8 @@ pub fn render_for(root: &Path, cargo: &str, targets: &[&str]) -> Result<String, 
     Ok(page(targets, groups))
 }
 
-/// 从 `cargo metadata` 的输出里取：从工作区顺着正常依赖走得到的第三方包。
-pub(crate) fn shipped(json: &Value) -> Vec<Shipped> {
+/// 从 `cargo metadata` 的输出里取：从工作区（给了 `roots` 的只从这几个名字的成员）顺着正常依赖走得到的第三方包。
+pub(crate) fn shipped(json: &Value, roots: Option<&[&str]>) -> Vec<Shipped> {
     let ids = |value: &Value| -> Vec<String> {
         value
             .as_array()
@@ -192,8 +203,17 @@ pub(crate) fn shipped(json: &Value) -> Vec<Shipped> {
             .collect();
         normal.insert(id.to_string(), deps);
     }
+    let named = |id: &str| {
+        json["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|package| package["id"] == id)
+            .and_then(|package| package["name"].as_str())
+            .is_some_and(|name| roots.is_none_or(|roots| roots.contains(&name)))
+    };
     let mut reached = BTreeSet::new();
-    let mut next: Vec<String> = members.iter().cloned().collect();
+    let mut next: Vec<String> = members.iter().filter(|id| named(id)).cloned().collect();
     while let Some(id) = next.pop() {
         if reached.insert(id.clone()) {
             next.extend(normal.get(&id).into_iter().flatten().cloned());

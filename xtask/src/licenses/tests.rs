@@ -1,6 +1,5 @@
-use serde_json::json;
-
 use super::{Package, allowed, judge, third_party};
+use crate::json::Value;
 
 #[test]
 fn expressions_count_as_spdx_says() {
@@ -64,7 +63,7 @@ fn each_bad_package_is_named_once_with_its_platforms() {
         (fine, "x86_64-unknown-linux-gnu"),
     ];
     assert_eq!(
-        judge(&found),
+        judge(&found, "AGPL-3.0-or-later"),
         [
             "bare 1.0.0（aarch64-unknown-linux-musl）：没写 license，要人看过",
             "gpl-thing 1.0.0（aarch64-apple-darwin、x86_64-unknown-linux-gnu）：GPL-2.0-only 和 AGPL-3.0-or-later 合不到一起",
@@ -74,19 +73,22 @@ fn each_bad_package_is_named_once_with_its_platforms() {
 
 #[test]
 fn only_third_party_packages_in_the_graph_are_looked_at() {
-    let metadata = json!({
+    let metadata = Value::parse(
+        br#"{
         "workspace_members": ["path+file:///repo#miyu@0.0.0"],
         "resolve": {"nodes": [
             {"id": "path+file:///repo#miyu@0.0.0"},
-            {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0"},
+            {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0"}
         ]},
         "packages": [
             {"id": "path+file:///repo#miyu@0.0.0", "name": "miyu", "version": "0.0.0", "license": "AGPL-3.0-or-later"},
             {"id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", "name": "serde", "version": "1.0.0", "license": "MIT OR Apache-2.0"},
             {"id": "registry+https://github.com/rust-lang/crates.io-index#winapi@0.3.9", "name": "winapi", "version": "0.3.9", "license": "MIT/Apache-2.0"},
-            {"id": "registry+https://github.com/rust-lang/crates.io-index#nolicense@1.0.0", "name": "nolicense", "version": "1.0.0", "license": null},
-        ],
-    });
+            {"id": "registry+https://github.com/rust-lang/crates.io-index#nolicense@1.0.0", "name": "nolicense", "version": "1.0.0", "license": null}
+        ]
+    }"#,
+    )
+    .unwrap();
     assert_eq!(
         third_party(&metadata),
         [Package {

@@ -15,13 +15,14 @@ Most of the window is the conversation: what you and the AI have said, from top 
 - Your messages have a vertical bar on the left.
 - Each thing the AI does (thinking, running a command, reading or writing a file) is a step in the timeline. Running steps are shown live; when the reply is done they fold into one line, for example `Run echo · 1s`. Click that line to expand it.
 - The AI's reply is rendered as Markdown: headings, lists, tables, syntax-highlighted code and links. Math formulas (LaTeX) are not typeset; they are shown as written.
+- A link written with Markdown link syntax (`[title](address)`) shows only its title, not its address. When you rest the mouse on the title, the footer shows the address it points to; clicking the title opens it with the system's default program. Addresses written out in the reply are shown as written and can be clicked as well.
 - Each turn ends with a small line such as `▣ 14:18 · deepseek/deepseek-chat · 1.4s · 6.5k(C62%) · 286 tok/s`: the time it finished, the provider and model, how long it took, the tokens this turn used (cache hit rate in parentheses), and the output speed. For a turn you interrupted, the line only says `▣ Interrupted`.
 
 When the conversation is longer than the window, scroll with `PgUp`, `PgDn` or the mouse wheel. After scrolling up, `Jump to bottom (Ctrl+End) ↓` appears at the bottom.
 
 While you are scrolled up, if the message that the reply you are reading answers has scrolled out of the window, the first line of that message stays pinned at the top of the conversation with an empty row below it, so you always know which message the content in front of you is answering. Click the pinned line to jump back to that message.
 
-When a reply is longer than the window, the conversation stops at the beginning of that reply (leaving the top two rows free) instead of following it to the end, so you can read it from the start.
+When a reply is longer than the window, the conversation stops at the beginning of that reply (leaving the top two rows free) instead of following it to the end, so you can read it from the start. Once you press `Ctrl+End` or scroll back to the bottom, the conversation follows the newest content again and does not jump back to the beginning of that reply.
 
 ### Input box
 
@@ -30,7 +31,7 @@ The input box sits below the conversation. When empty it shows a gray tip, a dif
 Three kinds of input are special:
 
 - Starting with `/`: opens the command list. See [Commands](commands.md).
-- Starting with `!`: the input box changes to `! Type a command to run`, and `Enter` runs the command directly, without the AI deciding anything. The command and its output appear in the conversation and are also given to the AI, which then responds. A command may run for at most 120 seconds.
+- Starting with `!`: the input box changes to `! Type a command to run`, and `Enter` runs the command directly, without the AI deciding anything. While the command runs, its latest output is shown under it and keeps updating; when it ends, the command and its output stay in the conversation and are also given to the AI, which then responds. There is no time limit on the command; to stop it, press `Esc` twice or `Ctrl+C`. If you stop the command after it has started, it stays in the conversation marked `Interrupted` (with `No output` if it had printed nothing yet), and the AI can see it later, because the command may already have changed something. Text you paste is sent to the AI as a message even when it starts with `!`, and so is that message when you bring it back from the input history later.
 - Anything else is sent to the AI as is. `@` has no special meaning.
 
 ### Footer
@@ -41,11 +42,12 @@ The line below the input box. For example:
 deepseek-chat deepseek                    2.4k/128k(1.9%) · Σ8.9k(C69%) · $0.42
 ```
 
-- On the left is the current model, followed by the provider in gray. If the model has thinking effort levels, the current one is shown here too.
+- On the left is the current model, followed by the provider in gray. If the model has thinking effort levels, the current one is shown here too. When the session uses a model tier, only a name such as `@flagship` is shown here, and the model actually used is in the small line after each turn; see [Model tiers](models.md#model-tiers).
 - The first part on the right, `2.4k/128k(1.9%)`, is the context: the tokens in the latest request, the size of the model's context window, and the percentage used. When LiteMiyu does not know the window size, only the first number is shown.
 - The second part, `Σ8.9k(C69%)`, is the total tokens this session has used, with the cache hit rate in parentheses.
 - The third part is what this session has cost so far, subagents included. It is hidden when the model has no price information; models served from your own machine count as free.
 - While background commands are running, the middle shows `Background: 1`.
+- When you rest the mouse on a link in a reply, this line shows the link's address instead, so that you can check where it points before you click. A long address is cut off at the end, and the host name is always shown first. The line returns to normal when you move the mouse away.
 
 When the window is too narrow, the parts on the right are dropped from the end. When the context exceeds the window, this line shows `Context exceeds the window` and a clickable `Compact`.
 
@@ -58,7 +60,7 @@ When the window is at least 120 columns wide and a conversation has started, a s
 | Session | The session's title, short ID (for example `#f991af35`) and the preset it uses (for example `Preset All features`; see [Presets](presets.md)) |
 | `Workspace` | The directory the AI works in |
 | `Context` | Used and window size, with a progress bar below |
-| `Usage` | Total tokens, input and output, cache hit rate, cost |
+| `Usage` | Total tokens, input and output, cache hit rate, cost. After a compaction or an unexpected cache break, counts such as `Compactions: 1` and `Cache breaks: 1` appear too |
 | `Jump to` | Messages you sent in this session; click one to jump to it |
 | `Changed files` | Files the AI changed in this session with the lines added and removed; click one to see its diff. Hidden when no file has been changed |
 | `Recent sessions` | Your latest sessions; click one to switch to it |
@@ -99,15 +101,27 @@ After the AI starts subagents, a few rows appear below the input box. The first 
 
 ### While the AI is replying
 
-You can keep typing and pressing `Enter` while the AI replies. Those messages are queued and sent when the turn ends. A queued message can be taken back by clicking it.
+You can keep typing and pressing `Enter` while the AI replies. Your message is first queued above the input box, marked with `↳`. The next time the AI sends a request to the model in this turn, for example when it carries on after a tool call, the message goes along with it. If the AI is waiting for the model at that moment and nothing has come back yet, LiteMiyu cancels that request and sends it again with your message. If the turn makes no further request, your message is sent after the turn ends and starts a new turn.
+
+Until the model starts responding to the request that carries the message, the message stays queued above the input box and you can take it back: click its line (hovering over it shows `click to take back`), press `Ctrl+C`, or run `/undo`. A message taken back returns to the input box, and the AI does not see it. Once the model starts responding, the message moves into the conversation and can no longer be taken back this way; clicking it then shows `The AI has already started responding to that message, so it can't be taken back`. To undo a message that is already in the conversation, run `/undo` after the turn ends. Messages from other sessions and messages put in by loops and scheduled continuations are queued above the input box too, but you did not type them, so they cannot be taken back: hovering over them does not show `click to take back`, and clicking, `Ctrl+C` and `/undo` all skip them.
 
 | Key | Action |
 |---|---|
-| `Esc` `Esc` | Interrupt the turn and send the queued messages |
-| `Ctrl+C` | Interrupt the turn |
-| `Ctrl+Enter` | Send the queued messages (and the input box) now, without waiting for the turn to end |
+| `Esc` `Esc` | Interrupt the turn and send the queued messages right away |
+| `Ctrl+C` | Interrupt the turn; your queued messages return to the input box |
+| `Ctrl+Enter` | Interrupt the current reply and send the queued messages that have not gone out yet (and the input box) now, without waiting for the turn to end. When every queued message has already gone out with a request and the model just has not responded yet, it does nothing and shows no message. When some queued messages have gone out with a request that the model has not responded to yet and others have not gone out, it still interrupts, and the next turn responds to the ones that went out without a response together with the ones that had not gone out |
 
-If you interrupt before the AI has done anything, your message goes back into the input box so you can change it and send it again.
+If you press `Esc` `Esc` while a queued message has already gone out with a request but the model has not responded yet, the turn is still interrupted, and the message stays in the interrupted turn without a response from the AI. If you want a response to it, take it back first and send it again.
+
+If you interrupt before the AI has done anything, your message goes back into the input box so you can change it and send it again. A command you run with `!` counts as something done once it has started, so after the interruption the command does not go back into the input box.
+
+### Writing in an external editor
+
+`Ctrl+G` opens the content of the input box with `$VISUAL` (or `$EDITOR` when that is not set). Once you save and quit the editor, the text comes back into the input box. In the cases below the text is not put back and the input box stays as it was; your draft is kept in the file named in the hint, where you can recover it:
+
+- The file the editor saved is not UTF-8; LiteMiyu says `The file saved by the editor isn't UTF-8, so it wasn't put back in the input box.`
+- The editor exits with a nonzero code or is ended by a signal, for example `The editor exited with code 1, so its text wasn't put back in the input box.`
+- The editor did not start properly.
 
 ### Browsing and the rest
 
@@ -127,9 +141,9 @@ The key mode decides how you move and search in lists. The default is `Vim`; to 
 
 | Where | `Vim` | `Arrow keys` |
 |---|---|---|
-| Session list, `/model`, `/jump`, `Ctrl+R` history | `j`, `k` move; `/` starts a search, then `Enter` finishes and `Esc` cancels | `↑`, `↓` move; typing searches right away |
+| Session list, `/model`, `/jump`, `Ctrl+R` history | `j`, `k` move; `/` starts a search, then `Enter` finishes and `Esc` cancels. In `/model`, `s` switches only the current session when you are not searching | `↑`, `↓` move; typing searches right away. In `/model`, `Ctrl+S` switches only the current session |
 | Command list | `Ctrl+J`, `Ctrl+K` move | `↑`, `↓` move |
-| `/help`, `/status`, `/effort`, background panel, confirmations | Both `j`, `k` and `↑`, `↓` work | Both `j`, `k` and `↑`, `↓` work |
+| `/help`, `/status`, `/effort`, background panel, questions | Both `j`, `k` and `↑`, `↓` work | Both `j`, `k` and `↑`, `↓` work |
 
 > `Vim` mode only changes how lists behave. The input box has no "normal" and "insert" modes; `j` and `k` are ordinary letters there.
 
@@ -141,28 +155,32 @@ LiteMiyu takes over the mouse while it runs full-screen:
 
 - Wheel: scrolls the conversation. Over the sidebar, it scrolls the sidebar.
 - Drag: selects text in the conversation or the sidebar; releasing the button copies it to the clipboard and shows `Copied 32 character(s)`. `Ctrl+C` copies again and `Esc` clears the selection.
-- Click: a folded timeline line expands; the short ID in the sidebar copies the full session ID; entries under `Jump to` and `Recent sessions` jump or switch; an entry under `Changed files` opens its diff; the message pinned at the top of the conversation jumps back to it; `Background: 1` in the footer opens the background panel; links and file paths in a reply open with the system's default program.
+- Click: a folded timeline line expands; the short ID in the sidebar copies the full session ID; entries under `Jump to` and `Recent sessions` jump or switch; an entry under `Changed files` opens its diff; the message pinned at the top of the conversation jumps back to it; `Background: 1` in the footer opens the background panel; links and file paths in a reply open with the system's default program. LiteMiyu hands them to `xdg-open` (`open` on macOS), so your system settings decide which program opens them; if `xdg-open` is not installed, the interface says `No program can open it`.
 
 > Because LiteMiyu owns the mouse, your terminal's own selection does not work. In most terminals, holding `Shift` while dragging brings it back temporarily.
 
 ## Copy and paste
 
-Copying asks the terminal to write the system clipboard (OSC 52), so it reaches your local clipboard even over SSH. If nothing arrives in the clipboard after copying, your terminal does not support this or has it turned off; check your terminal's documentation.
+Copying asks the terminal to write the system clipboard (OSC 52), so it reaches your local clipboard even over SSH. If nothing arrives in the clipboard after copying, your terminal does not support this or has it turned off; check your terminal's documentation. A copy larger than 1 MB is not made, and LiteMiyu says `The selection is larger than 1 MB and was not copied`.
 
 There are two ways to paste:
 
 - The terminal's own paste (usually `Ctrl+Shift+V`): works everywhere.
-- `Ctrl+V`: LiteMiyu reads the system clipboard itself, and can paste text, images and copied files. On Linux and BSD this needs `wl-paste` (Wayland) or `xclip` or `xsel` (X11); macOS uses the built-in `pbpaste` and `osascript`. When something cannot be pasted, the hint says why, for example that no clipboard command was found, that the command failed, or that the clipboard holds neither text nor a supported image.
+- `Ctrl+V` (or `Alt+V`): LiteMiyu reads the system clipboard itself, and can paste text, images and copied files. On Linux and BSD this needs `wl-paste` (Wayland) or `xclip` or `xsel` (X11); macOS uses the built-in `pbpaste` and `osascript`. When something cannot be pasted, the hint says why, for example that no clipboard command was found, that the command failed, or that the clipboard holds neither text nor a supported image.
 
 A long paste is folded into a block in the input box, for example `[pasted 14 line(s)]`; the full text is what gets sent.
 
-Some terminals do not support bracketed paste and send pasted text as if it were typed key by key, so a line break cannot be told apart from the Enter key. LiteMiyu treats a batch of keys that arrive together, with text still following an Enter, as a paste: the line breaks stay in the input box, and the lines are not sent as separate messages. If the only Enter in such a batch is the last key, for example when a single line is pasted together with its trailing line break, that Enter still sends the message.
+Some terminals do not support bracketed paste and send pasted text as if it were typed key by key, so a line break cannot be told apart from the Enter key. LiteMiyu judges a batch of keys that arrive together by these rules:
+
+- Text still follows an Enter: it is a paste. The line breaks stay in the input box, and the lines are not sent as separate messages.
+- There is no Enter, or the only Enter is the last key, and the batch has 16 or more characters that are not all the same: the text before it is a paste, and the last Enter is still the Enter key, which sends the message.
+- Fewer than 16 characters, or the same character repeated by holding a key down: ordinary key presses.
 
 ### Pasting files
 
 Copy files or folders in your file manager, return to the input box and press `Ctrl+V`: they become file blocks such as `[main.rs]` and `[src/]`. When you send, the file paths are written into the message and the AI reads the files itself when it needs them.
 
-If a copied file is an image (PNG, JPEG, GIF or WebP), it becomes an image block and is given to the AI to look at, the same as a pasted screenshot below.
+If a copied file is an image (PNG, JPEG, GIF or WebP), it becomes an image block and is given to the AI to look at, the same as a pasted screenshot below. If the image file is over the limits described below, it becomes a file block instead: only its path is given to the AI, and you get a hint.
 
 > Pasting files works on Linux and BSD only. On macOS, type the path, or use `litemiyu ask --file`; see [Command line](cli.md).
 
@@ -171,11 +189,12 @@ If a copied file is an image (PNG, JPEG, GIF or WebP), it becomes an image block
 After taking a screenshot or copying an image somewhere, return to the input box and press `Ctrl+V`: an image block such as `[image 1]` appears in the input box. Image blocks can sit among text, you can paste several, and Backspace deletes a whole block. Once you send the message, the AI sees the image.
 
 - The interface does not display the image itself, only the image block. Clicking an image block opens the image with your system's default program.
-- PNG, JPEG, GIF and WebP are supported. An image may be at most 5 MB and at most 8000 pixels on each side; a larger one is refused with a hint and is not pasted.
+- PNG, JPEG, GIF and WebP are supported. An image may be at most 5 MB, and its longest side may be at most 2000 pixels. LiteMiyu only looks at the file size and the dimensions recorded in the file header; it does not scale down or compress images for you. An image over the limit is not pasted: you get the hint `The image is over the limit. The size limit is 5 MB and the longest side limit is 2000 pixels. Crop or compress it and try again.`, and the text already in the input box stays as it is. Crop, scale down or compress the image in an image viewer or a screenshot tool, then paste it again.
+- The limit is 2000 pixels because, once a conversation holds more than 20 images, some services (Anthropic, for example) reject any image with a side over 3000 pixels and the whole request fails. An image saved in an earlier session whose longest side is over 2000 pixels is replaced with a short note when it is sent again and is no longer given to the AI; the original image file stays unchanged. If an earlier version already scaled it down, the scaled copy is sent.
 - Image blocks are numbered continuously through the whole session, so the AI can tell which image you mean.
 - A pasted image that has not been sent yet is kept in the cache directory and is deleted when LiteMiyu exits. Once sent, the image is saved in the session, and reopening the session, undoing and compaction do not affect it.
 - If the current model does not accept images, sending shows `This model doesn't take images`. In that case a configured multimodal model (`models.vision`) describes the image in text for the current model; without one, the current model only receives the image's file name and path. Whether a model accepts images comes from the model catalog, and you can also state it with `inputs` in the configuration; see [Configuration](config.md).
-- The drawers for questions and confirmations and the input history search accept text only. A command run with `!` cannot carry files or images.
+- The input history search accepts text only; when answering a question, you can paste images. A command run with `!` cannot carry files or images.
 - In [rescue mode](rescue.md) images are kept in memory only and are not written to disk.
 
 ## Icons
@@ -186,7 +205,7 @@ The interface uses Nerd Font icons by default. If your terminal font does not ha
 
 [herdr](https://herdr.dev) is a program that manages several terminal agents side by side in panes. When LiteMiyu runs in a herdr pane, nothing needs to be configured:
 
-- LiteMiyu reports its state to herdr (working, waiting for your reply, or idle), and herdr shows it in its sidebar. It is "waiting for your reply" while a confirmation or question drawer is open, and "working" while a turn is in progress or a subagent it started is still running; background commands do not count.
+- LiteMiyu reports its state to herdr (working, waiting for your reply, or idle), and herdr shows it in its sidebar. It is "waiting for your reply" while a question drawer is open, and "working" while any session in this window (the one on screen or one left in the background) has a turn in progress or a subagent it started is still running; background commands do not count.
 - When you open or switch sessions, LiteMiyu reports the resume command `litemiyu -s <ID>` automatically. After herdr restarts, each pane picks up its own session again. Running `/new` clears the old resume command, and so does quitting LiteMiyu normally (`/exit`, `Ctrl+D`). If you only close the herdr client, LiteMiyu keeps running.
 - The resume command requires the command name you typed to be found on `PATH`; when it is not, no resume command is reported. Temporary environment variables written in front of the command (for example `LITEMIYU_HOME=… litemiyu`) are not saved by herdr; if you need them, write a launcher script that sets them and put it on `PATH`.
 - [Rescue mode](rescue.md) does not save conversations, so it reports the state only, without a resume command.

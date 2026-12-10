@@ -1,0 +1,19 @@
+[package]
+name = "lm2-migrate"
+description = "旧会话的迁移工具 litemiyu-migrate：把 LiteMiyu 2026.11.x 的事件日志转成新主干的日志，只随替换旧版的那一次发版发"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "litemiyu-migrate"
+path = "src/main.rs"
+
+# 主程序（lm2）不依赖它：`cargo tree -p lm2` 里没有这个 crate，主程序的程序文件不因它变大。
+[dependencies]
+lm2-core = { workspace = true, features = ["migrate"] }
+lm2-json.workspace = true
+
+[lints]
+workspace = true

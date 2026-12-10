@@ -1,0 +1,10 @@
+[package]
+name = "lm2-testkit"
+description = "只给测试用的假模型服务器：照剧本回话、记下收到的请求（接口同 litemiyu 的 lm_engine::http::testkit）"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

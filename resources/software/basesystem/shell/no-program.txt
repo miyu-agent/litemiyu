@@ -1,0 +1,1 @@
+LiteMiyu's own program file {path} no longer exists (it was moved or removed after this window was opened), and commands are started through it, so no command can run here. A newly opened LiteMiyu window can run commands.

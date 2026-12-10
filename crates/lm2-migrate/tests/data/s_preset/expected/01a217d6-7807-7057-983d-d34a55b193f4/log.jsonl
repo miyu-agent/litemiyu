@@ -1,0 +1,3 @@
+{"k":"user","text":"你好","at":1795696261151,"preset":{"name":"bare"}}
+{"k":"assistant","text":"没有工具","usage":{"input":120,"output":12,"cache_read":0,"cache_write":0},"model":"fake/m1","seen":1,"first":0,"ms":0,"spans":[[1,0,0]],"at":1795696261153}
+{"k":"end","reason":"completed","at":1795696261153}

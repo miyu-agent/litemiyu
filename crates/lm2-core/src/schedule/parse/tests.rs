@@ -1,0 +1,125 @@
+//! `/loop` 后面的字怎么读（Miyu 施工 J-2，`commands/looping/tests.rs` 原样搬来）。
+
+use super::*;
+
+#[test]
+fn nothing_after_it_is_autonomous() {
+    assert_eq!(parse(""), Ok(Asked::Autonomous));
+    assert_eq!(parse("  \n "), Ok(Asked::Autonomous), "只有空白也是");
+    assert_eq!(parse("5m"), Err(BadLoop), "只写了间隔没写话的照旧参数不对");
+    assert_eq!(parse("every 5m"), Err(BadLoop));
+}
+
+#[test]
+fn the_autonomous_words_are_the_shipped_ones() {
+    let words = crate::schedule::autonomous();
+    assert_eq!(
+        words,
+        include_str!("../../../../../resources/software/loop/autonomous.txt").trim_end()
+    );
+    assert!(!words.is_empty() && !words.ends_with('\n'));
+}
+
+#[test]
+fn off_alone_stops_the_loops() {
+    assert_eq!(parse("off"), Ok(Asked::Off));
+    for word in ["clear", "stop", "OFF", " Stop ", "Clear"] {
+        assert_eq!(parse(word), Ok(Asked::Off), "{word} 同 off");
+    }
+    assert_eq!(
+        parse("stop the build"),
+        Ok(Asked::Dynamic {
+            prompt: "stop the build"
+        }),
+        "带字的整句是要说的话"
+    );
+    assert_eq!(
+        parse("off the record"),
+        Ok(Asked::Dynamic {
+            prompt: "off the record"
+        }),
+        "带字的整句是要说的话"
+    );
+}
+
+#[test]
+fn an_interval_first_or_after_every_makes_it_fixed() {
+    assert_eq!(
+        parse("5m 看看 CI"),
+        Ok(Asked::Fixed {
+            every: 300,
+            prompt: "看看 CI"
+        })
+    );
+    assert_eq!(
+        parse("every 2h  整理收件箱 "),
+        Ok(Asked::Fixed {
+            every: 7_200,
+            prompt: "整理收件箱"
+        })
+    );
+    assert_eq!(
+        parse("check the deploy every 20m"),
+        Ok(Asked::Fixed {
+            every: 1_200,
+            prompt: "check the deploy"
+        })
+    );
+    assert_eq!(
+        parse("1d 早报"),
+        Ok(Asked::Fixed {
+            every: 86_400,
+            prompt: "早报"
+        })
+    );
+}
+
+#[test]
+fn intervals_under_a_minute_become_a_minute() {
+    assert_eq!(
+        parse("30s ping"),
+        Ok(Asked::Fixed {
+            every: 60,
+            prompt: "ping"
+        })
+    );
+    assert_eq!(
+        parse("0m ping"),
+        Ok(Asked::Fixed {
+            every: 60,
+            prompt: "ping"
+        })
+    );
+}
+
+#[test]
+fn without_an_interval_it_is_dynamic() {
+    assert_eq!(
+        parse("盯着部署，好了告诉我"),
+        Ok(Asked::Dynamic {
+            prompt: "盯着部署，好了告诉我"
+        })
+    );
+    assert_eq!(
+        parse("every day is a gift"),
+        Ok(Asked::Dynamic {
+            prompt: "every day is a gift"
+        }),
+        "every 后面不是间隔的不算"
+    );
+    assert_eq!(
+        parse("5 minutes then check"),
+        Ok(Asked::Dynamic {
+            prompt: "5 minutes then check"
+        })
+    );
+}
+
+#[test]
+fn odd_numbers_are_not_intervals() {
+    assert_eq!(seconds("m"), None);
+    assert_eq!(seconds("5x"), None);
+    assert_eq!(seconds("-5m"), None);
+    assert_eq!(seconds("99999999999999999999d"), None, "溢出的不算");
+    assert_eq!(seconds("18446744073709551615d"), None, "乘溢出的不算");
+}

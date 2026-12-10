@@ -28,7 +28,7 @@
 | `Ctrl+G` 外部编辑器 | 可用 | 不可用，提示 `应急模式下不可用：不保存任何内容到磁盘` |
 | `Ctrl+V` 粘贴的图片 | 发送前暂存在缓存目录，发送后保存在会话里 | 只放在内存里，不写入磁盘；关掉窗口就没有了 |
 
-“什么都不写”说的是 LiteMiyu 自己。AI 用 `write`、`edit`、`shell` 修改你的文件是照常的，修电脑靠的就是这个。高危命令的拦截和确认也和平常一样。
+“什么都不写”说的是 LiteMiyu 自己。AI 用 `write`、`edit`、`shell` 修改你的文件是照常的，修电脑靠的就是这个。
 
 进入应急模式后，输入框的右上角会显示 `应急模式`。
 
@@ -76,7 +76,7 @@ litemiyu --rescue：没有可用的模型，缺少 LITEMIYU_RESCUE_BASE_URL、LI
 
 ## 切换模型和思考程度
 
-应急模式下可以使用 `/model` 和 `/effort`，用法和平常相同，见[命令](commands.md#model)。区别是选择只在这一次运行里有效，不会写进配置文件：退出之后，下一次启动仍然使用原来的默认模型。还没有发出第一句话的时候，输入框下方就会显示当前使用的模型。
+应急模式下可以使用 `/model` 和 `/effort`，用法和平常相同，见[命令](commands.md#model)。区别是选择只在这一次运行里有效，不会写进配置文件，所以 `Enter` 和 `s` 的效果一样，列表下方的按键提示也只写 `Enter 切换`：退出之后，下一次启动仍然使用原来的默认模型。还没有发出第一句话的时候，输入框下方就会显示当前使用的模型。
 
 如果配置文件可以读取，`/model` 会列出配置里全部供应商的模型。切换到另一家供应商的模型时，LiteMiyu 使用那一家在配置里的地址、接口和密钥。如果某一家的密钥读取不到（例如 `secrets.toml` 无法读取），它的模型后面会显示 `未设置密钥`，选择它会提示 `这个模型未设置密钥`，不会切换。
 
@@ -92,7 +92,7 @@ litemiyu --rescue：没有可用的模型，缺少 LITEMIYU_RESCUE_BASE_URL、LI
 
 ## 不进全屏：ask --rescue
 
-`litemiyu ask` 也可以加 `--rescue`，同样什么都不保存，适合在只有一个简陋终端的情况下使用。这种方式下 AI 的工具只有 `read`、`write`、`edit`、`shell`、`jobs` 五件（没有人在场回答，所以 AI 不能向你提问），也不读取缓存里的模型目录：
+`litemiyu ask` 也可以加 `--rescue`，同样什么都不保存，适合在只有一个简陋终端的情况下使用。这种方式下 AI 的工具只有 `read`、`write`、`edit`、`shell`、`jobs` 五件（没有人在场回答，所以 AI 不能向你提问），也不读取缓存里的模型目录。加上 `--yes` 表示有人在场，AI 还可以使用提问（`ask_user`）和定时触发（`schedule_wakeup`）这两件，见[命令行](cli.md#提问和---yes)：
 
 ```bash
 LITEMIYU_RESCUE_API_KEY=sk-… litemiyu ask --rescue --base-url https://api.deepseek.com/v1 --model deepseek-chat "根分区满了，帮我找出占空间最大的目录"

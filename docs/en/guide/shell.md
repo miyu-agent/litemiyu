@@ -29,19 +29,21 @@ litemiyu shellhook install
 
 This writes one line into the startup file of the shell you are using. It takes effect in shells you open afterwards.
 
-You can install before any provider is configured. The first time you say something:
+The first time you start `litemiyu`, the last step of the first-run setup, `Seamless terminal integration` (shown as `Shell integration` in the progress line), can install it too: choose an entry such as `Install for zsh`, which does the same as the command above. This step only appears when the shell you use can have it installed and does not have it yet, and the cursor starts on `Skip`.
 
-- If this machine has a Miyu configuration, LiteMiyu imports its providers and default model on its own, prints `imported 2 providers from Miyu: …`, and then answers as usual; see [Models and providers](models.md#importing-from-miyu).
-- If there is nothing to import, LiteMiyu asks whether you want to configure one now:
+> bash must be version 4.4 or later. The bash that ships with macOS is 3.2 and cannot use shell integration; on macOS, use the default zsh or install a newer bash with Homebrew. In such a bash, `litemiyu shellhook install` leaves `~/.bashrc` alone, says `This version of bash (3.2.57) cannot use shell integration; it requires 4.4 or later`, and exits with status 1; `litemiyu shellhook doctor` says the same. The first-run setup has no `Shell integration` step then.
 
-    ```text
-    Command not found
-    An AI assistant is integrated into your terminal, but no usable provider is configured yet. Once one is configured you can talk to the AI by typing in the terminal. Configure one now?
-    Press Enter to start the setup guide, or any other key to cancel.
-    To remove the terminal integration, run: litemiyu shellhook uninstall
-    ```
+You can install before any provider is configured. The first time you say something, LiteMiyu asks whether you want to configure one now:
 
-    Press `Enter` to open the full-screen setup guide; when it is finished you are back in the shell and the sentence you typed is answered as usual. Any other key returns you to the prompt. A mistyped command is also treated as a sentence, which is why LiteMiyu asks first instead of opening the guide directly.
+```text
+Command not found
+An AI assistant is integrated into your terminal, but no usable provider is configured yet. Once one is configured you can talk to the AI by typing in the terminal. Configure one now?
+Press Enter to start the setup guide, or any other key to cancel.
+To remove the terminal integration, run:
+  litemiyu shellhook uninstall
+```
+
+Press `Enter` to open the full-screen setup guide; when it is finished you are back in the shell and the sentence you typed is answered as usual. Any other key returns you to the prompt. A mistyped command is also treated as a sentence, which is why LiteMiyu asks first instead of opening the guide directly.
 
 | Shell | Where it is written |
 |---|---|
@@ -67,7 +69,7 @@ To check that everything it needs is in place:
 litemiyu shellhook doctor
 ```
 
-Besides what `status` shows, it checks whether the shell you are using has integration installed, whether a model is configured, whether reports from background commands and loops can be delivered, and whether the terminal's colours are on record. For each problem it says what to do, and it exits with status 1.
+Besides what `status` shows, it checks whether the shell you are using has integration installed, whether the bash in use is new enough, whether a model is configured, whether reports from background commands and loops can be delivered, and whether the terminal's colours are on record. For each problem it says what to do, and it exits with status 1.
 
 > In the shell, LiteMiyu uses the terminal colours that the full-screen interface recorded. Before you have ever opened the full-screen interface it uses the 16-colour palette; after you run `litemiyu` once, the shell uses the same colours as the full-screen interface.
 
@@ -79,27 +81,40 @@ When you press `Enter`, LiteMiyu's script looks only at the first word of the li
 - If the first word is not a command, the line is a sentence and goes to the AI.
 - If the first word contains quotes, `$`, parentheses or anything else the shell would expand, the script does not judge it and lets the shell run the line as usual.
 - For input of several lines, the script looks at the first word first; when that does not settle it, `litemiyu` decides whether the text is a command or a sentence.
-- When a command cannot be found (for example a mistyped command name), the line also goes to the AI.
+- When a command in the line you typed at the prompt cannot be found (for example a mistyped command name), the line also goes to the AI. Commands not found inside scripts, functions or subshells do not go to the AI; the shell reports them as usual.
 
 A sentence that happens to begin with the name of a command (for example `find the largest file`) is run as a command. Phrase it differently, or put a word that is not a command in front.
 
 `Ctrl+J` inserts a line break in the command line, so you can type a sentence of several lines.
 
+`Ctrl+V` has LiteMiyu read the clipboard and turn it into blocks on the command line, the same way as the input box of the full-screen interface:
+- An image such as a screenshot becomes `[image 1]`, a copied file becomes `[file name]`, and a long text becomes `[pasted 12 line(s)]`; other text is inserted as it is.
+- When you send the sentence, the blocks still on the command line are turned back into what they stand for: images go to the AI as attachments, and file blocks become the file paths. A sentence you get back from the history still has its blocks.
+- Images are numbered on and on within this terminal.
+- When what is on the clipboard cannot be pasted (it is neither text nor a supported image, or the image is over the limit), nothing is inserted and the reason is shown below the command line.
+- When the clipboard cannot be read (no clipboard tool is installed, or the clipboard is empty), fish falls back to its own `Ctrl+V` paste, and zsh and bash do nothing.
+- In fish's vi mode, `"+p`, `"*p`, `"+P` and `"*P` work the same way.
+
+Reading the clipboard needs `wl-paste` (Wayland) or `xclip` or `xsel` (X11) on Linux and BSD; macOS uses the built-in `pbpaste` and `osascript`, as in the [interface](interface.md).
+
 The sentence you sent stays on the screen and goes into the shell's history; press `↑` to get it back.
 
 ## While the AI answers
 
-The answer looks like the timeline of the full-screen interface: thinking, tool calls and Markdown use the same format, the text streams in as it is generated, and a small line at the end shows the time, the model and how long it took. The answer stays in the terminal's scrollback.
+The answer looks like the timeline of the full-screen interface: thinking, tool calls and Markdown use the same format, the text streams in as it is generated, and a small line at the end shows the time, the model and how long it took. The answer stays in the terminal's scrollback. A link written with link syntax shows its address after the title, for example `Rust documentation <https://doc.rust-lang.org>`, so that you can copy it; most terminals recognise the address as a clickable link. In terminals that support terminal hyperlinks (OSC 8), the title itself can be clicked as well.
 
 | Key | What it does |
 |---|---|
 | Typing | You can keep typing while the AI answers; what you type appears on a line below the answer |
 | `Enter` | Sends what you typed to the AI as an interjection; the AI sees it once it finishes its current step |
 | `Ctrl+C` | Interrupts this turn |
+| `Ctrl+Enter` | Interrupt the current reply and send the queued messages that have not gone out yet (and what you typed) now, without waiting for the turn to end. When every queued message has already gone out with a request and the model just has not responded yet, it does nothing and shows no message. This needs a terminal that supports the kitty keyboard protocol (for example kitty, foot or Alacritty); in other terminals `Ctrl+Enter` works like `Enter` and sends what you typed as an interjection |
 
 Anything you typed but did not send is placed on the command line of the next prompt, where you can go on editing it.
 
-When the AI wants to run a dangerous command or asks you a question, the same confirmation or question drawer as in the full-screen interface opens below the answer, with the same keys: `j`, `k` or `↑`, `↓` to choose and `Enter` to confirm. See [Tools and permissions](tools.md) for which commands need confirmation.
+If you press `Ctrl+C` before the AI has started working (it has not written any of its answer and has not called a tool, and is only waiting for the model or thinking), the turn is undone: the sentence does not stay in the session's history, and the AI does not see it later in the conversation. If the sentence started a new session, that session is deleted as well and does not appear in the session list; if it continued an existing session, only this turn is undone, the rest of the session is unchanged, and you can bring the turn back with `/restore`. A turn in which the AI has already written part of its answer or called a tool is kept.
+
+When the AI asks you a question, the same question drawer as in the full-screen interface opens below the answer, with the same keys: `j`, `k` or `↑`, `↓` to choose and `Enter` to confirm. See [Tools and permissions](tools.md).
 
 ## One session per terminal
 
@@ -115,19 +130,21 @@ Commands beginning with `/` are typed at the prompt as well, just as in the inpu
 
 | Command | In the shell |
 |---|---|
-| `/model`, `/effort`, `/sessions`, `/preset` | A picker opens below the prompt and leaves one line with the result. With an argument (for example `/model deepseek/deepseek-chat`) no picker opens and the command is carried out directly; the name must be written in full |
+| `/model`, `/effort`, `/sessions`, `/preset` | A picker opens below the prompt and leaves one line with the result. When a name follows the command (for example `/model deepseek/deepseek-chat`, `/effort high`, `/sessions fix the build script` or `/preset bare`), no picker opens and the command is carried out right away; if the name does not match, the picker opens as usual. See [Commands](commands.md) for how to write each |
 | `/help`, `/status` | Prints a box |
 | `/new`, `/clear`, `/undo`, `/restore`, `/redo`, `/compact`, `/stop`, `/rename`, `/export`, `/copy`, `/delete`, `/loop` | Carried out directly, leaving one line with the result |
-| `/edit` | Puts your last sentence back on the command line. Change it and press `Enter`, and it replaces the last turn and runs again. If you run another command first, or clear the command line with `Ctrl+C`, it no longer counts as an edit |
+| `/edit` | Puts your last sentence back on the command line. Change it and press `Enter`, and it replaces the last turn and runs again; it goes to the AI even when it starts with the name of a command, and is never run as a command. If you run another command first, or clear the command line with `Ctrl+C`, it no longer counts as an edit |
 | `/config` | Opens the full-screen settings screen; closing it returns you to the shell |
-| `/tui` | Opens this terminal's session in the full-screen interface; quitting returns you to the shell. This command exists only in the shell |
+| `/tui` | Opens this terminal's session in the full-screen interface; quitting returns you to the shell. This command exists only in the shell. In bash and zsh, `Ctrl+Z` in the full-screen interface suspends it and gives you the prompt back; `fg` returns to it |
 | `/files`, `/jump` | Need the full-screen interface; you are told to open it with `/tui` first |
 | `/exit`, `/quit`, `/icons` | Only useful in the full-screen interface; in the shell they do nothing and say so |
 
 - `/model`, `/sessions`, `/preset`, `/help` and `/new` also work in a terminal where you have not said anything yet. The other commands need this terminal to have a session.
 - After you choose a session with `/sessions`, what you say next in this terminal goes into that session.
-- In the `/preset` picker you can set the default preset, start a new session with the selected preset, and delete a preset. Editing and creating presets happen in the settings screen; type `/config` to open it.
+- In the `/preset` picker you can set the default preset, switch the preset this terminal's session uses, and delete a preset, the same way as in the full-screen interface. Editing and creating presets happen in the settings screen; type `/config` to open it.
 - See [Commands](commands.md) for what each command does.
+
+> A known problem on macOS: after you open the full-screen interface with `/tui` in zsh, suspend it with `Ctrl+Z` and run `fg`, you do not get back to the full-screen interface, and the terminal shows `suspended (tty output)`. The full-screen interface started by running `litemiyu` directly is not affected: `Ctrl+Z`, `fg` and `bg` all work. Linux is not affected either. On macOS, when you need to suspend the full-screen interface, run `litemiyu` directly; do not suspend one opened with `/tui`, and use `/exit` to return to the shell.
 
 ## Background commands, loops and reports
 
@@ -138,8 +155,9 @@ When the AI puts a command in the background, when you start a loop with `/loop`
   - In bash, if the shell is sitting at the prompt, the report appears only when you next press `Enter`, before the output of that command.
   - While another program is running in the foreground (an editor, for example), all three shells wait until it ends.
 - If you say another sentence in the meantime, it is handed to the process that stayed; background commands and loops are not affected.
-- When there is nothing left to wait for, the process exits on its own. With no background command, loop or scheduled continuation, no process is left after the answer.
+- When there is nothing left to wait for, the process exits on its own. A loop whose pace the AI sets keeps waiting for its next run (25 minutes later when the AI schedules none) until the loop is stopped. With no background command, loop or scheduled continuation, no process is left after the answer.
 - Closing the terminal makes the process exit; background commands that are still running stop and loops stop. This is the same as closing the window of the full-screen interface.
+- The waiting process needs a socket file in a directory that only you can access (see [Temporary runtime files](data.md#temporary-runtime-files) for where). When none of the three places fits, this terminal cannot keep a process: LiteMiyu says once in this terminal `The runtime directory path is too long, so LiteMiyu cannot keep a session process for this terminal. The prompt will not return until background tasks finish`, and from then on answers in this terminal return only after all background commands end, and `/loop` cannot be used. Set `XDG_RUNTIME_DIR` or the data directory to a shorter path and reopen the terminal.
 
 See [Subagents, cross-session messages and loops](agents.md) for background commands, subagents and `/loop`.
 
@@ -162,17 +180,38 @@ This removes what installation wrote from the startup file of the shell you are 
 
 The shell integrations of LiteMiyu and [Miyu](https://github.com/miyu-agent/miyu) both take over `Enter`. With both installed in the same shell, a sentence would be sent twice, so only one of them can stay per shell. When `litemiyu shellhook install` finds Miyu's integration (including the one of old Miyu 0.7) in that shell:
 
-- If Miyu is still installed on this machine (`miyu` is found on `PATH`), nothing is installed and you are told what to do. To switch to LiteMiyu's integration, add `--replace`:
+- If Miyu is still installed on this machine (`miyu` is found on `PATH`) and you run the command in a terminal, LiteMiyu first says in which file and on which line Miyu's integration is installed and what happens with both installed, then asks whether to disable it:
+
+    ```text
+    Miyu's shell integration is already installed at /home/user/.zshrc line 12.
+    With both installed, each would take over Enter and every message would be sent twice.
+    Disable Miyu's shell integration and use LiteMiyu's instead? [y/N]
+    ```
+
+    Type `y` (or `yes`) and press `Enter`, and LiteMiyu disables Miyu's integration, installs its own and prints which file it changed. If you just press `Enter`, type anything else or press `Ctrl+D`, nothing is changed and the exit status is 1; LiteMiyu says `Nothing was installed; Miyu's shell integration was left as it is` and lists the commands you can run later to switch to LiteMiyu's integration, each command on a line of its own. The two integrations cannot both be kept, because both take over `Enter`.
+
+- If Miyu is still installed on this machine but the command does not run in a terminal (for example in a script, or with its input or output connected to a pipe), LiteMiyu does not ask and does not install, and tells you what to do. To switch to LiteMiyu's integration directly, add `--replace`; then it does not ask either:
 
     ```sh
     litemiyu shellhook install --replace
     ```
 
-- If Miyu has been uninstalled and only its integration is left behind, that leftover fails every time you press `Enter`, so LiteMiyu disables it and installs its own without needing `--replace`.
+- If Miyu has been uninstalled and only its integration is left behind, that leftover fails every time you press `Enter`, so LiteMiyu disables it and installs its own without asking and without needing `--replace`.
+
+When the `Seamless terminal integration` step of the first-run setup finds Miyu's integration (and Miyu is still installed on this machine), its first entry reads `Disable Miyu's integration and install for zsh`, with a sentence below explaining why Miyu's integration has to be disabled first; the cursor still starts on `Skip`. Choosing this entry does the same as `litemiyu shellhook install --replace`.
 
 Disabling means: the fish file is renamed (`.replaced-by-litemiyu` is appended to its name; the file is kept, and fish no longer reads it); in the startup files of bash and zsh only the block Miyu wrote is removed. The installer prints which file it changed.
 
 `litemiyu shellhook status` also points out when both are present.
+
+To go back to Miyu's integration, remove LiteMiyu's first and then install Miyu's. `miyu shellhook install` does not check whether LiteMiyu's integration is installed, so the first command cannot be skipped:
+
+```sh
+litemiyu shellhook uninstall
+miyu shellhook install
+```
+
+In fish, the disabled Miyu file is not restored automatically. `miyu shellhook install` writes its own file again; the renamed copy (its name ends in `.replaced-by-litemiyu`) no longer has any effect and can be deleted.
 
 ## Troubleshooting
 
@@ -182,5 +221,7 @@ Disabling means: the fish file is renamed (`.replaced-by-litemiyu` is appended t
 | `Cannot tell which shell this is` | Name it with `--shell`, for example `litemiyu shellhook install --shell bash` |
 | A file `was not written by litemiyu` | The fish file already exists with content LiteMiyu did not write. Move it away and install again |
 | `status` says the program it calls no longer exists | `litemiyu` was moved or deleted after installation. Run `litemiyu shellhook install` again |
-| `no usable model: none is set up` | There is a provider but no default model has been chosen (for example, the default model imported from Miyu was a model pool). Type `/model` in the shell to choose one |
+| `no usable model: none is set up` | There is a provider but no default model has been chosen. Type `/model` in the shell to choose one |
+| `The runtime directory path is too long, so LiteMiyu cannot keep a session process for this terminal` | All three places for the socket have paths that are too long. Set `XDG_RUNTIME_DIR` or the data directory (`LITEMIYU_HOME`) to a shorter path and reopen the terminal. See [Background commands, loops and reports](#background-commands-loops-and-reports) |
+| A message such as `LiteMiyu cannot keep a session process for this terminal: /tmp/litemiyu-<user id> is a symbolic link` | That directory was not created by LiteMiyu, or it was changed: it is owned by another user, is accessible to other users, or is a symbolic link. Check that nothing you need is inside, then delete it; LiteMiyu creates it again the next time |
 | A sentence was run as a command | Its first word happens to be the name of a command. Phrase it differently, or put a word that is not a command in front |

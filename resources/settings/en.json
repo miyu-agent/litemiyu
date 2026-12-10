@@ -102,6 +102,10 @@
       "name": "Messages to jump to in the sidebar",
       "description": "How many of your own messages in this session the sidebar lists, newest at the bottom; click one to jump to it. 0 hides the list."
     },
+    "tui.animation_interval_ms": {
+      "name": "Animation interval",
+      "description": "How many milliseconds pass between updates of the animations shown while waiting for the model, such as the spinner and the shimmer on the status line. A smaller value makes the animations smoother and uses more CPU."
+    },
     "tui.theme_mode": {
       "name": "Color mode",
       "description": "Follow the terminal's background, or always dark or light.",
@@ -127,15 +131,24 @@
       "name": "Longest background command",
       "description": "A command the AI runs in the background is stopped after this long, and the AI is told. At most 2 hours."
     },
-    "permission.confirm.timeout": {
-      "name": "Confirmation timeout",
-      "description": "Anything waiting for your confirmation is denied after this many seconds. 0 waits forever."
+    "profile.name": {
+      "name": "User name",
+      "description": "How the AI addresses you, such as your name or a nickname."
+    },
+    "profile.preferred_reply_language": {
+      "name": "Preferred reply language",
+      "description": "The language the AI replies in by default. You can ask it to switch at any time. When not set, the AI is not told."
+    },
+    "profile.about": {
+      "name": "Description",
+      "description": "Anything you want the AI to know about you; can be left empty."
     }
   },
   "pages": {
     "general": "General",
     "models": "Providers & models",
-    "appearance": "Appearance"
+    "appearance": "Appearance",
+    "user": "Prompts"
   },
   "groups": {
     "display": "Display",
@@ -149,6 +162,7 @@
     "keys": "Interaction",
     "theme": "Color scheme",
     "icons": "Icons",
-    "permission": "Permissions"
+    "prompt": "AI prompt",
+    "profile": "User prompt"
   }
 }

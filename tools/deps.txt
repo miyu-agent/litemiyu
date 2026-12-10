@@ -1,0 +1,77 @@
+# 程序（lm2）的正式依赖白名单（tools/gate.py 第 6 条）。加一个要写明为什么要它；被拉进来的间接依赖也写上是谁拉的。
+#
+# 直接用的：
+rustls            # TLS（第四节第 2 条：加密、证书校验不自己写）
+rustls-pki-types  # 证书、PEM 的类型（rustls 也用它）
+rustix            # 终端：termios、窗口大小（不用 unsafe 调 libc）
+unicode-width     # 中文等宽字在终端里占两格
+#
+# 间接的：
+ring              # rustls 的加密实现
+rustls-webpki     # rustls 校验证书
+untrusted         # ring、webpki 解析 DER
+subtle            # rustls：常数时间比较
+zeroize           # rustls：用完的密钥清零
+once_cell         # rustls
+getrandom         # ring 取随机数
+cfg-if            # ring、getrandom
+libc              # getrandom（ring 在 Linux 上取随机数）
+bitflags          # rustix
+linux-raw-sys     # rustix 在 Linux 上直接发系统调用
+signal-hook       # ask 收到 Ctrl+C、SIGTERM 要收拾干净再退出；不用 unsafe 装信号处理（阶段 1）；全屏界面等窗口变大小（SIGWINCH）
+signal-hook-registry  # signal-hook
+errno             # signal-hook 读系统调用的错误码
+#
+# 只在 Android 上编进程序的（2026-12-03 AD-12，lm2-core 的 `[target.'cfg(target_os = "android")'.dependencies]`）：别的平台的程序里没有它
+# （`cargo tree -p lm2 --target x86_64-unknown-linux-musl` 前后一样）。门禁只照本机的目标查，这一行是给 Android 留的。
+webpki-roots      # 直接用的：Android 上在系统的根证书之外再带一份 Mozilla 的（setup/tls.rs 的 parse；Android 7.0 没有 Let's Encrypt 的根）。CDLA-Permissive-2.0
+#
+# 全屏界面（lm2-ui，阶段 2 块一 1a 从 litemiyu 02f0b081 整块搬来）直接用的，版本和 features 同旧程序：
+# crossterm 2026-11-25 换成自己写的终端那一层（lm2-ui/src/term/），连带去掉 mio、parking_lot 等 14 个。
+ratatui           # 画界面的缓冲、版面和部件（只要这几样，终端的进出、读按键自己管，不开 crossterm 的功能）
+unicode-segmentation  # 照字素簇算列、折行
+pulldown-cmark    # 回答的 Markdown（块一：正文）
+similar           # 编辑、写入点开的差异（块三：文件修改页；时间线上改文件的那一步）
+base64            # 复制走 OSC 52 要 base64
+material-colors   # 照终端的主色生成一套 MD3 颜色（块一：问终端颜色、生成配色）
+foldhash          # 屏幕每一行的指纹用它的快速哈希（ratatui 本来就经 hashbrown 带进来的同一版）
+#
+# 全屏界面的间接依赖（谁拉进来的）：
+ratatui-core      # ratatui 拆出来的核心（缓冲、版面）
+ratatui-widgets   # ratatui 拆出来的部件
+kasuari           # ratatui-core：版面的约束求解
+compact_str       # ratatui-core：格子里的短字符串
+castaway          # compact_str
+itoa              # compact_str
+ryu               # compact_str
+static_assertions # compact_str
+rustversion       # compact_str、castaway（构建时的宏）
+lru               # ratatui-core：版面的缓存
+hashbrown         # indexmap、lru、ratatui（0.17）；kasuari（0.16）
+allocator-api2    # hashbrown
+equivalent        # hashbrown、indexmap
+itertools         # ratatui-core、ratatui-widgets、unicode-truncate
+either            # itertools
+unicode-truncate  # ratatui-core：照显示宽度截字
+strum             # ratatui-core、ratatui-widgets：枚举的名字
+strum_macros      # strum（构建时的宏）
+heck              # strum_macros
+line-clipping     # ratatui-widgets：画线时裁到框里
+indoc             # ratatui-widgets、instability（构建时的宏）
+instability       # ratatui、ratatui-widgets：标「不稳定」的接口（构建时的宏）
+darling           # instability（构建时的宏）
+darling_core      # darling
+darling_macro     # darling
+ident_case        # darling_core
+strsim            # darling_core
+thiserror         # kasuari、ratatui-core：错误类型
+thiserror-impl    # thiserror（构建时的宏）
+proc-macro2       # 上面那些构建时的宏（syn、quote）
+quote             # 构建时的宏
+syn               # 构建时的宏（2.x：strum_macros；3.x：darling、instability、thiserror-impl）
+unicode-ident     # proc-macro2、syn
+memchr            # pulldown-cmark：找字节；lm2-json 的 raw 也直接用（拼请求时拆日志的每一行，成块地找字符串的结尾，2026-11-26 帮手三十三）
+unicase           # pulldown-cmark：链接引用不分大小写
+ahash             # material-colors：哈希
+zerocopy          # ahash
+indexmap          # material-colors：有序的表

@@ -2,7 +2,7 @@
   "name": "@miyu-agent/litemiyu-@NPM_OS@-@NPM_CPU@",
   "version": "@VERSION@",
   "description": "The LiteMiyu program for @NPM_OS@ @NPM_CPU@. Install the litemiyu package instead of this one.",
-  "license": "AGPL-3.0-or-later",
+  "license": "@LICENSE@",
   "homepage": "https://github.com/miyu-agent/litemiyu",
   "repository": {
     "type": "git",

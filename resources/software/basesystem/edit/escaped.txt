@@ -1,0 +1,1 @@
+old_string contains backslash escapes written out as two characters: {escapes}. Read as the characters they stand for, old_string matches lines {from}-{to}.

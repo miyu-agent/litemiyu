@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """发版那一份的冒烟（瘦身 五）：起来、说一句、本机假服务器回完、`/exit` 退出。
 
-伪终端测试（`crates/litemiyu/tests/pty`）跑的是测试配置编的程序（编译时写死的 `CARGO_BIN_EXE_litemiyu`），发版的参数
-（`bench/order.py`：去掉展开表、ICF 这些）不经过它们。改了发版的编法以后照这个跑一遍去过符号的那一份。
+伪终端测试（`crates/lm2/tests/pty`）跑的是测试配置编的程序（编译时写死的 `CARGO_BIN_EXE_litemiyu`），发版的参数
+（`tools/order.py`：去掉展开表、ICF 这些）不经过它们。改了发版的编法以后照这个跑一遍去过符号的那一份（2026-11-27 从旧版搬来，
+ci.yml 的 aarch64、macOS 两个任务跑它）。
 
 用法：smoke.py <程序>。过了打印「冒烟过了」，退出码 0；不过的打印卡在哪一步，退出码 1。数据目录在临时目录里，不碰家目录、
 不连外网。只用标准库。
