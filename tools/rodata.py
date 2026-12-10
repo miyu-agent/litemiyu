@@ -127,8 +127,11 @@ protect(LO, HI - LO, 0)
 # 「放开的页上没记到的」），照原样再做一遍这次系统调用。别的系统调用、别的架构（没有 `$orig_rax`）不管。
 RETRY = {1: (6, 2), 18: (6, 2), 44: (6, 2), 14: (6, None)}  # 系统调用号 → (缓冲区在哪个参数, 长度在哪个参数或 None=8 字节)
 REGS = {6: "$rsi", 2: "$rdx"}
+# 别的架构上 `$orig_rax` 不是寄存器，gdb 把它当成没赋过值的便利变量（类型是 void），读它不报错；条件里拿它比较才报
+# 「Invalid type combination in equality test」，量只读数据整个停下（2026-12-10 发版演练里 aarch64 那一份）。所以照类型认。
 try:
-    gdb.parse_and_eval("$orig_rax")
+    if gdb.parse_and_eval("$orig_rax").type.code == gdb.TYPE_CODE_VOID:
+        raise gdb.error("没有 $orig_rax：不是 x86_64")
     gdb.execute("catch syscall write pwrite64 sendto rt_sigprocmask")
     gdb.execute("condition $bpnum $rax == -14")
 except gdb.error:
