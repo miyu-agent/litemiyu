@@ -221,6 +221,8 @@ pub(in crate::drivers) enum Entry<'a> {
     Redacted(&'a [u8]),
     /// 一块正文：占 `text` 里解码以后的 `len` 个字节。
     Text(usize),
+    /// 一块带 `phase` 的正文（Responses，施工 PH-1）：同 [`Entry::Text`]，另有 `phase` 的原文（不空的 JSON 字符串）。
+    Phased(usize, &'a [u8]),
     /// `calls` 里的第几次调用。
     Call(usize),
 }
@@ -248,7 +250,7 @@ pub(in crate::drivers) fn kept<'a>(
     let mut out = Vec::new();
     let mut broken = false;
     elements(items?, &mut |one| {
-        let (mut len, mut text, mut call) = (None, None, None);
+        let (mut len, mut text, mut call, mut phase) = (None, None, None, None);
         let (mut signature, mut id, mut encrypted, mut redacted) = (None, None, None, None);
         fields(one, &mut |key, v| {
             match key {
@@ -259,6 +261,8 @@ pub(in crate::drivers) fn kept<'a>(
                 "id" => id = Some(v),
                 "encrypted_content" => encrypted = Some(v),
                 "redacted" => redacted = Some(v),
+                // 不是字符串的、空的当没有。
+                "phase" if v.starts_with(b"\"") && v.len() > 2 => phase = Some(v),
                 _ => {}
             }
             Ok(())
@@ -270,7 +274,10 @@ pub(in crate::drivers) fn kept<'a>(
                 id,
                 encrypted,
             },
-            (_, Some(n), ..) => Entry::Text(n),
+            (_, Some(n), ..) => match phase {
+                Some(phase) => Entry::Phased(n, phase),
+                None => Entry::Text(n),
+            },
             (_, _, Some(k), _) => Entry::Call(k),
             (_, _, _, Some(data)) => Entry::Redacted(data),
             _ => {
@@ -299,6 +306,8 @@ pub(in crate::drivers) enum Kept {
     },
     Redacted(String),
     Text(usize),
+    /// 带 `phase` 的正文（Responses，施工 PH-1）：长度、收到的 `phase`（不空）。
+    Phased(usize, String),
     Call(usize),
 }
 
@@ -342,6 +351,12 @@ pub(in crate::drivers) fn kept_json(family: &str, list: &str, entries: &[Kept]) 
                 Kept::Text(n) => {
                     w.key("text")?;
                     w.u64(*n as u64)?;
+                }
+                Kept::Phased(n, phase) => {
+                    w.key("text")?;
+                    w.u64(*n as u64)?;
+                    w.key("phase")?;
+                    w.string(phase)?;
                 }
                 Kept::Call(k) => {
                     w.key("call")?;

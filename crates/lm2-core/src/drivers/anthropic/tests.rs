@@ -20,6 +20,7 @@ fn frame<'a>(system: &'a str, tools: Option<&'a str>) -> Frame<'a> {
         effort: None,
         max_output: None,
         temperature: None,
+        thinks: false,
     }
 }
 

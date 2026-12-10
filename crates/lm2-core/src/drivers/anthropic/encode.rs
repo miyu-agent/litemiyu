@@ -440,7 +440,7 @@ fn steps(line: &Line<'_>, entries: &[Entry<'_>], calls: usize) -> Option<Vec<Ste
                 }
             }
             Entry::Redacted(_) => steps.push(Step::Redacted(e)),
-            Entry::Text(len) => steps.push(Step::Text(text.take(len)?)),
+            Entry::Text(len) | Entry::Phased(len, _) => steps.push(Step::Text(text.take(len)?)),
             Entry::Call(k) => {
                 if *used.get(k)? {
                     return None;

@@ -63,7 +63,8 @@ pub(crate) fn face(tools: &str) -> u64 {
 ///   带着 `kept` 的回答编成 OpenAI Chat 时不写思考，原来一个字都没算）。
 /// - 每次调用的编号（帮手四十九）：OpenAI Chat、Anthropic 记成 `{"id":"…"}`，Responses 记成 `{"call_id":"…"}`。
 /// - 思考的私有数据（`kept`，帮手六十四）：Anthropic 每块思考的签名 `{"signature":"…"}`、加密的思考 `{"redacted":"…"}`；
-///   Responses 每项加密的思考 `{"id":"…","encrypted_content":"…"}`；OpenAI Chat 有思考的记思考从哪一格来
+///   Responses 每项加密的思考 `{"id":"…","encrypted_content":"…"}`、带 `phase` 的正文 `{"phase":"…"}`（施工 PH-1，同 Miyu
+///   ME-2 照正文块私有数据的 JSON 算）；OpenAI Chat 有思考的记思考从哪一格来
 ///   （`{"field":"reasoning_content"}`）。
 ///
 /// 是哪一家的照 `kept` 的 `family`；没有 `kept` 的照现在连着的 `driver`（同帮手四十九）。
@@ -125,7 +126,7 @@ pub(crate) fn private(line: &[u8], driver: crate::drivers::Driver) -> u64 {
 
 /// `kept` 里每一块（Anthropic 的 `blocks`、Responses 的 `items`）照旧程序记成私有数据的样子有几个字节：签名
 /// `{"signature":<签名>}`、加密的思考 `{"redacted":<data>}`、`{"id":<id>,"encrypted_content":<加密的思考>}`（旧程序只在两样都有
-/// 时记）。原文照记录里的（同旧程序用 JSON 写出来的一样，都是带引号、转义过的字符串）。
+/// 时记）、正文的 `{"phase":<phase>}`（施工 PH-1）。原文照记录里的（同旧程序用 JSON 写出来的一样，都是带引号、转义过的字符串）。
 fn kept_private(list: &[u8]) -> Result<u64, lm2_json::Error> {
     let mut bytes = 0u64;
     lm2_json::raw::elements(list, &mut |entry| {
@@ -134,6 +135,7 @@ fn kept_private(list: &[u8]) -> Result<u64, lm2_json::Error> {
             match key {
                 "signature" => bytes += br#"{"signature":}"#.len() as u64 + value.len() as u64,
                 "redacted" => bytes += br#"{"redacted":}"#.len() as u64 + value.len() as u64,
+                "phase" => bytes += br#"{"phase":}"#.len() as u64 + value.len() as u64,
                 "id" => id = Some(value.len()),
                 "encrypted_content" => encrypted = Some(value.len()),
                 _ => {}

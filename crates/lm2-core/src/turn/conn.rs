@@ -403,6 +403,8 @@ impl Conn {
             effort: self.effort(),
             max_output: self.output_limit(),
             temperature: self.temperature,
+            // 有思考档位的会思考（施工 PH-1）：Responses 照它没定强度也要加密的思考。
+            thinks: !self.levels.is_empty(),
         }
     }
 

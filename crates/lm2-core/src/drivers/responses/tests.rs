@@ -18,6 +18,7 @@ fn frame<'a>(system: &'a str, tools: Option<&'a str>) -> Frame<'a> {
         effort: None,
         max_output: None,
         temperature: None,
+        thinks: false,
     }
 }
 
@@ -178,6 +179,33 @@ fn effort_is_written_at_the_end() {
     assert_eq!(
         tail(Some("off")),
         r#""store":false,"stream":true,"reasoning":{"effort":"none"}}"#
+    );
+}
+
+/// 会思考的模型（`Frame::thinks`，施工 PH-1）没定强度、`on` 也要加密的思考：只加 `include`，不发 `reasoning`；定了档位、`off` 的
+/// 和以前一样。
+#[test]
+fn a_thinking_model_without_an_effort_asks_only_for_the_encrypted_thinking() {
+    let tail = |effort, thinks| {
+        let mut f = frame("You are Miyu.", Some(READ_TOOL));
+        f.effort = effort;
+        f.thinks = thinks;
+        let body = wire(&f, &mut chat());
+        body[body.find(r#""store":false"#).expect("有 store")..].to_owned()
+    };
+    let only = r#""store":false,"stream":true,"include":["reasoning.encrypted_content"]}"#;
+    assert_eq!(tail(None, true), only);
+    assert_eq!(tail(Some("on"), true), only);
+    assert_eq!(tail(Some("high"), true), tail(Some("high"), false));
+    assert_eq!(tail(Some("off"), true), tail(Some("off"), false));
+    assert_eq!(tail(None, false), r#""store":false,"stream":true}"#);
+    // Anthropic 不认它。
+    let mut f = frame("s", Some(READ_TOOL));
+    let plain = encode(Driver::Anthropic, &f, &media(false), &mut chat());
+    f.thinks = true;
+    assert_eq!(
+        encode(Driver::Anthropic, &f, &media(false), &mut chat()),
+        plain
     );
 }
 

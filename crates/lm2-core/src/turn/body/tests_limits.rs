@@ -136,6 +136,38 @@ fn responses_sends_the_temperature_and_not_the_models_max_output() {
     );
 }
 
+/// Responses 的会思考的模型（配置写了思考档位）没定强度也要加密的思考（施工 PH-1，同 Miyu ME-2 路由那一条）：只接 `include`；
+/// 定了档位、`off` 的照旧；没写档位的模型什么都不加。
+#[test]
+fn responses_asks_a_thinking_model_for_its_encrypted_thinking_without_an_effort() {
+    let levels = |effort: Option<&str>| {
+        model(Driver::Responses, |m| {
+            m.reasoning = Some(vec!["off".into(), "low".into(), "high".into()]);
+            m.effort = effort.map(str::to_owned);
+        })
+    };
+    let body = body_of("responses-thinks", &levels(None), None);
+    assert!(
+        body.ends_with(r#""store":false,"stream":true,"include":["reasoning.encrypted_content"]}"#),
+        "{body}"
+    );
+    assert!(!body.contains(r#""reasoning":"#), "{body}");
+    assert!(
+        body_of("responses-thinks-high", &levels(Some("high")), None).ends_with(
+            r#""stream":true,"reasoning":{"effort":"high","summary":"auto"},"include":["reasoning.encrypted_content"]}"#
+        )
+    );
+    assert!(
+        body_of("responses-thinks-off", &levels(Some("off")), None)
+            .ends_with(r#""stream":true,"reasoning":{"effort":"none"}}"#)
+    );
+    let plain = body_of("responses-plain", &model(Driver::Responses, |_| {}), None);
+    assert!(
+        plain.ends_with(r#""store":false,"stream":true}"#),
+        "{plain}"
+    );
+}
+
 /// 隔离式的摘要请求（OpenAI Chat 另写开头、结尾的那一份）也带温度、思考强度，不写输出上限。
 #[test]
 fn the_isolated_summary_request_carries_the_temperature_and_effort() {

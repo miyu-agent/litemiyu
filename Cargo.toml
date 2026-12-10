@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/lm2-net", "crates/lm2-json", "crates/lm2-core", "crates/lm2-ui", "crates/lm2-testkit", "crates/lm2", "crates/lm2-migrate", "crates/lm2-macmem", "xtask"]
 
 [workspace.package]
-version = "2026.11.2"
+version = "2026.12.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false

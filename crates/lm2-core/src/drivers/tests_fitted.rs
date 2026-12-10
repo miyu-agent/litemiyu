@@ -22,6 +22,7 @@ fn frame() -> Frame<'static> {
         effort: None,
         max_output: None,
         temperature: None,
+        thinks: false,
     }
 }
 

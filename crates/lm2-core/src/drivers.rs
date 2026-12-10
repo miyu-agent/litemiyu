@@ -111,6 +111,10 @@ pub struct Frame<'a> {
     /// 温度（配置里这个模型写的 `temperature`，[`crate::models::Facts::temperature`] 查过这个模型收得了）；没有的不写。
     /// Anthropic 开着思考（档位、`on`）的不写（[`temperature_of`]）。
     pub temperature: Option<f64>,
+    /// 这个模型会思考（施工 PH-1）：模型资料里有思考档位（[`crate::models::Facts::levels`] 不空）。只有 Responses 认它：没定强度
+    /// （或者是 `on`）时也要加密的思考（`include`），好原样回传；不发 `reasoning`，发给不会思考的模型会报错。另两种接口不认，
+    /// 有没有都编出同样的字节。
+    pub thinks: bool,
 }
 
 /// 温度写成一个顶层字段 `,"temperature":<数>`（同旧程序 `drivers.rs` 的 `write_temperature`）：数照 Rust 最短的十进制写法

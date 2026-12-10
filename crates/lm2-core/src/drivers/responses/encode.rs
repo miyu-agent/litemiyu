@@ -7,6 +7,9 @@ use crate::drivers::anthropic::common::{self, Call, Cursor, Entry, Kind, Line};
 use crate::drivers::{Frame, Item, Items, Media, media};
 use crate::record::ends_with_newline;
 
+/// 要加密的思考。
+const INCLUDE: &[u8] = br#","include":["reasoning.encrypted_content"]"#;
+
 pub(super) fn write(
     frame: &Frame<'_>,
     media: &Media<'_>,
@@ -54,13 +57,16 @@ pub(super) fn write(
     }
     crate::drivers::write_temperature(out, frame.temperature)?;
     match frame.effort {
-        // 这一家没有开关：`on` 什么都不加。
+        // 这一家没有开关：`on` 照没定算。会思考的模型（施工 PH-1）只要加密的思考，好原样回传（`store` 是假的，服务端不存）；
+        // 不发 `reasoning`、不要摘要。
+        None | Some("on") if frame.thinks => out.write_all(INCLUDE)?,
         None | Some("on") => {}
         Some("off") => out.write_all(br#","reasoning":{"effort":"none"}"#)?,
         Some(level) => {
             out.write_all(br#","reasoning":{"effort":"#)?;
             common::literal(out, level)?;
-            out.write_all(br#","summary":"auto"},"include":["reasoning.encrypted_content"]"#)?;
+            out.write_all(br#","summary":"auto"}"#)?;
+            out.write_all(INCLUDE)?;
         }
     }
     out.write_all(b"}")
@@ -75,12 +81,15 @@ struct Input<'o, 'm> {
     called: bool,
 }
 
-/// 回答里的一项：思考（`reasoning` 里的那一截、`kept` 里第几项）、正文（`text` 里的那一截）、第几次调用。
-enum Step {
+/// 回答里的一项：思考（`reasoning` 里的那一截、`kept` 里第几项）、正文（`text` 里的那一截、带着的 `phase` 的原文）、第几次调用。
+enum Step<'a> {
     Reasoning(Range<usize>, usize),
-    Text(Range<usize>),
+    Text(Range<usize>, Option<&'a [u8]>),
     Call(usize),
 }
+
+/// 回传时落在工具调用后面要去掉 `phase` 的那一种（[`Input::assistant`]）。
+const COMMENTARY: &[u8] = br#""commentary""#;
 
 impl Input<'_, '_> {
     /// 一项的开头：前面有项的接一个逗号。
@@ -198,6 +207,10 @@ impl Input<'_, '_> {
 
     /// 回答：照 `kept` 记的先后写加密的思考、正文（连着的接成一项）、调用；没有 `kept` 的写正文、调用，思考不写（`store` 是
     /// 假的，没有加密内容这一家认不出）。调用不写 `id`（服务端没存，写了会去找）。
+    ///
+    /// 带 `phase` 的正文（施工 PH-1）写成完整的 `message` 项，连着的只有 `phase` 一样的才接成一项。同一条回答里落在调用后面的
+    /// `commentary` 不写 `phase`、照不带的写（opencode PR #65774：Muse 收到「调用、带 `commentary` 的正文、调用」整个请求报
+    /// 400），不分模型。
     fn assistant(&mut self, line: &Line<'_>) -> io::Result<()> {
         let calls = common::calls(line.calls)?;
         self.called |= !calls.is_empty();
@@ -205,20 +218,25 @@ impl Input<'_, '_> {
         let thought = Cursor::new(line.reasoning).s;
         let entries = common::kept(line.kept, "openai-responses", "items").unwrap_or_default();
         let steps = steps(line, &entries, calls.len()).unwrap_or_else(|| {
-            let mut steps = vec![Step::Text(0..text.len())];
+            let mut steps = vec![Step::Text(0..text.len(), None)];
             steps.extend((0..calls.len()).map(Step::Call));
             steps
         });
-        let mut pending: Option<Range<usize>> = None;
+        let mut pending: Option<(Range<usize>, Option<&[u8]>)> = None;
+        // 前面写过调用。
+        let mut called = false;
         for step in steps {
             match step {
-                Step::Text(r) => match &mut pending {
-                    Some(p) if p.end == r.start => p.end = r.end,
-                    _ => {
-                        self.flush(text, pending.take())?;
-                        pending = Some(r);
+                Step::Text(r, phase) => {
+                    let phase = phase.filter(|p| !(called && *p == COMMENTARY));
+                    match &mut pending {
+                        Some((p, was)) if p.end == r.start && *was == phase => p.end = r.end,
+                        _ => {
+                            self.flush(text, pending.take())?;
+                            pending = Some((r, phase));
+                        }
                     }
-                },
+                }
                 Step::Reasoning(r, e) => {
                     let Entry::Reasoning {
                         id: Some(id),
@@ -247,21 +265,40 @@ impl Input<'_, '_> {
                 Step::Call(k) => {
                     self.flush(text, pending.take())?;
                     self.call(calls[k])?;
+                    called = true;
                 }
             }
         }
         self.flush(text, pending)
     }
 
-    /// 攒着的正文写成一项 `{"role":"assistant","content":<字>}`；空的不写。
-    fn flush(&mut self, text: &[u8], range: Option<Range<usize>>) -> io::Result<()> {
-        let Some(r) = range.filter(|r| !r.is_empty()) else {
+    /// 攒着的正文写成一项：不带 `phase` 的 `{"role":"assistant","content":<字>}`，和以前一个字节不差；带的写成完整的 `message` 项
+    /// `{"type":"message","role":"assistant","phase":<原样>,"content":[{"type":"output_text","text":<字>}]}`（施工 PH-1）。空的不写。
+    fn flush(
+        &mut self,
+        text: &[u8],
+        pending: Option<(Range<usize>, Option<&[u8]>)>,
+    ) -> io::Result<()> {
+        let Some((r, phase)) = pending.filter(|(r, _)| !r.is_empty()) else {
             return Ok(());
         };
         self.next()?;
-        self.out.write_all(br#"{"role":"assistant","content":""#)?;
-        self.out.write_all(&text[r])?;
-        self.out.write_all(br#""}"#)
+        match phase {
+            None => {
+                self.out.write_all(br#"{"role":"assistant","content":""#)?;
+                self.out.write_all(&text[r])?;
+                self.out.write_all(br#""}"#)
+            }
+            Some(phase) => {
+                self.out
+                    .write_all(br#"{"type":"message","role":"assistant","phase":"#)?;
+                self.out.write_all(phase)?;
+                self.out
+                    .write_all(br#","content":[{"type":"output_text","text":""#)?;
+                self.out.write_all(&text[r])?;
+                self.out.write_all(br#""}]}"#)
+            }
+        }
     }
 
     /// 一次调用：参数是一个 JSON 对象的照抄（还是那个字符串），空的、坏的写 `"{}"`。
@@ -347,7 +384,7 @@ impl Run {
 }
 
 /// 照 `kept` 排回答里的几项（同 Anthropic 的 `steps`）：对不上的交回 `None`。
-fn steps(line: &Line<'_>, entries: &[Entry<'_>], calls: usize) -> Option<Vec<Step>> {
+fn steps<'a>(line: &Line<'_>, entries: &[Entry<'a>], calls: usize) -> Option<Vec<Step<'a>>> {
     if entries.is_empty() {
         return None;
     }
@@ -358,7 +395,8 @@ fn steps(line: &Line<'_>, entries: &[Entry<'_>], calls: usize) -> Option<Vec<Ste
     for (e, entry) in entries.iter().enumerate() {
         match *entry {
             Entry::Reasoning { len, .. } => steps.push(Step::Reasoning(thought.take(len)?, e)),
-            Entry::Text(len) => steps.push(Step::Text(text.take(len)?)),
+            Entry::Text(len) => steps.push(Step::Text(text.take(len)?, None)),
+            Entry::Phased(len, phase) => steps.push(Step::Text(text.take(len)?, Some(phase))),
             Entry::Call(k) => {
                 if *used.get(k)? {
                     return None;
@@ -369,7 +407,7 @@ fn steps(line: &Line<'_>, entries: &[Entry<'_>], calls: usize) -> Option<Vec<Ste
             Entry::Redacted(_) => {}
         }
     }
-    steps.push(Step::Text(text.rest()));
+    steps.push(Step::Text(text.rest(), None));
     steps.extend((0..calls).filter(|&k| !used[k]).map(Step::Call));
     Some(steps)
 }

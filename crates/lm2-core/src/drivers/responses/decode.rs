@@ -4,9 +4,13 @@ use lm2_json::Error;
 use lm2_json::raw::{elements, fields};
 use std::io::BufRead;
 
+use super::usage::used;
 use crate::drivers::anthropic::common::{self, Kept};
 use crate::drivers::anthropic::failure;
 use crate::openai::{Call, Piece, Reply};
+
+mod phase;
+use phase::phased;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -118,12 +122,13 @@ pub(super) fn stream(
     Ok(reply)
 }
 
-/// `kept`：有加密的思考才留。
+/// `kept`：有加密的思考、带 `phase` 的正文（施工 PH-1）才留。
 fn keep(reply: &mut Reply, st: &State) {
-    let keeps = st
-        .kept
-        .iter()
-        .any(|k| matches!(k, Kept::Reasoning { encrypted, .. } if !encrypted.is_empty()));
+    let keeps = st.kept.iter().any(|k| match k {
+        Kept::Reasoning { encrypted, .. } => !encrypted.is_empty(),
+        Kept::Phased(..) => true,
+        _ => false,
+    });
     reply.kept = if keeps {
         common::kept_json("openai-responses", "items", &st.kept)
     } else {
@@ -244,34 +249,7 @@ fn event(
     Ok(Flow::Go)
 }
 
-/// 用量：`input_tokens` 含命中的（就是 [`crate::record::Usage::input`]），命中的是 `input_tokens_details.cached_tokens`；这一家
-/// 不报写缓存。没有 `input_tokens` 的不算用量。
-fn used(v: &[u8], reply: &mut Reply) -> Result<(), Error> {
-    let (mut input, mut cached, mut output) = (None, None, None);
-    fields(v, &mut |k, v| {
-        match k {
-            "input_tokens" => input = common::number(v),
-            "output_tokens" => output = common::number(v),
-            "input_tokens_details" if v.starts_with(b"{") => fields(v, &mut |k, v| {
-                if k == "cached_tokens" {
-                    cached = common::number(v);
-                }
-                Ok(())
-            })?,
-            _ => {}
-        }
-        Ok(())
-    })?;
-    if let Some(input) = input {
-        reply.usage.input = input;
-        reply.usage.cache_read = cached.unwrap_or(0);
-        reply.usage.cache_write = 0;
-        reply.usage.output = output.unwrap_or(0);
-    }
-    Ok(())
-}
-
-/// 照 `item.type` 开一项；开过的不再开。交回这一项（不认的没有）。
+/// 照 `item.type` 开一项；开过的不再开。交回这一项（不认的没有）。正文项带的 `phase` 记进 `kept`（[`phased`]）。
 fn opened(
     at: u64,
     item: &[u8],
@@ -279,67 +257,77 @@ fn opened(
     reply: &mut Reply,
     on: &mut dyn FnMut(Piece<'_>),
 ) -> Result<Option<usize>, Error> {
-    let (mut ty, mut id, mut name, mut call_id) = (&b""[..], String::new(), None, None);
+    let (mut ty, mut id, mut name, mut call_id, mut phase) =
+        (&b""[..], String::new(), None, None, None);
     fields(item, &mut |k, v| {
         match k {
             "type" => ty = v,
             "id" => id = common::string(v),
             "name" => name = Some(v),
             "call_id" => call_id = Some(v),
+            "phase" => phase = Some(v),
             _ => {}
         }
         Ok(())
     })?;
-    if let Some(i) = st.open.iter().rposition(|o| o.at == at) {
-        let known = &st.open[i];
-        // 同一个 `output_index` 来了 `id` 不一样的一项：照协议不会有；有的兼容层并行的几次调用都写 0，是新的一项。
-        let new =
-            known.kind != Kind::Other && !id.is_empty() && !known.id.is_empty() && known.id != id;
-        if !new {
-            return Ok((known.kind != Kind::Other).then_some(i));
+    let found = 'found: {
+        if let Some(i) = st.open.iter().rposition(|o| o.at == at) {
+            let known = &st.open[i];
+            // 同一个 `output_index` 来了 `id` 不一样的一项：照协议不会有；有的兼容层并行的几次调用都写 0，是新的一项。
+            let new = known.kind != Kind::Other
+                && !id.is_empty()
+                && !known.id.is_empty()
+                && known.id != id;
+            if !new {
+                break 'found (known.kind != Kind::Other).then_some(i);
+            }
         }
-    }
-    let kind = match ty {
-        br#""message""# => {
-            st.kept.push(Kept::Text(0));
-            Kind::Message(st.kept.len() - 1)
-        }
-        br#""reasoning""# => {
-            st.kept.push(Kept::Reasoning {
-                len: 0,
-                signature: String::new(),
-                id: String::new(),
-                encrypted: String::new(),
-            });
-            Kind::Reasoning(st.kept.len() - 1)
-        }
-        // 到了上限的不认（`openai::MOST_CALLS`，2026-11-28 帮手八十八）：当不认的项。
-        br#""function_call""# if reply.calls.len() < crate::openai::MOST_CALLS => {
-            let k = reply.calls.len();
-            reply.calls.push(Call {
-                id: call_id.map(common::string).unwrap_or_default(),
-                name: name.map(common::string).unwrap_or_default(),
-                arguments: String::new(),
-            });
-            st.kept.push(Kept::Call(k));
-            on(Piece::Call {
-                index: k,
-                name: &reply.calls[k].name,
-            });
-            Kind::Call(k)
-        }
-        _ => Kind::Other,
+        let kind = match ty {
+            br#""message""# => {
+                st.kept.push(Kept::Text(0));
+                Kind::Message(st.kept.len() - 1)
+            }
+            br#""reasoning""# => {
+                st.kept.push(Kept::Reasoning {
+                    len: 0,
+                    signature: String::new(),
+                    id: String::new(),
+                    encrypted: String::new(),
+                });
+                Kind::Reasoning(st.kept.len() - 1)
+            }
+            // 到了上限的不认（`openai::MOST_CALLS`，2026-11-28 帮手八十八）：当不认的项。
+            br#""function_call""# if reply.calls.len() < crate::openai::MOST_CALLS => {
+                let k = reply.calls.len();
+                reply.calls.push(Call {
+                    id: call_id.map(common::string).unwrap_or_default(),
+                    name: name.map(common::string).unwrap_or_default(),
+                    arguments: String::new(),
+                });
+                st.kept.push(Kept::Call(k));
+                on(Piece::Call {
+                    index: k,
+                    name: &reply.calls[k].name,
+                });
+                Kind::Call(k)
+            }
+            _ => Kind::Other,
+        };
+        st.open.push(Open {
+            at,
+            id,
+            kind,
+            streamed: false,
+            summary: None,
+            args: String::new(),
+            settled: false,
+        });
+        (kind != Kind::Other).then_some(st.open.len() - 1)
     };
-    st.open.push(Open {
-        at,
-        id,
-        kind,
-        streamed: false,
-        summary: None,
-        args: String::new(),
-        settled: false,
-    });
-    Ok((kind != Kind::Other).then_some(st.open.len() - 1))
+    if let (Some(i), Some(phase)) = (found, phase) {
+        phased(st, i, phase);
+    }
+    Ok(found)
 }
 
 /// 一段字（JSON 字符串的原文）接进这一项：正文进 `text`，思考进 `reasoning`；空的不交。
@@ -361,7 +349,9 @@ fn push(
         return Ok(());
     }
     st.open[i].streamed = true;
-    if let Some(Kept::Text(len) | Kept::Reasoning { len, .. }) = st.kept.get_mut(e) {
+    if let Some(Kept::Text(len) | Kept::Phased(len, _) | Kept::Reasoning { len, .. }) =
+        st.kept.get_mut(e)
+    {
         *len += added;
     }
     let piece = &into[at..];

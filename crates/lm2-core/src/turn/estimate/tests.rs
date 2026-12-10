@@ -107,6 +107,19 @@ fn reasoning_and_its_private_data_are_counted_like_the_old_kernel() {
     );
 }
 
+/// 带 `phase` 的正文（施工 PH-1，同 Miyu ME-2 的 `a_text_s_private_data_is_counted`）：照正文块的私有数据 `{"phase":"…"}` 算进去；
+/// 不带的什么都不另算。
+#[test]
+fn a_text_s_phase_is_counted() {
+    let phased = r#"{"k":"assistant","text":"我看一下。","kept":{"family":"openai-responses","items":[{"text":15,"phase":"commentary"}]}}"#;
+    assert_eq!(
+        private(phased.as_bytes(), Driver::Responses),
+        r#"{"phase":"commentary"}"#.len() as u64
+    );
+    let plain = r#"{"k":"assistant","text":"我看一下。","kept":{"family":"openai-responses","items":[{"text":15}]}}"#;
+    assert_eq!(private(plain.as_bytes(), Driver::Responses), 0);
+}
+
 /// 没有转义的字走快的那一路：和一个字节一个字节地数一样多（中文、表情都照 UTF-8 字节）。
 #[test]
 fn a_literal_without_escapes_counts_the_same_on_the_fast_path() {
