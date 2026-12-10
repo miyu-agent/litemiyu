@@ -418,7 +418,10 @@ fn run(
         }
         let _ = session.save_meta();
         duty.ended(outcome.end);
-        if let Some(report) = duty.take(jobs.agents_running()) {
+        // 还在跑的子代理，加上已经交来、还没进过这一轮请求的回报（叫醒它的记号还在 `woke` 里）：下一层比它先说完、回报在这一轮
+        // 结束以前到的，要接着答一轮看过它再报。原来只数还在跑的，这时报上去的是派出去以后那句话，真正的结果丢了（CI-4）。
+        let waiting = jobs.agents_running() + locked(&woke).len();
+        if let Some(report) = duty.take(waiting) {
             kin.upstream.jobs.agent_reported(&kin.upstream.job, &report);
         }
     }

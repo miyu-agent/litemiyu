@@ -74,6 +74,72 @@ fn ask_sends_four_levels_down_and_the_fourth_cannot_send_more() {
     );
 }
 
+/// [`a_report_that_lands_while_the_parent_is_still_answering_is_waited_for`] 的数据目录（假模型的处理函数只能是 `fn`，照它找
+/// 日志）。
+static QUICK_DATA: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// 数据目录里有没有一个会话的日志收到了第二层的回报（交来的那一行带 `"agent":true`，正文里有 `L2:OK`）。
+fn second_reported() -> bool {
+    let Some(data) = QUICK_DATA.get() else {
+        return false;
+    };
+    let sessions = data.join("data").join("sessions");
+    std::fs::read_dir(sessions).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            std::fs::read_to_string(e.path().join("log.jsonl")).is_ok_and(|log| {
+                log.lines()
+                    .any(|l| l.contains(r#""agent":true"#) && l.contains("L2:OK"))
+            })
+        })
+    })
+}
+
+/// 两层：第二层当场答完；第一层派出去以后的那一次请求，等第二层的回报已经交到它的日志里再答（第二层比它先说完，
+/// 回报在它这一轮还没结束时到）。
+fn quick(body: &str) -> String {
+    let tool = body.contains(r#""role":"tool""#);
+    let report = body.contains("<subagent-report");
+    match level(body) {
+        2 => says(&["L2:OK"]),
+        1 if !tool => send(2),
+        1 if !report => {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !second_reported() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            says(&["派出去了。"])
+        }
+        1 => says(&[if body.contains("L2:OK") {
+            "L1:OK"
+        } else {
+            "L1:BAD"
+        }]),
+        0 if !tool => send(1),
+        0 if report => says(&[if body.contains("L1:OK") {
+            "全部报回来了：OK"
+        } else {
+            "全部报回来了：BAD"
+        }]),
+        _ => says(&["派出去了。"]),
+    }
+}
+
+/// CI-4（2026-12-10）：派出去的下一层比自己先说完、回报在自己这一轮还没结束时到的，这一轮结束时不能当成「自己派的都报完了」
+/// 把「派出去了。」报上去：那份回报还没进过请求，要接着答一轮、看过它再报。原来照「下一层都结束了」就报，上一层收到的是
+/// 「派出去了。」，真正的结果丢了（GitHub 的 macOS 上 `ask_sends_four_levels_down…` 偶尔红在这里）。
+#[test]
+fn a_report_that_lands_while_the_parent_is_still_answering_is_waited_for() {
+    let base_url = served_by(quick);
+    let home = Home::new(Some(&base_url));
+    QUICK_DATA.set(home.data.clone()).expect("只设一次");
+    let out = home.run(&["ask", "派一层下去"], Input::Null);
+    assert_eq!(out.code, Some(0), "{out:?}");
+    assert!(
+        out.stdout.contains("全部报回来了：OK"),
+        "第一层看过第二层的回报再报：{out:?}"
+    );
+}
+
 /// 全屏那一条：一层层派到第四层，第四层跑一条等 `go` 的命令。
 fn waiting(body: &str) -> String {
     let tool = body.contains(r#""role":"tool""#);

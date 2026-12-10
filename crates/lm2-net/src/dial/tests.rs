@@ -17,23 +17,28 @@ fn a_stuck_lookup_is_left_behind_when_cancelled() {
     let finished = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&finished);
     let later = cancel.clone();
+    // 从真正取消的那一刻算（GitHub 的 macOS 机器上睡 100 毫秒的那条线程会晚醒，从开头算会把晚醒算进来，2026-12-10）。
+    let cancelled_at = Arc::new(std::sync::Mutex::new(None::<Instant>));
+    let at = Arc::clone(&cancelled_at);
     thread::Builder::new()
         .stack_size(64 * 1024)
         .spawn(move || {
             thread::sleep(Duration::from_millis(100));
+            *at.lock().expect("没有中毒") = Some(Instant::now());
             later.cancel();
         })
         .expect("起得了线程");
-    let started = Instant::now();
     let got = wait_for(&cancel, move || {
         thread::sleep(Duration::from_secs(2));
         flag.store(true, Ordering::SeqCst);
         Ok::<_, io::Error>("解析完了：例子.测试")
     });
-    let took = started.elapsed();
+    let back = Instant::now();
     assert!(matches!(got, Err(Waited::Cancelled)), "{got:?}");
+    let when = cancelled_at.lock().expect("没有中毒").expect("取消过");
+    let took = back.duration_since(when);
     assert!(
-        took < Duration::from_millis(100 + 200),
+        took < Duration::from_millis(200),
         "取消以后 200 毫秒内要交回，等了 {took:?}"
     );
     assert!(!finished.load(Ordering::SeqCst), "没等那条线程");

@@ -361,7 +361,8 @@ impl Duty {
         self.person = false;
     }
 
-    /// 该报了就交回这一份（不再欠着）：欠着、自己派的都报完了（`waiting` 是还在跑的几个）、最近那一轮不是被打断的。
+    /// 该报了就交回这一份（不再欠着）：欠着、自己派的都报完了（`waiting` 是还在跑的几个，加上交来了、这一轮还没看过的回报）、
+    /// 最近那一轮不是被打断的。
     pub fn take(&mut self, waiting: usize) -> Option<crate::jobs::Report> {
         if self.owed.is_none() || waiting > 0 {
             return None;
