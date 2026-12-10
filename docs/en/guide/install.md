@@ -340,9 +340,30 @@ LiteMiyu has no automatic updates and no upgrade command. Upgrading means replac
 - Release package: download the new version and overwrite `~/.local/bin/litemiyu` with `install`, as in step 3 above.
 - Source: run `git pull`, then `cargo build --release -p lm2` again, and overwrite the file once more.
 
-Your configuration and sessions need no attention. Running windows are not affected; they use the new version after you close and reopen them.
+Your configuration and sessions need no attention (except when upgrading from 2026.11.3 or earlier; see the next subsection). Running windows are not affected; they use the new version after you close and reopen them.
 
 If you once put the program into `~/.local/bin` by hand, delete `~/.local/bin/litemiyu` after switching to a system package; `~/.local/bin` usually comes before `/usr/bin` on your `PATH`, so otherwise the old copy keeps running.
+
+### Upgrading from 2026.11.3 or earlier
+
+2026.12.0 rebuilds the core; its session format differs, and the new version cannot open sessions left by 2026.11.3 or earlier directly. After upgrading as described above, convert your old sessions once with the migration tool:
+
+1. Download the migration tool for your system from the [v2026.12.0 release page](https://github.com/miyu-agent/litemiyu/releases/tag/v2026.12.0) (`litemiyu-migrate-2026.12.0-<system>-<architecture>.tar.gz`) and unpack it.
+2. See which sessions would be converted (nothing is written):
+
+    ```bash
+    ./litemiyu-migrate --dry-run
+    ```
+
+3. Convert all old sessions:
+
+    ```bash
+    ./litemiyu-migrate
+    ```
+
+    To convert only some sessions, put their session IDs after the command.
+
+The migration tool writes the new records into the original session directories and does not change a single byte of the old files, so the old version can still open the original sessions if you go back to it. You can run it again; sessions already converted are skipped. Exit code 0 means everything succeeded (or there was nothing to convert); 1 means some sessions were not converted. Your configuration needs no conversion.
 
 ## Uninstall
 

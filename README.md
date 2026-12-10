@@ -50,7 +50,7 @@ LiteMiyu 是从 [Miyu](https://github.com/miyu-agent/miyu) 提炼出来的终端
 - [快速上手](docs/zh/guide/quickstart.md)
 - [完整文档](docs/README.md)
 
-用安装脚本安装（Linux、macOS）：
+用安装脚本安装（Linux、macOS，以及 Android 上的 Termux）：
 
 ```bash
 curl -fsSL https://shorin.xyz/litemiyusetup | sh
@@ -63,6 +63,8 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- uninstall
 curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 ```
 
+从 2026.11.3 及更早的版本升级时请注意：2026.12.0 重构了核心，不能直接打开旧版本的会话。请到 [v2026.12.0 的发行版页面](https://github.com/miyu-agent/litemiyu/releases/tag/v2026.12.0)下载迁移工具 `litemiyu-migrate`，解压后运行一次，旧会话会转换成新版本能打开的格式，原来的文件不会被修改。详见[从 2026.11.3 及更早的版本升级](docs/zh/guide/install.md#从-2026113-及更早的版本升级)。
+
 安装方法一览：
 
 | 系统 | 安装 |
@@ -71,6 +73,7 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 | macOS（Apple 芯片）、装了 Homebrew 的 Linux | `brew install miyu-agent/tap/litemiyu` |
 | 已经装了 Node.js 的 Linux、macOS | `npm install -g litemiyu` |
 | Debian、Ubuntu、Fedora、RHEL、openSUSE | 到[发行版页面](https://github.com/miyu-agent/litemiyu/releases/latest)下载 deb 或 rpm 包 |
+| Android（Termux） | 在 Termux 里运行上面的安装脚本 |
 | 其他 Linux、macOS | 到[发行版页面](https://github.com/miyu-agent/litemiyu/releases/latest)下载压缩包，解压后把 `litemiyu` 放进 `PATH` |
 
 每种方法的完整步骤、校验、升级和卸载请阅读[安装](docs/zh/guide/install.md)。

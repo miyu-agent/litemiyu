@@ -50,7 +50,7 @@ These pages cover installation and basic use.
 - [Quick start](docs/en/guide/quickstart.md)
 - [Full documentation](docs/README.md)
 
-Install with the install script (Linux, macOS):
+Install with the install script (Linux, macOS, and Termux on Android):
 
 ```bash
 curl -fsSL https://shorin.xyz/litemiyusetup | sh
@@ -63,6 +63,8 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- uninstall
 curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 ```
 
+Upgrading from 2026.11.3 or earlier: 2026.12.0 rebuilds the core and cannot open sessions from earlier versions directly. Download the migration tool `litemiyu-migrate` from the [v2026.12.0 release page](https://github.com/miyu-agent/litemiyu/releases/tag/v2026.12.0), unpack it and run it once; your old sessions are converted to the new format and the original files are left untouched. See [Upgrading from 2026.11.3 or earlier](docs/en/guide/install.md#upgrading-from-2026113-or-earlier).
+
 Ways to install:
 
 | System | Install |
@@ -71,6 +73,7 @@ Ways to install:
 | macOS (Apple silicon), or Linux with Homebrew | `brew install miyu-agent/tap/litemiyu` |
 | Linux or macOS with Node.js installed | `npm install -g litemiyu` |
 | Debian, Ubuntu, Fedora, RHEL, openSUSE | Download the deb or rpm package from the [releases page](https://github.com/miyu-agent/litemiyu/releases/latest) |
+| Android (Termux) | Run the install script above in Termux |
 | Other Linux distributions, macOS | Download the archive from the [releases page](https://github.com/miyu-agent/litemiyu/releases/latest), unpack it, and put `litemiyu` on your `PATH` |
 
 The full steps for each method, checksum verification, upgrading and uninstalling are in [Install](docs/en/guide/install.md).
