@@ -33,7 +33,7 @@ impl Drop for Runtime {
 }
 
 /// 一条后台命令（`marker` 是它本身，例如 `sleep 3021`）。
-fn background(marker: &str) -> String {
+pub(super) fn background(marker: &str) -> String {
     serde_json::json!({
         "command": format!("{marker}; true"),
         "description": "Wait",
@@ -45,7 +45,7 @@ fn background(marker: &str) -> String {
 /// 结束进程 `pids`（测试自己起的后台命令）。`processes_with` 找到的是 `sh -c '<命令>; true'` 和它起的那一个：先结束了 `sh`
 /// 的话，程序照规矩把那一组剩下的收掉，轮到后一个时它可能已经不在了。不在了的算结束了（`kill -0` 也找不到它）；还在却结束
 /// 不了的照旧报（2026-11-27 帮手四十六：忙的机器上整套跑时 `a_background_command_keeps…` 在这里红过）。
-fn kill(pids: &[u32]) {
+pub(super) fn kill(pids: &[u32]) {
     let kill = |args: &[&str]| {
         std::process::Command::new("kill")
             .args(args)
@@ -65,7 +65,7 @@ fn kill(pids: &[u32]) {
 
 /// 一个一直开着的终端：伪终端里起一个 `sh`，一句一句地照脚本那样说话（拿着会话的进程留下来要的：终端和 shell 都还
 /// 在。每说一句开一个新终端的话，终端一关它就跟着走了）。
-struct Shell {
+pub(super) struct Shell {
     writer: Box<dyn Write + Send>,
     seen: Arc<Mutex<Vec<u8>>>,
     child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
@@ -77,7 +77,7 @@ struct Shell {
 
 impl Shell {
     /// 在 `home` 的工作目录里起；放套接字的目录是 `runtime`。
-    fn start(home: &Home, runtime: &Runtime, token: &str) -> Shell {
+    pub(super) fn start(home: &Home, runtime: &Runtime, token: &str) -> Shell {
         let pty = native_pty_system()
             .openpty(PtySize {
                 rows: 40,
@@ -138,7 +138,7 @@ impl Shell {
     }
 
     /// 说一句，等它回到「提示符」（这一句的 `say` 退出了）；交回它的退出码和这一句印出来的。
-    fn say(&mut self, message: &str) -> (i32, String) {
+    pub(super) fn say(&mut self, message: &str) -> (i32, String) {
         self.say_with(message, "")
     }
 
@@ -188,7 +188,7 @@ impl Shell {
     }
 
     /// 关掉这个终端：`sh` 退出，伪终端跟着关。
-    fn close(&mut self) {
+    pub(super) fn close(&mut self) {
         drop(self.writer.write_all(b"exit\n"));
         drop(self.writer.flush());
         if let Some(child) = self.child.take() {

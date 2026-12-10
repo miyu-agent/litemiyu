@@ -52,16 +52,36 @@ impl Transcript {
         let Some(turn) = self.turn.filter(|_| self.running.is_some()) else {
             return;
         };
-        let picked: Vec<usize> = (0..self.entries.len())
-            .filter(|&j| {
-                let e = &self.entries[j];
-                e.queued && e.seq.is_some_and(|s| s <= seen)
-            })
-            .collect();
+        // 一轮里每次请求都推一次「听到了」：原来每次从头看一遍整份正文，打开几万轮的会话是平方的（CI-1b）。排着的话都记着
+        // 编号（`queued_ids`，排着的只在记的时候来）：从正文末尾往前找，记着的都见过了就停（排着的都是最近说的）；顺手把记着的
+        // 换成还排着的（进了正文、撤掉了的去掉）。
+        let mut left = self.queued_ids.len();
+        let mut still = Vec::new();
+        let mut picked = Vec::new();
+        for (j, e) in self.entries.iter().enumerate().rev() {
+            if left == 0 {
+                break;
+            }
+            if !self.queued_ids.contains(&e.id) {
+                continue;
+            }
+            left -= 1;
+            if e.queued {
+                still.push(e.id);
+                if e.seq.is_some_and(|s| s <= seen) {
+                    picked.push(j);
+                }
+            }
+        }
+        still.reverse();
+        picked.reverse();
+        self.queued_ids = still;
         if picked.is_empty() {
             return;
         }
-        // 前面那段时间线收起，这几句接在后面，接着的步另起一段。
+        // 前面那段时间线收起，这几句接在后面，接着的步另起一段。带进来的不再排着。
+        let brought: Vec<u64> = picked.iter().map(|&j| self.entries[j].id).collect();
+        self.queued_ids.retain(|id| !brought.contains(id));
         self.close_open_blocks();
         self.finish_segment();
         self.bring_in(&picked, turn);
@@ -144,6 +164,7 @@ impl Transcript {
         let leftover: Vec<usize> = (0..self.entries.len())
             .filter(|&j| self.entries[j].queued)
             .collect();
+        self.queued_ids.clear();
         let mut moved = Vec::with_capacity(leftover.len());
         for &j in leftover.iter().rev() {
             let mut entry = self.entries.remove(j);
@@ -203,8 +224,8 @@ impl Transcript {
             })
     }
 
-    /// 第 `at` 条从正文里拿走了：记着的下标（在接的块、还没配上编号的调用、调用编号到那一步、正在压缩那一行）
-    /// 在它后面的往前挪一格。
+    /// 第 `at` 条从正文里拿走了：记着的下标（在接的块、还没配上编号的调用、正在压缩那一行）在它后面的往前挪一格（调用
+    /// 编号到那一步记的是条目编号，不用挪）。
     pub(super) fn removed(&mut self, at: usize) {
         let shift = |i: &mut usize| {
             if *i > at {
@@ -216,7 +237,7 @@ impl Transcript {
                 Slot::Reply(i) | Slot::Step(i, _) => shift(i),
             }
         }
-        for (i, _) in self.unnamed.iter_mut().chain(self.calls.values_mut()) {
+        for (i, _) in &mut self.unnamed {
             shift(i);
         }
         if let Some(i) = self.compacting.as_mut() {

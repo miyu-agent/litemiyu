@@ -32,7 +32,9 @@
 //! 所以记着「上一次看的时候前台是我们的」（[`HELD`]），被继续（`SIGCONT`，处理函数当场记下）、自己挂起（`Ctrl+Z`，[`release`]）
 //! 以后清掉，起来时没看到前台是我们的也是没拿着；没拿着的时候前台不是我们，一律当外面的人拿着（[`Front::Away`]），照原来的
 //! 规矩碰终端就停住，等人 `fg`，不去抢：人用 `litemiyu &`、`bg` 放到后台以后前台开着的 `vim`、`less`、另一个 litemiyu 都不碰。
-//! 前台是会话的头那一组（外面的 shell 自己）、父进程那一组（启动我们的 shell）的也一律不算抢，当保险。
+//! 前台是会话的头那一组（外面的 shell 自己）、父进程那一组（启动我们的 shell）的也一律不算抢，当保险。前台是同一个会话里别人的
+//! 组也不算抢、之后不再算拿着（CI-1c）：只认我们起的（`started_by_us`：组里没人了，或者开这一组的是我们的子孙）。shell 集成留着的
+//! 进程原来照拿过前台就抢，接着那一句的 `say`、shell 的别的作业在前台时，它的子进程一退出它就去抢。
 //!
 //! 起帮手的 shell：先 `/bin/sh`，没有的（Android 上的终端环境、busybox 装在别处的设备）照 `PATH` 找 `sh`。都起不来、拿不回来的，
 //! 在屏幕最下面一行留一句说明（`terminal.rs` 的 `cannot_take_back`），读按键的线程先不读终端，收到要结束的信号照常退。
@@ -162,12 +164,60 @@ pub fn look() -> Front {
             held,
             getsid(None).ok(),
             getppid().and_then(|p| getpgid(Some(p)).ok()),
+            started_by_us,
         )
     };
-    if found == Front::Ours {
-        HELD.store(true, Ordering::SeqCst);
+    match found {
+        Front::Ours => HELD.store(true, Ordering::SeqCst),
+        // 前台到了别人手里（同一个会话里 shell 的别的作业、接着那一句的 `say`）：不再算拿着，之后不去抢。
+        Front::Away if held && front.is_some() => HELD.store(false, Ordering::SeqCst),
+        Front::Away | Front::Stolen => {}
     }
     found
+}
+
+/// 前台组 `front` 是不是我们起的（[`Front::Stolen`] 只认这种）：组里已经没有进程了（抢了前台的命令退出了、编辑器的包装半路
+/// 没了），或者开这一组的进程（组号就是它的进程号）是我们的子孙。Linux、Android 照 `/proc` 一层层往上找父进程；别的系统
+/// 只认得出直接的子进程（`waitid` 加 `WNOWAIT` 问，不收它的退出状态）。
+fn started_by_us(front: Pid) -> bool {
+    if rustix::process::test_kill_process_group(front) == Err(rustix::io::Errno::SRCH) {
+        return true;
+    }
+    descends(front)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn descends(pid: Pid) -> bool {
+    let me = std::process::id();
+    let mut at = pid.as_raw_nonzero().get().unsigned_abs();
+    // 最多往上找 64 层（再深的不是我们起的）。
+    for _ in 0..64 {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{at}/stat")) else {
+            return false;
+        };
+        // 第四项是父进程；进程名（第二项）在括号里，可能带空格、括号，从最后一个右括号往后数。
+        let parent = stat
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+            .and_then(|p| p.parse::<u32>().ok());
+        match parent {
+            Some(parent) if parent == me => return true,
+            Some(parent) if parent > 1 => at = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn descends(pid: Pid) -> bool {
+    use rustix::process::{WaitId, WaitIdOptions, waitid};
+    let asking = WaitIdOptions::NOHANG
+        | WaitIdOptions::NOWAIT
+        | WaitIdOptions::EXITED
+        | WaitIdOptions::STOPPED
+        | WaitIdOptions::CONTINUED;
+    waitid(WaitId::Pid(pid), asking).is_ok()
 }
 
 /// 我们这一组（头一回问过就记着：起来以后不会变）。
@@ -176,17 +226,23 @@ fn own_group() -> Pid {
     *OWN.get_or_init(getpgrp)
 }
 
-/// 照前台组 `front`（没有前台组的是 `None`）、我们的组 `me`、之前拿没拿着 `held`、会话的头 `session`、父进程那一组 `parent` 分。
+/// 照前台组 `front`（没有前台组的是 `None`）、我们的组 `me`、之前拿没拿着 `held`、会话的头 `session`、父进程那一组 `parent`、
+/// 那一组是不是我们起的（`ours`，要用时才问）分。
 fn classify(
     front: Option<Pid>,
     me: Pid,
     held: bool,
     session: Option<Pid>,
     parent: Option<Pid>,
+    ours: impl FnOnce(Pid) -> bool,
 ) -> Front {
     if front == Some(me) {
         Front::Ours
     } else if !held || front.is_some() && (front == session || front == parent) {
+        Front::Away
+    } else if front.is_some_and(|front| !ours(front)) {
+        // 同一个会话里别人的组（shell 的别的作业、接着那一句的 `say`）：不是我们起的命令抢的，不碰（CI-1c，2026-12-10：
+        // shell 集成留着的进程原来照它抢，抢成了那一句被 `SIGTTOU` 停住，抢不成在终端最下面一行写「拿不回来」）。
         Front::Away
     } else {
         Front::Stolen
@@ -385,68 +441,4 @@ pub fn is_taken(error: &io::Error) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Front, Pid, classify};
-
-    fn pid(n: i32) -> Pid {
-        Pid::from_raw(n).expect("不是 0")
-    }
-
-    #[test]
-    fn only_a_front_lost_while_held_is_stolen() {
-        // 外面一层 zsh（会话的头 100，也是父进程）起了我们（200）。
-        let (me, session, parent) = (pid(200), Some(pid(100)), Some(pid(100)));
-        let at = |front: Option<Pid>, held: bool| classify(front, me, held, session, parent);
-        assert_eq!(at(Some(pid(200)), false), Front::Ours);
-        assert_eq!(at(Some(pid(100)), true), Front::Away);
-        // 拿着的时候丢给了我们起的命令那一组（看门的 300）、命令里的 zsh 自己开的组（301）、没有前台组：被抢。
-        assert_eq!(at(Some(pid(300)), true), Front::Stolen);
-        assert_eq!(at(Some(pid(301)), true), Front::Stolen);
-        assert_eq!(at(None, true), Front::Stolen);
-        // 没拿着（起来时就在后台、被继续过、自己挂起过）：前台开着的 vim（400）、没有前台组都不抢。
-        assert_eq!(at(Some(pid(400)), false), Front::Away);
-        assert_eq!(at(None, false), Front::Away);
-        // 嵌套的 shell：父进程那一组（150）不是会话的头，也算外面的 shell。
-        assert_eq!(
-            classify(Some(pid(150)), me, true, session, Some(pid(150))),
-            Front::Away
-        );
-        // 我们自己是会话的头（终端直接起我们），父进程在别的会话里。
-        assert_eq!(
-            classify(Some(pid(300)), me, true, Some(me), Some(pid(7))),
-            Front::Stolen
-        );
-    }
-
-    #[test]
-    fn taking_back_backs_off_doubling_and_stops_at_the_limit() {
-        use super::{FIRST_GAP, MOST_TRIES, Tries};
-        let start = std::time::Instant::now();
-        let mut tries = Tries::new();
-        assert!(tries.allowed(start), "头一次照起");
-        let mut at = start;
-        let mut gaps = Vec::new();
-        for n in 1..=MOST_TRIES {
-            assert!(tries.allowed(at), "第 {n} 次许起");
-            let last = tries.failed(at);
-            assert_eq!(last, n == MOST_TRIES, "第 {n} 次");
-            let next = tries.next.expect("排了下一次");
-            // 帮手自己退出的那个 `SIGCHLD` 马上就到：落在间隔里，不起。
-            assert!(!tries.allowed(at), "第 {n} 次失败以后当场不许再起");
-            gaps.push(next - at);
-            at = next;
-        }
-        assert_eq!(gaps[0], FIRST_GAP);
-        assert!(gaps.windows(2).all(|w| w[1] == w[0] * 2), "{gaps:?}");
-        assert!(
-            !tries.allowed(at + std::time::Duration::from_secs(3600)),
-            "到了上限不再起"
-        );
-    }
-
-    #[test]
-    fn the_helper_only_answers_its_own_command_line() {
-        // 测试程序的命令行不是帮手的：照常往下走。
-        assert!(super::helper().is_none());
-    }
-}
+mod tests;

@@ -199,14 +199,24 @@ impl Transcript {
             .into_iter()
             .partition(|f| f.logged);
         self.fresh = keep;
-        for entry in &mut self.entries {
-            if !due.iter().any(|f| f.entry == entry.id) {
-                continue;
+        // 照条目编号分好，从正文末尾往前找，找齐了就停：交来的结果都是最近几条的（原来每次从头看整份正文、每条再对一遍，
+        // 打开几万轮的会话是平方的，CI-1b）。
+        let mut by_entry: std::collections::HashMap<u64, Vec<usize>> =
+            std::collections::HashMap::new();
+        for f in &due {
+            by_entry.entry(f.entry).or_default().push(f.step);
+        }
+        for entry in self.entries.iter_mut().rev() {
+            if by_entry.is_empty() {
+                break;
             }
+            let Some(steps) = by_entry.remove(&entry.id) else {
+                continue;
+            };
             let Some(segment) = entry.segment.as_mut() else {
                 continue;
             };
-            for j in due.iter().filter(|f| f.entry == entry.id).map(|f| f.step) {
+            for j in steps {
                 let leave = segment
                     .steps
                     .get(j)

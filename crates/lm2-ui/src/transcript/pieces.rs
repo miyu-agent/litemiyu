@@ -175,7 +175,9 @@ impl Transcript {
         let span = self.span(p);
         let gone = span.len();
         // 闲着的段里的调用早有结果了，结果不会再来：记着的调用编号一起丢（不丢的话一万轮的会话记着两万个）。
-        self.calls.retain(|_, (i, _)| !span.contains(i));
+        let gone_ids: std::collections::HashSet<u64> =
+            self.entries[span.clone()].iter().map(|e| e.id).collect();
+        self.calls.retain(|_, (id, _)| !gone_ids.contains(id));
         // 放掉的段里你说的话带的图片照旧算数：输入框里新贴的接着它们编号（`chips.rs` 的 `image_count`）。
         self.shed_images += images_in(&self.entries[span.clone()]);
         let gone_entries: Vec<Entry> = self.entries.drain(span.clone()).collect();
@@ -293,8 +295,8 @@ impl Transcript {
         self.pieces.set(p, ASKED, on);
     }
 
-    /// 第 `at` 条起拿走（`by` 是负的）或者插进了几条：记着的下标（在接的块、还没配上编号的调用、调用编号到那一步、
-    /// 正在压缩那一行）在它后面的跟着挪。
+    /// 第 `at` 条起拿走（`by` 是负的）或者插进了几条：记着的下标（在接的块、还没配上编号的调用、正在压缩那一行）在它后面的
+    /// 跟着挪（调用编号到那一步记的是条目编号，不用挪）。
     fn shift(&mut self, at: usize, by: isize) {
         let moved = |i: &mut usize| {
             if *i >= at {
@@ -306,7 +308,7 @@ impl Transcript {
                 Block::Reply(i) | Block::Step(i, _) => moved(i),
             }
         }
-        for (i, _) in self.unnamed.iter_mut().chain(self.calls.values_mut()) {
+        for (i, _) in &mut self.unnamed {
             moved(i);
         }
         if let Some(i) = self.compacting.as_mut() {

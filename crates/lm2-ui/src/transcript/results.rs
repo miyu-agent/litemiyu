@@ -22,7 +22,7 @@ impl Transcript {
         self.progress.over(&call_id);
         // 那一次调用有了结果：要是在等人确认、答题，等到这里为止（`waited.rs`）。
         self.waited.end(&call_id, self.clock.now());
-        let at = self.calls.get(&call_id).copied();
+        let at = self.call_at(&call_id);
         let now = self.clock.now();
         if let Some(step) = at.and_then(|at| self.step_mut(at)) {
             step.stop_at(now);
@@ -57,9 +57,16 @@ impl Transcript {
         let Some(line) = self.progress.feed(call_id, text) else {
             return;
         };
-        let at = self.calls.get(call_id).copied();
+        let at = self.call_at(call_id);
         if let Some(step) = at.and_then(|at| self.step_mut(at)) {
             step.progress = Some(line);
         }
+    }
+
+    /// 调用 `call_id` 那一步现在在第几条第几步：照记着的条目编号从正文末尾往前找（交来结果、进度的都是最近的几条）。
+    fn call_at(&self, call_id: &str) -> Option<(usize, usize)> {
+        let &(id, j) = self.calls.get(call_id)?;
+        let i = self.entries.iter().rposition(|e| e.id == id)?;
+        Some((i, j))
     }
 }

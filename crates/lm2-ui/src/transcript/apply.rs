@@ -158,7 +158,9 @@ impl Transcript {
                     if let Some(step) = self.step_mut(at) {
                         step.call_id = Some(id.clone());
                     }
-                    self.calls.insert(id, at);
+                    if let Some(entry) = self.entries.get(at.0) {
+                        self.calls.insert(id, (entry.id, at.1));
+                    }
                 }
             }
             push @ Push::ToolResult { .. } => self.tool_result(push),

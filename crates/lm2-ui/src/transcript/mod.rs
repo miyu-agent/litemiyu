@@ -97,8 +97,9 @@ pub struct Transcript {
     blocks: HashMap<u64, Slot>,
     /// 调了工具、还不知道调用编号的几步，照先后；`message.assistant` 来了按顺序配上。
     unnamed: Vec<(usize, usize)>,
-    /// 调用编号到那一步。
-    calls: HashMap<String, (usize, usize)>,
+    /// 调用编号到那一步：记的是那一条的编号（[`Entry::id`]）和第几步，用的时候从正文末尾往前找它在第几条（`results.rs` 的
+    /// `call_at`）。原来记下标，正文里每拿走一条都要把几万个调用的下标挪一遍，打开几万轮的会话是平方的（CI-1b）。
+    calls: HashMap<String, (u64, usize)>,
     /// 在跑的调用攒着的半行进度（「时间线」第 8a 条）。
     progress: progress::Lines,
     /// 这一轮从什么时候开始跑；没在跑是 `None`。
@@ -183,6 +184,9 @@ pub struct Transcript {
     pub read_only: bool,
     /// 刚交来、整份留着的工具结果（`output.rs`）。
     fresh: Vec<output::Fresh>,
+    /// 排着的话的编号（`queue.rs` 的 `heard` 照它从正文末尾往前找）：排着的只在记的时候来，记的时候加；带进这一轮、挪到末尾的
+    /// 去掉，`heard` 找的时候顺手去掉已经不排着的。可能多记了不排着的，不会少记排着的。
+    queued_ids: Vec<u64>,
     /// 放掉了输出、要了读回还没到的（`output.rs`）。
     wants: output::Wants,
 }
@@ -354,6 +358,9 @@ impl Transcript {
         let turn = if user { None } else { self.turn };
         let id = self.fresh_id();
         let at = user.then(|| self.clock.wall().timestamp());
+        if queued {
+            self.queued_ids.push(id);
+        }
         self.place(Entry {
             turn,
             queued,

@@ -50,6 +50,7 @@ impl Default for Transcript {
             reshaped: 0,
             read_only: false,
             fresh: Vec::new(),
+            queued_ids: Vec::new(),
             wants: Default::default(),
             returned: Vec::new(),
             preset_notes: Vec::new(),
