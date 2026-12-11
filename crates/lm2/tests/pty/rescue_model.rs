@@ -236,7 +236,7 @@ fn model_switches_to_another_provider_on_a_read_only_data_root_and_writes_nothin
 /// 假供应商对上目录里的 `p`（模型 `m1`、`m9` 都没写窗口），目录的地址指 `catalog`。
 fn cataloged(base_url: &str, catalog: &str) -> String {
     format!(
-        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\ncatalog = \"p\"\n\n\
+        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nlocal = false\ncatalog = \"p\"\n\n\
          [providers.fake.models.\"m1\"]\n\n[models]\nchat = \"fake/m1\"\n\n[models.catalog]\nurl = \"{catalog}\"\n\n\
          [tui]\nkeys = \"arrows\"\n"
     )

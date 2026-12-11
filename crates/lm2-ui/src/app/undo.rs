@@ -11,8 +11,9 @@ use crate::transcript::Kind;
 impl App {
     /// `/undo`。
     pub(super) fn undo(&mut self) {
-        // 循环、定时触发交进来的（WD-1）、别的会话发来的（WD-2）退不回，不算排着的。
-        let queued = self.talk.transcript.queued().any(|e| e.withdrawable());
+        // 循环、定时触发交进来的（WD-1）、别的会话发来的（WD-2）退不回，不算排着的。随请求发出、模型还没回字的（进了正文，QV-1）
+        // 照旧先退回。
+        let queued = self.talk.transcript.withdrawable_waiting();
         let command = if queued {
             Command::Withdraw(None)
         } else {

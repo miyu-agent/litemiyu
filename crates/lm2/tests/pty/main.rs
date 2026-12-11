@@ -133,6 +133,7 @@ mod presets;
 mod profile_pages;
 mod program_moved;
 mod queue_more;
+mod queue_sent;
 mod quit_signals;
 mod read_image;
 mod recent;

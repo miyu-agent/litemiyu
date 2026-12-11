@@ -13,8 +13,8 @@ fn config(base_url: &str, model: &str) -> String {
     priced(base_url, model, "")
 }
 
-/// 同 [`config`]，模型那一块后面多写几行（价格）。假服务器在 127.0.0.1，引擎认作本机的服务、没写价格的照 0 算（同 Miyu，
-/// 底栏写 `$0.00`）；这里写明不是本机的，没写价格就是「没有价格」。
+/// 同 [`config`]，模型那一块后面多写几行（价格）。假服务器在 127.0.0.1，引擎认作本机的服务、没写价格的照 0 算（同 Miyu；
+/// 花费是零的底栏不写金额，ZC-1）；这里写明不是本机的，没写价格就是「没有价格」。
 fn priced(base_url: &str, model: &str, more: &str) -> String {
     format!(
         "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nlocal = false\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\

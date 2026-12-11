@@ -14,10 +14,11 @@ use crate::support::{Options, Session, served};
 /// 只有一家 `p`、一个模型 `m1` 的目录：窗口 4000，有价格。
 pub(super) const CATALOG: &str = r#"{"p":{"id":"p","name":"P","models":{"m1":{"limit":{"context":4000,"output":1000},"cost":{"input":1,"output":2}}}}}"#;
 
-/// 假供应商对上目录里的 `p`，目录照 `catalog` 取。
+/// 假供应商对上目录里的 `p`，目录照 `catalog` 取。假服务器在本机回环上，写明 `local = false`：不然照本机的模型价格算 0，
+/// 花费是零的底栏不写金额（ZC-1），看不出价格是不是照目录来的。
 fn config(base_url: &str, catalog: &str) -> String {
     format!(
-        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\ncatalog = \"p\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
+        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nlocal = false\ncatalog = \"p\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
          [providers.fake.models.\"m1\"]\n\n[models]\nchat = \"fake/m1\"\n\n[models.catalog]\nurl = \"{catalog}\"\n"
     )
 }

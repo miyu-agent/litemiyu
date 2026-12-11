@@ -78,6 +78,15 @@ Ways to install:
 
 The full steps for each method, checksum verification, upgrading and uninstalling are in [Install](docs/en/guide/install.md).
 
+## About AI
+
+AI-generated submissions must state the AI model and the harness used, and must meet at least one of the following conditions:
+
+- Written by a frontier AI. As of December 2026, that means Opus, Fable, Sol, Astra or Neon. Submissions that meet this condition may contain anything.
+- An investigation of a problem that actually happened. Under this condition, any AI model may open an issue, but not a pull request.
+
+AI submissions that do not meet these requirements will be closed without review.
+
 ## License
 
 AGPL-3.0-or-later; see `LICENSE`. LiteMiyu's code is derived from Miyu, which is also released under the AGPL.

@@ -125,3 +125,141 @@ fn a_frame_painted_between_the_undo_and_the_resent_sentence_does_not_eat_the_ans
     assert!(all.contains("改过以后的回答"), "回答印出来了：\n{all}");
     assert!(!all.contains("已撤回"), "重做不留撤销说明：\n{all}");
 }
+
+#[test]
+fn carried_words_wait_in_the_live_area_until_the_model_answers_带上了还没回字的话先不印进滚动历史()
+{
+    // QV-1：shell 集成里请求带上的话也进正文、不再列在输入行上面；模型还没回字时它还退得回（`Ctrl+C`），先不印进滚动历史，
+    // 退回了就从活动区里去掉；回了头一段以后照常印。
+    use crate::config::Config;
+    use crate::core::{Block, Core, Push, Update};
+    use crate::input::Draft;
+    const B: &str = "插的一句，中文结尾";
+    let mut app = crate::app::App::new(Config::builtin().expect("出厂的配置读得懂"), Core::idle());
+    app.core(Update::Ready("01a1d25d-b0db-733a-a362-186ba586969e".into()));
+    app.say_inline(Draft::plain("先读一下 🙂"));
+    let sent = |seen| {
+        Update::Push(Push::Sent {
+            seen,
+            changed: false,
+            summary: false,
+        })
+    };
+    for update in [
+        Update::Push(Push::UserMessage(1)),
+        Update::Push(Push::TurnStarted(1, Some(1))),
+        sent(1),
+        Update::Push(Push::Heard(1)),
+        Update::Push(Push::BlockStart {
+            index: 0,
+            block: Block::Text,
+        }),
+        Update::Push(Push::Delta {
+            index: 0,
+            text: "我先看看。\n\n".into(),
+        }),
+        Update::Push(Push::BlockEnd(0)),
+    ] {
+        app.core(update);
+    }
+    app.say_inline(Draft::plain(B));
+    app.core(Update::Push(Push::UserMessage(2)));
+    app.core(sent(2));
+    let (input, _) = app.input_inline(0, 80);
+    let input: Vec<String> = input.iter().map(text_of).collect();
+    assert!(
+        !input.iter().any(|l| l.contains(B)),
+        "不再列在输入行上面：{input:?}"
+    );
+    let mut printed = Printed {
+        lines: Vec::new(),
+        count: 0,
+    };
+    printed.paint(&app, (0, None), false);
+    assert!(
+        printed.lines.iter().any(|l| l.contains("我先看看")),
+        "前面的回答照常印了：{:?}",
+        printed.lines
+    );
+    assert!(
+        !printed.lines.iter().any(|l| l.contains(B)),
+        "还退得回：先不印：{:?}",
+        printed.lines
+    );
+    // 模型回了头一段：退不回了，照常印。
+    for update in [
+        Update::Push(Push::Heard(2)),
+        Update::Push(Push::BlockStart {
+            index: 0,
+            block: Block::Text,
+        }),
+        Update::Push(Push::Delta {
+            index: 0,
+            text: "好的。\n\n".into(),
+        }),
+    ] {
+        app.core(update);
+    }
+    printed.paint(&app, (0, None), false);
+    assert!(
+        printed.lines.iter().any(|l| l.contains(B)),
+        "回了字以后印了：{:?}",
+        printed.lines
+    );
+}
+
+#[test]
+fn carried_words_taken_back_leave_the_live_area_退回的话从活动区里去掉() {
+    use crate::config::Config;
+    use crate::core::{Core, Push, Update};
+    use crate::input::Draft;
+    const B: &str = "要撤回的一句 🐍";
+    let mut app = crate::app::App::new(Config::builtin().expect("出厂的配置读得懂"), Core::idle());
+    app.core(Update::Ready("01a1d25d-b0db-733a-a362-186ba586969e".into()));
+    app.say_inline(Draft::plain("先读一下 🙂"));
+    let sent = |seen| {
+        Update::Push(Push::Sent {
+            seen,
+            changed: false,
+            summary: false,
+        })
+    };
+    for update in [
+        Update::Push(Push::UserMessage(1)),
+        Update::Push(Push::TurnStarted(1, Some(1))),
+        sent(1),
+    ] {
+        app.core(update);
+    }
+    app.say_inline(Draft::plain(B));
+    app.core(Update::Push(Push::UserMessage(2)));
+    app.core(sent(2));
+    let mut printed = Printed {
+        lines: Vec::new(),
+        count: 0,
+    };
+    printed.paint(&app, (0, None), false);
+    app.core(Update::Push(Push::Withdrawn(vec![2])));
+    printed.paint(&app, (0, None), false);
+    let now = std::time::Instant::now();
+    let clock = crate::ui::live::Clock {
+        now,
+        started: now,
+        spin_ms: 1,
+        marks: false,
+    };
+    let laid = app.lay_inline(&super::Laying::default(), (0, None), 78, clock);
+    let shown: Vec<String> = laid.lines.iter().map(text_of).collect();
+    assert!(
+        !printed.lines.iter().chain(&shown).any(|l| l.contains(B)),
+        "印过的、活动区里都没有它：{:?} {shown:?}",
+        printed.lines
+    );
+}
+
+fn text_of(line: &ratatui::text::Line<'_>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
+}

@@ -5,6 +5,7 @@ mod apply;
 mod beat;
 mod blocks;
 mod cache;
+mod carry;
 mod changed;
 // `Lookup` 是缝下面（旧 `core/engine/`）找日志里改过一个文件的那几步用的：阶段 2 块三接上文件修改时用，现在没人用。
 #[allow(unused_imports)]
@@ -162,6 +163,11 @@ pub struct Transcript {
     pub preset_notes: Vec<u64>,
     /// 这一轮是排着的话开的：那几句照排着时的样子，一句一条（`queue.rs` 的 `takeback`）。
     opened_by: Vec<Returned>,
+    /// 随请求发出、模型还没回字的你说的话（`carry.rs`）：已经挪进正文，一句一条记着原样和拼进了哪一条，退回时照它拆开；
+    /// 这一次请求回了头一段（`heard`）以后退不回了，交给 `opened_by`、清掉。
+    carrying: Vec<carry::Carried>,
+    /// 这一次请求已经回了头一段（`took` 清掉、`heard` 记上）：之后才配上序号的那句照听到了办（`queue.rs` 的 `stamped`）。
+    answered: bool,
     /// 放掉的段里你说的话带着几张图片（`chips.rs` 的 `image_count`）。
     shed_images: usize,
     /// 下一条正文的编号。

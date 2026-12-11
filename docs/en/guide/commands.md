@@ -116,7 +116,7 @@ The file contains your messages and the AI's replies, with one line for each com
 
 A message you sent while the AI was still answering counts as well once it has reached the AI. For example, you say A, and while the AI is calling a tool you say B, and the AI carries on: the first `/undo` removes only B and what came after it and puts B back into the input box, while A and the tool calls the AI made between A and B stay. The second `/undo` removes A.
 
-Messages still queued above the input box come back first: `/undo` returns the newest one to the input box, one at a time, and the AI does not see it. This also applies to a message that has already gone out with a request but that the model has not started responding to. Messages from other sessions, background task notices, and messages put in by loops and scheduled continuations are not messages you sent, so `/undo` does not stop at them.
+Messages still queued above the input box come back first: `/undo` returns the newest one to the input box, one at a time, and the AI does not see it. This also applies to a message that has already gone out with a request (it is then in the conversation) but that the model has not started responding to. Messages from other sessions, background task notices, and messages put in by loops and scheduled continuations are not messages you sent, so `/undo` does not stop at them.
 
 `/restore` brings back what you just undid, and what the AI receives afterwards is exactly what it received before the undo. After several undos in a row you can restore them in a row, starting with the most recent one. When there is nothing to bring back it says `Nothing to restore`. Once you say something new after the undo, or run `/loop`, what you undid can no longer be restored. For what a loop does around an undo, see [Loops and undo](agents.md#loops-and-undo).
 
@@ -214,7 +214,6 @@ Opens the status panel:
   Compaction         0 times · auto at 108.8k
   Usage              2k tokens in all · in 2k · out 5
   Cache hits         0%
-  Spent              $0.00
 ```
 
 Press `c` to copy all of it and `Esc` to close. `Session ID` is the full session ID, which the `-s` option on the command line needs. `Preset` is the preset the session is using, see [Presets](presets.md).

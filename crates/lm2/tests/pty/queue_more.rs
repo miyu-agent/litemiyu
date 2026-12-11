@@ -1,7 +1,7 @@
 //! 排着的话的两处补充（WD-2，2026-12-04 项目主人定）：
 //!
-//! - `Ctrl+Enter` 只在还有没被任何请求带上的排着的话（或者输入框里有字）时才打断这一轮；排着的都已经被在路上的请求带上、模型还没
-//!   回字的，它们已经在路上了，不打断（打断反而让它们留在被打断的一轮里没人回应），回答照常出来。
+//! - `Ctrl+Enter` 只在还有没被任何请求带上的排着的话（或者输入框里有字）时才打断这一轮；被在路上的请求带上、模型还没回字的已经
+//!   在路上了（随请求发出时就进了正文，QV-1），不打断（打断反而让它们留在被打断的一轮里没人回应），回答照常出来。
 //! - 别的会话发来的话排着时退不回（不是你打的）：点它不退回到输入框，它照常交给 AI。
 
 use std::sync::OnceLock;
@@ -22,6 +22,17 @@ fn narrow() -> Options {
         cols: Some(100),
         ..Options::default()
     }
+}
+
+/// 随请求发出的那一刻就进正文（QV-1，2026-12-11 项目主人）：排队区里没有它，正文里有。
+fn in_conversation(session: &Session, words: &str) {
+    session.wait_until("带上了：进了正文、不再排着", |s| {
+        let screen = s.screen();
+        !screen.contains(&format!("↳ {words}"))
+            && screen
+                .lines()
+                .any(|l| l.contains(words) && !l.contains('❯'))
+    });
 }
 
 #[test]
@@ -55,7 +66,7 @@ fn ctrl_enter_does_not_interrupt_for_words_already_on_their_way() {
     until("结果以后的那次请求带上了 B", || {
         server.talks().get(1).is_some_and(|t| t.contains(B))
     });
-    session.wait_for(&format!("↳ {B}"), "带上了、还没回字：照旧排着");
+    in_conversation(&session, B);
     // 输入框空着，排着的只有已经在路上的那一句：不打断。
     session.press(b"\x1b[13;5u");
     session.wait_done(SAID, "带上它的那次照常答完");
@@ -90,7 +101,7 @@ fn answer(body: &str) -> String {
     says(&["在。"])
 }
 
-/// 两下 `Esc` 的规矩（`docs/zh/guide/interface.md`「排着的话」）：排着的话已经随请求发出、模型还没有回应时按两下 `Esc`，这一轮
+/// 两下 `Esc` 的规矩（`docs/zh/guide/interface.md`「回答过程中」）：你的话已经随请求发出、模型还没有回应时按两下 `Esc`，这一轮
 /// 照样被打断，这句话留在被打断的这一轮里，AI 不回应它（不另开一轮）。AF-4 给 `Ctrl+Enter` 改了这种情形，两下 `Esc` 不跟着变。
 #[test]
 fn esc_esc_leaves_words_already_on_their_way_in_the_interrupted_turn() {
@@ -124,7 +135,7 @@ fn esc_esc_leaves_words_already_on_their_way_in_the_interrupted_turn() {
     until("结果以后的那次请求带上了 B", || {
         server.talks().get(1).is_some_and(|t| t.contains(B))
     });
-    session.wait_for(&format!("↳ {B}"), "带上了、还没回字：照旧排着");
+    in_conversation(&session, B);
     session.press(b"\x1b");
     session.wait_for("再按一次 Esc 中断", "第一下只提示");
     session.press(b"\x1b");

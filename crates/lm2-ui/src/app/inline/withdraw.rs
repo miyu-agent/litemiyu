@@ -31,7 +31,8 @@ impl App {
             return false;
         }
         let transcript = &mut self.talk.transcript;
-        let queued = transcript.entries.iter().any(|e| e.queued && !e.hidden);
+        // 随请求发出、模型还没回字的也算排着的（QV-1：进了正文，`Ctrl+C` 照旧退回它）。
+        let queued = transcript.holding();
         if queued || transcript.takeback().is_some() {
             return false;
         }

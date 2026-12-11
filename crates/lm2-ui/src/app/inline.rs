@@ -247,7 +247,7 @@ impl App {
         self.talk.drawers.open()
     }
 
-    /// 活动区最下面的输入那几行，`width` 是终端的宽：排着还没被听到的话各一行暗色的，下面是输入框里的字（照全屏输入框
+    /// 活动区最下面的输入那几行，`width` 是终端的宽：排着、还没随请求发出的话各一行暗色的，下面是输入框里的字（照全屏输入框
     /// 排，前面是提示符）。另交回光标在第几行、第几列（坑 P9：没打字的时候也有这一行、光标停在这里，输入法的候选框一开始
     /// 就在对的地方）。`after` 同 [`App::lay_inline`]。
     pub fn input_inline(&self, after: u64, width: u16) -> (Vec<Line<'static>>, (usize, u16)) {
@@ -385,26 +385,14 @@ impl App {
         let mut lines: Vec<Line<'static>> = Vec::new();
         let mut links: Vec<rail::Links> = Vec::new();
         let mut settled = None;
-        // 重做撤掉了上一轮、重发的那句还没到：最近那一行撤销说明一会儿就藏起来（`transcript/undo.rs` 的 `resent`），不算定下来。
-        // 先印进滚动历史的话，藏起来以后排出来的行少了那几行，照行数记着的「印到哪」就越过了后来的回答（2026-11-26 在慢的
-        // 模拟器里 `--redo` 漏印了回答）。
-        let resending = transcript
-            .resending()
-            .then(|| {
-                transcript
-                    .entries
-                    .iter()
-                    .rev()
-                    .find(|e| e.kind == Kind::Undo && !e.hidden)
-            })
-            .flatten()
-            .map(|entry| entry.id);
+        // 一会儿可能藏起来、拿掉的几条不算定下来（[`crate::transcript::Transcript::held_back`]）。
+        let held = transcript.held_back();
         let ours = transcript
             .entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| entry.id > after && Some(entry.id) != said)
-            // 排着队、还没被听到的话画在活动区的最下面（做了答话时的输入行以后），这里不排。
+            // 排着队、还没随请求发出的话画在活动区的最下面（做了答话时的输入行以后），这里不排。
             .filter(|(_, entry)| shown(entry) && !(entry.kind == Kind::User && entry.queued))
             .filter(|(_, entry)| !transcript.preset_notes.contains(&entry.id));
         for (at, entry) in ours {
@@ -421,7 +409,7 @@ impl App {
                 .segment
                 .as_ref()
                 .is_some_and(|segment| !segment.settled())
-                || Some(entry.id) == resending;
+                || held.contains(&entry.id);
             if settled.is_none() && unsettled {
                 settled = Some(lines.len());
             }

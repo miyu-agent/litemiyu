@@ -26,14 +26,9 @@ impl App {
                 if starting {
                     self.talk.transcript.starting = Starting::Stop;
                 } else if running {
-                    // 她还没开始做事、又没有排着的：打断以后撤掉这一轮，那一句放回输入框（「按键」`Esc`，2026-10-07
-                    // 项目主人定；和 Ctrl+C 退回排着的走同一条路，`takeback.rs`）。
-                    let queued = self
-                        .talk
-                        .transcript
-                        .entries
-                        .iter()
-                        .any(|e| e.queued && !e.hidden);
+                    // 她还没开始做事、又没有排着的（随请求发出、模型还没回字的也算排着的，QV-1）：打断以后撤掉这一轮，那一句
+                    // 放回输入框（「按键」`Esc`，2026-10-07 项目主人定；和 Ctrl+C 退回排着的走同一条路，`takeback.rs`）。
+                    let queued = self.talk.transcript.holding();
                     if !queued && let Some(back) = self.talk.transcript.untouched() {
                         let session = self.talk.transcript.session.clone();
                         self.talk.takeback =

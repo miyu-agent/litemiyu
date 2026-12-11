@@ -1,7 +1,7 @@
 //! 排着队的话（蓝图 `tui.md`「运行状态行和排队的消息」第 5 条）：回答进行中发的话先排着，记在正文末尾但不画。
-//! 核心下一次请求就带上它（`kernel/session.md`「排队的消息」第 1 条）：哪一次请求推来的字里 `seen` 够着它的
-//! 序号，它就被听到了，前面那段时间线收起，它进正文，接着的步另起一段。没被听到、这一轮就结束了的，由下一轮的
-//! `turn.started` 带进来（`turn.rs`）。
+//! 核心下一次请求就带上它（`kernel/session.md`「排队的消息」第 1 条）：哪一次请求发出去时（`model.called` 的 `seen`）够着它的
+//! 序号，它就随请求发出了，前面那段时间线收起，它进正文，接着的步另起一段（QV-1，`carry.rs`；原来等那次请求回了头一段才挪）。
+//! 没被带上、这一轮就结束了的，由下一轮的 `turn.started` 带进来（`turn.rs`）。
 
 use super::{Entry, Kind, Returned, Slot, Starting, StepKind, Transcript};
 
@@ -24,16 +24,19 @@ impl Transcript {
         self.entries.iter().rposition(|e| !e.queued)
     }
 
-    /// 这一轮的一次请求发出去了，带上了第 `seen` 条为止（`model.called`）。没出字就被打断的那次请求里带上的话核心不退回、
-    /// 也推不来「听到了」（出第一个字才推）：收尾时照它带进这一轮（`turn.rs` 的 `end`），不然一直挂在「排着」（2026-10-23
-    /// 验收：她刚开始答就插话、马上按 Ctrl+C）。
+    /// 这一轮的一次请求发出去了，带上了第 `seen` 条为止（`model.called`）：排着的话序号不超过它的当场进正文（QV-1，`carry.rs`）。
+    /// 没出字就被打断的那次请求里带上的话核心不退回、也推不来「听到了」（出第一个字才推）：已经在这一轮里了，收尾时照旧算听到了
+    /// （`turn.rs` 的 `end`；2026-10-23 验收：她刚开始答就插话、马上按 Ctrl+C，原来一直挂在「排着」）。
     pub(super) fn took(&mut self, seen: u64) {
         if self.turn.is_some() {
             self.seen = self.seen.max(seen);
+            self.answered = false;
+            self.carry(self.seen);
         }
     }
 
-    /// 你发的话照先后落盘：序号配给最早那句还没有序号的。序号推回得比请求带上它晚的，配上就带进这一轮。
+    /// 你发的话照先后落盘：序号配给最早那句还没有序号的。序号推回得比请求带上它晚的，配上就带进这一轮（那次请求已经回了字的
+    /// 照听到了办）。
     pub(super) fn stamped(&mut self, seq: u64) {
         let first = self
             .entries
@@ -42,16 +45,28 @@ impl Transcript {
         if let Some(entry) = first {
             entry.seq = Some(seq);
             if entry.queued && seq <= self.seen && self.running.is_some() {
-                self.heard(self.seen);
+                let seen = self.seen;
+                if self.answered {
+                    self.heard(seen);
+                } else {
+                    self.carry(seen);
+                }
             }
         }
     }
 
-    /// 这一轮的一次请求看到了第 `seen` 条为止：排着的话序号不超过它的，这次请求带上了。
+    /// 这一轮的一次请求回了头一段，看到了第 `seen` 条为止：排着的话序号不超过它的，这次请求带上了（发出去时多半已经挪进正文，
+    /// `took`）；带上的这几句从此退不回。
     pub(super) fn heard(&mut self, seen: u64) {
-        let Some(turn) = self.turn.filter(|_| self.running.is_some()) else {
+        if self.turn.is_none() || self.running.is_none() {
             return;
-        };
+        }
+        self.carry(seen);
+        self.answered_now();
+    }
+
+    /// 排着的话里序号不超过 `seen` 的在正文里的下标（照先后）。
+    pub(super) fn picked(&mut self, seen: u64) -> Vec<usize> {
         // 一轮里每次请求都推一次「听到了」：原来每次从头看一遍整份正文，打开几万轮的会话是平方的（CI-1b）。排着的话都记着
         // 编号（`queued_ids`，排着的只在记的时候来）：从正文末尾往前找，记着的都见过了就停（排着的都是最近说的）；顺手把记着的
         // 换成还排着的（进了正文、撤掉了的去掉）。
@@ -76,20 +91,25 @@ impl Transcript {
         still.reverse();
         picked.reverse();
         self.queued_ids = still;
-        if picked.is_empty() {
-            return;
-        }
-        // 前面那段时间线收起，这几句接在后面，接着的步另起一段。带进来的不再排着。
+        // 带进来的不再排着。
         let brought: Vec<u64> = picked.iter().map(|&j| self.entries[j].id).collect();
         self.queued_ids.retain(|id| !brought.contains(id));
-        self.close_open_blocks();
-        self.finish_segment();
-        self.bring_in(&picked, turn);
+        picked
     }
 
     /// 把 `picked` 这几条归到第 `turn` 轮：排着的挪到正文末尾，按先后拼成你说的一段话，一条一行；本来不是排着的
     /// 留在原位（`tui.md`「运行状态行和排队的消息」第 5 条）。
     pub(super) fn bring_in(&mut self, picked: &[usize], turn: u64) {
+        let moved = self.lift(picked, turn);
+        // 一句一句记着：Ctrl+C 打断、她还没开口的，照这个放回输入框（`takeback`）。
+        self.opened_by = moved.iter().map(Entry::returned).collect();
+        let joined = super::carry::join(moved, Some(turn), false);
+        self.entries
+            .extend(joined.into_iter().map(|(entry, _)| entry));
+    }
+
+    /// `picked` 里排着的那几条拿出正文，照先后交回；本来不是排着的归到第 `turn` 轮，留在原位。
+    pub(super) fn lift(&mut self, picked: &[usize], turn: u64) -> Vec<Entry> {
         let mut moved: Vec<Entry> = Vec::new();
         for &j in picked.iter().rev() {
             if self.entries[j].queued {
@@ -99,32 +119,12 @@ impl Transcript {
                 self.entries[j].turn = Some(turn);
             }
         }
-        // 一句一句记着：Ctrl+C 打断、她还没开口的，照这个放回输入框（`takeback`）。
-        self.opened_by = moved.iter().rev().map(Entry::returned).collect();
-        // 挨着的几句话拼成一段；跑命令的各自一条（结果照序号挂回去，「人自己跑命令 `!`」第 4 条）。
-        let mut joined: Option<Entry> = None;
-        for mut next in moved.into_iter().rev() {
-            next.turn = Some(turn);
-            next.queued = false;
-            if next.shell.is_some() {
-                self.entries.extend(joined.take());
-                self.entries.push(next);
-                continue;
-            }
-            match &mut joined {
-                Some(first) => {
-                    first.text.push('\n');
-                    first.text.push_str(&next.text);
-                    first.pasted.extend(next.pasted);
-                }
-                None => joined = Some(next),
-            }
-        }
-        self.entries.extend(joined);
+        moved.reverse();
+        moved
     }
 
-    /// 有还没被哪一次请求带上的排着的话（WD-2：`Ctrl+Enter` 只为它们打断这一轮）。被在路上的请求带上、模型还没回字的（序号不超过
-    /// 这一轮请求带上的那几条）已经在路上了，不算；还没配上序号的（刚发出去）算。
+    /// 有还没被哪一次请求带上的排着的话（WD-2：`Ctrl+Enter` 只为它们打断这一轮）。被请求带上的发出去时就进了正文、不再排着
+    /// （QV-1）；序号不超过这一轮请求带上的那几条的照旧不算（防着还没挪的）；还没配上序号的（刚发出去）算。
     pub fn unsent_queued(&self) -> bool {
         self.entries
             .iter()
@@ -138,16 +138,20 @@ impl Transcript {
 
     /// 排着的这几句被退回了（序号 `seqs`）：拿出正文，字和粘贴块记着放回输入框。一条条删、记着的下标跟着往前挪：这一轮
     /// 后面才开的回答、步排在它们后面（review B7，2026-10-11：原来整个 `retain`，接着来的字落到了别的条目上）。
+    /// 随请求发出、已经进了正文的（模型还没回字，WD-1）从拼成的那一段里拆出来（`carry.rs` 的 `unjoin`）。
     pub(super) fn withdraw(&mut self, seqs: &[u64]) {
         let back = |e: &Entry| e.seq.is_some_and(|s| seqs.contains(&s));
-        self.returned
-            .extend(self.entries.iter().filter(|e| back(e)).map(Entry::returned));
+        let mut chunks: Vec<Vec<Returned>> = Vec::new();
         for j in (0..self.entries.len()).rev() {
-            if back(&self.entries[j]) {
+            if let Some(out) = self.unjoin(j, seqs) {
+                chunks.push(out);
+            } else if back(&self.entries[j]) {
+                chunks.push(vec![self.entries[j].returned()]);
                 self.entries.remove(j);
                 self.removed(j);
             }
         }
+        self.returned.extend(chunks.into_iter().rev().flatten());
     }
 
     /// 留着的排队话（`/stop`，核心 O-6 的 `keep`）不再接着发：用了命令（`command.ran`）、没在回答的时候挪到正文末尾，

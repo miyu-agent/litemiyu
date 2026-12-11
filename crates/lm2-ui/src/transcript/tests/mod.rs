@@ -7,6 +7,7 @@ use crate::core::{Block, CallError, Push, Update};
 mod bang_stop;
 mod beat;
 mod cache;
+mod carried;
 mod changed;
 mod compaction;
 mod compaction_auto;

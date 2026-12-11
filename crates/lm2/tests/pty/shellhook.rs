@@ -5,6 +5,7 @@
 //! 从 litemiyu `02f0b081` 的 `crates/litemiyu/tests/pty/shellhook.rs` 搬来（阶段 3，P17），旧文件 1851 行超过门禁的 500 行，
 //! 照先后切成五截。
 
+mod carried;
 mod closing;
 mod front_job;
 mod leftover;

@@ -55,6 +55,8 @@ impl Default for Transcript {
             returned: Vec::new(),
             preset_notes: Vec::new(),
             opened_by: Vec::new(),
+            carrying: Vec::new(),
+            answered: false,
             shed_images: 0,
         }
     }

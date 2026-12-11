@@ -204,3 +204,20 @@ fn the_interrupted_line_reads_like_the_one_the_turn_ends_with_收尾行同被打
         "{text:?}"
     );
 }
+
+#[test]
+fn words_carried_by_a_request_keep_the_old_ctrl_c_带上了还没回字的话照原来办() {
+    // QV-1：请求带上了的话进了正文，模型还没回字时它照旧退得回；`Ctrl+C` 照有排着的话办，不把它当成开这一轮的话撤这一轮。
+    let (mut app, sent) = started();
+    app.say_inline(Draft::plain("顺便看看日期，中文结尾"));
+    app.core(Update::Push(Push::UserMessage(2)));
+    app.core(Update::Push(Push::Sent {
+        seen: 2,
+        changed: false,
+        summary: false,
+    }));
+    sent.try_iter().for_each(drop);
+    assert_eq!(app.talk.transcript.queued().count(), 0, "进了正文");
+    assert!(!app.withdraw_untouched_inline());
+    assert!(interrupts(&sent).is_empty());
+}

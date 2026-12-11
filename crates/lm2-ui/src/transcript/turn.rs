@@ -31,6 +31,8 @@ impl Transcript {
         self.starting = Starting::No;
         self.spoke = false;
         self.opened_by.clear();
+        self.carrying.clear();
+        self.answered = false;
         self.failure = None;
         self.turn = Some(turn);
         self.seen = 0;
@@ -81,7 +83,7 @@ impl Transcript {
         if self.turn.is_none() && self.running.is_none() {
             return;
         }
-        // 请求带上了、还没出字就结束的排着的话进这一轮（`queue.rs` 的 `took`）。
+        // 请求带上了、还没出字就结束的话：发出去时已经进了这一轮（`queue.rs` 的 `took`），照听到了收（序号晚到、还排着的这时进）。
         self.heard(self.seen);
         let (took, failure) = self.wind_up();
         match reason {
@@ -156,6 +158,7 @@ impl Transcript {
         let now = self.clock.now();
         let took = self.ran(now).unwrap_or_default();
         self.running = None;
+        self.carrying.clear();
         self.retry = None;
         self.drop_compacting();
         self.replies_done();

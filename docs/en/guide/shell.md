@@ -108,7 +108,7 @@ The answer looks like the timeline of the full-screen interface: thinking, tool 
 | Typing | You can keep typing while the AI answers; what you type appears on a line below the answer |
 | `Enter` | Sends what you typed to the AI as an interjection; the AI sees it once it finishes its current step |
 | `Ctrl+C` | Interrupts this turn |
-| `Ctrl+Enter` | Interrupt the current reply and send the queued messages that have not gone out yet (and what you typed) now, without waiting for the turn to end. When every queued message has already gone out with a request and the model just has not responded yet, it does nothing and shows no message. This needs a terminal that supports the kitty keyboard protocol (for example kitty, foot or Alacritty); in other terminals `Ctrl+Enter` works like `Enter` and sends what you typed as an interjection |
+| `Ctrl+Enter` | Interrupt the current reply and send the queued messages (and what you typed) now, without waiting for the turn to end. An interjection moves into the answer the moment it goes out with a request and is no longer shown above the input line, so only messages that have not gone out yet are queued. When nothing is queued and you have not typed anything, it does nothing and shows no message. This needs a terminal that supports the kitty keyboard protocol (for example kitty, foot or Alacritty); in other terminals `Ctrl+Enter` works like `Enter` and sends what you typed as an interjection |
 
 Anything you typed but did not send is placed on the command line of the next prompt, where you can go on editing it.
 

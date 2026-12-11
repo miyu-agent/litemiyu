@@ -1,6 +1,6 @@
-//! 带上了但模型还没回字的话可以退回（WD-1，2026-12-04 项目主人定）：一轮在跑时你说的一句被下一次请求带上了，那次请求一个字还没回
-//! （界面上它还排着、写着「点击撤回」），点那一行、`Ctrl+C`、`/undo` 都退得回：它回到输入框，日志里记一条退回，在路上的请求撤掉、
-//! 不带它重发，回答照常出来。那次请求已经回了字的，它已经挪进正文，不再有「点击撤回」。
+//! 带上了但模型还没回字的话可以退回（WD-1，2026-12-04 项目主人定）：一轮在跑时你说的一句被下一次请求带上了，那次请求一个字还没回，
+//! `Ctrl+C`、`/undo` 都退得回：它回到输入框，日志里记一条退回，在路上的请求撤掉、不带它重发，回答照常出来。随请求发出的那一刻它就
+//! 进了正文、不再排着（QV-1，2026-12-11 项目主人），排队区里没有它那一行，也就点不到。
 //!
 //! 怎么让它被下一次请求带上：头一次请求先回半句话、停一下再调 `read`，这时说的话排着（已经回了字的请求不撤掉重发）；结果出来以后
 //! 的下一次请求带上它，这一次先不回字。另一种是项目主人截图里的：在等模型、一个字没回的时候说一句（撤掉重发带上它）。
@@ -71,31 +71,20 @@ fn carried(words: &[&str], more: Vec<Reply>) -> (Served, Session) {
             .is_some_and(|t| words.iter().all(|w| t.contains(w)))
     });
     for w in words {
-        session.wait_for(&format!("↳ {w}"), "带上了、还没回字：照旧排着");
+        in_conversation(&session, w);
     }
     (server, session)
 }
 
-/// 点排着的那一行。
-fn click_queued(session: &Session, words: &str) {
-    let screen = session.screen();
-    let row = screen
-        .lines()
-        .position(|l| l.contains(&format!("↳ {words}")))
-        .expect("排着的那一行在屏幕上");
-    let col = screen
-        .lines()
-        .nth(row)
-        .and_then(|l| l.find('↳'))
-        .unwrap_or(0);
-    let col = screen
-        .lines()
-        .nth(row)
-        .map_or(0, |l| l[..col].chars().count());
-    session.click(
-        u16::try_from(col + 2).expect("列"),
-        u16::try_from(row).expect("行"),
-    );
+/// 随请求发出的那一刻就进正文（QV-1）：排队区里没有它，正文里有。
+fn in_conversation(session: &Session, words: &str) {
+    session.wait_until("带上了：进了正文、不再排着", |s| {
+        let screen = s.screen();
+        !screen.contains(&format!("↳ {words}"))
+            && screen
+                .lines()
+                .any(|l| l.contains(words) && !l.contains('❯'))
+    });
 }
 
 fn back_in_input(session: &Session, words: &str) {
@@ -122,19 +111,6 @@ fn logged_withdraw(session: &Session) -> bool {
             std::fs::read_to_string(dir.path().join("log.jsonl"))
                 .is_ok_and(|log| log.lines().any(|l| l.starts_with(r#"{"k":"withdraw""#)))
         })
-}
-
-#[test]
-fn clicking_words_carried_by_a_request_that_said_nothing_yet_takes_them_back() {
-    let (server, session) = carried(&[B], vec![stream(says(&[SAID]))]);
-    click_queued(&session, B);
-    back_in_input(&session, B);
-    session.wait_done(SAID, "不带它重发的那一次照常答完");
-    assert!(logged_withdraw(&session), "日志里记了退回");
-    let talks = server.talks();
-    let last = talks.last().expect("有请求");
-    assert!(!last.contains(B), "真正被回答的那次请求里没有它：{last}");
-    assert!(last.contains("文件里的字"), "结果照旧带着：{last}");
 }
 
 #[test]
@@ -172,7 +148,9 @@ fn undo_takes_back_words_carried_by_a_request_that_said_nothing_yet() {
 #[test]
 fn of_two_carried_sentences_one_is_taken_back_and_the_other_stays() {
     let (server, session) = carried(&[B, B2], vec![stream(says(&[SAID]))]);
-    click_queued(&session, B2);
+    // 退最新的那一句（随请求发出以后排队区里没有它的那一行，点不到，QV-1）。
+    session.type_text("/undo");
+    session.press_enter();
     back_in_input(&session, B2);
     session.wait_done(SAID, "带着另一句重发的那一次答完");
     let last = server.talks().last().expect("有请求").clone();
@@ -184,7 +162,7 @@ fn of_two_carried_sentences_one_is_taken_back_and_the_other_stays() {
 
 #[test]
 fn words_carried_while_waiting_for_the_first_reply_come_back_too() {
-    // 项目主人截图里的：一轮在等模型、一个字没回的时候说一句，撤掉重发带上它；这时点它。
+    // 项目主人截图里的：一轮在等模型、一个字没回的时候说一句，撤掉重发带上它；这时退回它（原来点它，QV-1 以后它在正文里，用 `/undo`）。
     let server = serve(vec![silent(), silent(), stream(says(&[SAID]))]);
     let session = Session::start_with(&server.base_url, &[], &narrow());
     session.wait_for("❯", "输入框");
@@ -196,8 +174,9 @@ fn words_carried_while_waiting_for_the_first_reply_come_back_too() {
     until("撤掉重发、带上了它", || {
         server.talks().get(1).is_some_and(|t| t.contains(B))
     });
-    session.wait_for(&format!("↳ {B}"), "带上了、还没回字：照旧排着");
-    click_queued(&session, B);
+    in_conversation(&session, B);
+    session.type_text("/undo");
+    session.press_enter();
     back_in_input(&session, B);
     session.wait_done(SAID, "不带它重发的那一次照常答完");
     let talks = server.talks();

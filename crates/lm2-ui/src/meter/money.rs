@@ -39,15 +39,16 @@ pub fn one(currency: &str, value: f64, symbols: &HashMap<String, String>) -> Str
     }
 }
 
-/// 几种币一笔笔照给的先后用 ` + ` 连；一笔都没有的是 `None`（模型没价格：不写，不是 0）。
+/// 几种币一笔笔照给的先后用 ` + ` 连；一笔都没有的是 `None`（模型没价格：不写，不是 0）。写出来是零的那一笔（免费的模型、
+/// 小到写不出来的）不写；全是零的也是 `None`，底栏、`/status`、侧边栏都不写金额那一格（2026-12-11 项目主人：「金额为零时不应该
+/// 显示金额的部分」）。
 pub fn amounts(spent: &[(String, f64)], symbols: &HashMap<String, String>) -> Option<String> {
-    (!spent.is_empty()).then(|| {
-        spent
-            .iter()
-            .map(|(currency, value)| one(currency, *value, symbols))
-            .collect::<Vec<_>>()
-            .join(" + ")
-    })
+    let parts: Vec<String> = spent
+        .iter()
+        .filter(|(_, value)| amount(*value) != "0.00")
+        .map(|(currency, value)| one(currency, *value, symbols))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" + "))
 }
 
 #[cfg(test)]
@@ -117,5 +118,21 @@ mod tests {
             Some("$0.42 + ¥1.30 + 2.00 HKD")
         );
         assert!(amounts(&[], &symbols).is_none());
+    }
+
+    #[test]
+    fn a_zero_amount_is_not_written() {
+        let symbols = HashMap::from([("USD".to_string(), "$".to_string())]);
+        // 免费的模型：花了 0，不写那一格。
+        assert!(amounts(&[("USD".to_string(), 0.0)], &symbols).is_none());
+        // 小到写出来是 0.00 的同样不写；写得出来的（0.0001）照写。
+        assert!(amounts(&[("USD".to_string(), 1e-30)], &symbols).is_none());
+        assert_eq!(
+            amounts(&[("USD".to_string(), 0.0001)], &symbols).as_deref(),
+            Some("$0.0001")
+        );
+        // 几种币里只有零的那一笔不写，别的照写。
+        let spent = vec![("USD".to_string(), 0.0), ("CNY".to_string(), 1.3)];
+        assert_eq!(amounts(&spent, &symbols).as_deref(), Some("1.30 CNY"));
     }
 }
