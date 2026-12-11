@@ -78,7 +78,9 @@ Ways to install:
 
 The full steps for each method, checksum verification, upgrading and uninstalling are in [Install](docs/en/guide/install.md).
 
-## About AI
+## Contributing
+
+### About AI
 
 AI-generated submissions must state the AI model and the harness used, and must meet at least one of the following conditions:
 

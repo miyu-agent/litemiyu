@@ -34,6 +34,7 @@ PUBLIC=(
   THIRD-PARTY-LICENSES.txt
   README.md
   README.en.md
+  CONTRIBUTING.md       # 参与开发的规矩（README「参与开发」链到它）
   install.sh            # 一键安装脚本：README 里的安装命令取的就是公开仓库 main 上的这一份
   assets                # 随安装带上、不编进程序的东西（技能 web，WS-2）：release.yml 经 xtask dist 放进发行包
   bench                 # 量尺、排函数录轨迹用的假服务器和剧本、冒烟（ci.yml 跑 bench/smoke.py）

@@ -78,7 +78,9 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 
 每种方法的完整步骤、校验、升级和卸载请阅读[安装](docs/zh/guide/install.md)。
 
-## 关于 AI
+## 参与开发
+
+### 关于 AI
 
 AI 生成的提交必须标记使用的 AI 模型和 Harness，并且满足以下任意一个条件：
 
