@@ -205,6 +205,7 @@ impl Settings {
     #[optimize(size)]
     pub fn poll_catalog(&mut self) -> bool {
         self.want_pending();
+        self.recheck_catalog();
         let Some(fetching) = &self.catalog_fetch else {
             return false;
         };
@@ -244,7 +245,18 @@ impl Settings {
                 }
             }
         }
+        self.recheck_catalog();
         true
+    }
+
+    /// 拉到了一家的模型列表以后（[`Settings::list_got`]）照新的列表再看一次目录（CM-1）：新列出来的模型本地还没有答案的（取目录
+    /// 的那一趟还不知道它们，第 3、4 层的答案只算要的那几个），补取一次，资料才照别家借得上。正在取的等它取完再看。
+    #[optimize(size)]
+    fn recheck_catalog(&mut self) {
+        if self.catalog_recheck && self.catalog_fetch.is_none() {
+            self.catalog_recheck = false;
+            self.want_catalog();
+        }
     }
 
     /// 没取到的原因写给人看（LM-9补）：照 [`Unfetched`] 的那一种挑一句短的；连不上、写不进的带上原话最里面那一层（同测试连接
@@ -306,3 +318,6 @@ mod tests;
 
 #[cfg(test)]
 mod tests_kept;
+
+#[cfg(test)]
+mod tests_listed;

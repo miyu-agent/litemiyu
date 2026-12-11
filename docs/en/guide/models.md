@@ -156,6 +156,15 @@ On the `Providers & models` page, press `l` to move to the model column on the r
 
 These usually come from the model catalog and need no input from you. If the catalog does not have the model, or its numbers are wrong, fill them in here; what you enter takes precedence.
 
+LiteMiyu looks a model up in the catalog in the following order and stops at the first match:
+
+1. If the model has `catalog = "<catalog provider>/<catalog model>"` in the configuration file, only that entry is used.
+2. Among the catalog entries of this provider, LiteMiyu looks for a model with the same name. The comparison ignores case and prefixes such as `google/`, and treats `.`, `_`, spaces and `-` as the same.
+3. If the catalog does not list the model under this provider, LiteMiyu looks for a model with exactly the same name anywhere in the catalog.
+4. If there is still no match, LiteMiyu drops trailing parts such as `-preview` and looks again; for example, `gemini-4-hydrogen-preview` matches `gemini-4-hydrogen`.
+
+When steps 3 and 4 find the model under several providers, LiteMiyu uses this provider's own entry first, then the entry of the model's original vendor (for example, Google's entry for the Gemini models), and otherwise the entry of the provider whose ID comes first in alphabetical order. The input types, context window and thinking effort levels all come from the chosen entry; entries from different providers are never combined. The price is counted only when the entry belongs to this provider or to the original vendor; with another provider's entry, no price is counted. For example, when you use `gemini-4-hydrogen` through opencode Go, the catalog does not list this model under opencode Go, so LiteMiyu follows Google's entry and knows that the model accepts images. The details shown in the settings are looked up in the same order as the ones used in a conversation.
+
 Prices are not in the interface; write them in the configuration file directly. See [Configuration](config.md#model-prices).
 
 ## Context and cost in the footer

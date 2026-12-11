@@ -155,9 +155,51 @@ impl Catalog {
             .unwrap_or_default()
     }
 
+    /// 包着 `f` 的这一段里同一处缓存只读一遍（一家列几百个模型时每个都要查）。没有目录的直接做。
+    #[optimize(size)]
+    fn reading<T>(&self, f: impl FnOnce() -> T) -> T {
+        match self.cache() {
+            Some(cache) => lm2_core::catalog::reading(cache, f),
+            None => f(),
+        }
+    }
+
+    /// 配置 `values` 里 `id` 这一家的模型 `name` 在目录里对上的（CM-1）：认出的是 `vendor` 那一家的照它认（同推这一家时认出的，
+    /// [`provider::find`]），没认出的照编号、手写的 `catalog` 认；模型写了 `catalog = "cp/cm"` 的照它。
+    #[optimize(size)]
+    fn looked(
+        &self,
+        cache: &Path,
+        values: &Values,
+        id: &str,
+        vendor: Option<&str>,
+        name: &str,
+    ) -> lm2_core::catalog::Status {
+        let text = |key: String| match values.get(&key) {
+            Some(Value::Text(text)) => Some(text.to_string()),
+            _ => None,
+        };
+        let written = text(fill("providers.<id>.catalog", &[id]));
+        let model_catalog = text(fill("providers.<id>.models.<model>.catalog", &[id, name]));
+        lm2_core::catalog::status(
+            cache,
+            &lm2_core::catalog::Query {
+                provider: id,
+                model: name,
+                provider_catalog: vendor.or(written.as_deref()),
+                model_catalog: model_catalog.as_deref(),
+                base_url: None,
+            },
+        )
+    }
+
     /// 一家列哪几个模型（旧 `offer`）：这一家报得出自己的模型列表的（`listed` 不是空的）照它列，一个不多一个不少；报不出的列
     /// 配置里写了的（连同主对话指到它的那个）、目录里对上的那一家的（新发布的在前）。一个名字只列一次；资料照配置写的压过目录
-    /// 里同名的那一条。推不出这一家的不带资料，原话放在 `problem`。
+    /// 里对上的那一条。推不出这一家的不带资料，原话放在 `problem`。
+    ///
+    /// 目录里对上哪一条照会话用的同一套四层（[`lm2_core::catalog::status`]，CM-1）：认出的那一家没有这个模型的，照模型名从
+    /// 别家借（`gemini-4-hydrogen` 经 opencode-go 列出来、目录里只有 google 等几家收了它）。本地答不了的（这一家的资料、这个
+    /// 模型的答案还没落盘，配置界面留着的正文里现抽的那几家）才照那一家的模型里名字一模一样的那一条。
     #[optimize(size)]
     pub fn offer(
         &self,
@@ -206,20 +248,33 @@ impl Catalog {
                 push(name, if mine { "config" } else { "provider" });
             }
         }
-        let models = found_names
-            .into_iter()
-            .map(|(name, from)| {
-                let info = rows
-                    .iter()
-                    .find(|(row, _)| *row == name)
-                    .map(|(_, info)| info);
-                OfferedModel {
-                    facts: found.is_ok().then(|| merged(values, id, &name, info)),
-                    name,
-                    from,
-                }
-            })
-            .collect();
+        let looked = |name: &str| match (&found, self.cache()) {
+            (Ok(_), Some(cache)) => self.looked(cache, values, id, vendor.as_deref(), name),
+            _ => lm2_core::catalog::Status::Missing,
+        };
+        let models = self.reading(|| {
+            found_names
+                .into_iter()
+                .map(|(name, from)| {
+                    let looked = match looked(&name) {
+                        lm2_core::catalog::Status::Known(info) => Some(info),
+                        lm2_core::catalog::Status::Missing => None,
+                    };
+                    let info = match &looked {
+                        Some(info) => info.as_ref(),
+                        None => rows
+                            .iter()
+                            .find(|(row, _)| *row == name)
+                            .map(|(_, info)| info),
+                    };
+                    OfferedModel {
+                        facts: found.is_ok().then(|| merged(values, id, &name, info)),
+                        name,
+                        from,
+                    }
+                })
+                .collect()
+        });
         Offer {
             models,
             problem: found.err().map(|missing| missing.0),

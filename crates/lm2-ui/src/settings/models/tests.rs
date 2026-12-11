@@ -446,3 +446,6 @@ mod tier;
 
 #[path = "cascade_tests.rs"]
 mod cascade;
+
+#[path = "borrow_tests.rs"]
+mod borrow;

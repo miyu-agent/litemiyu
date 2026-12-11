@@ -132,6 +132,8 @@ pub struct Settings {
     catalog_fetch: Option<catalog_fetch::Fetching>,
     /// 上一次没取到目录的时刻：半分钟里不再取。
     catalog_failed: Option<std::time::Instant>,
+    /// 拉到了一家的模型列表，还没照新的列表看过目录缺不缺（`catalog_fetch.rs` 的 `recheck_catalog`，CM-1）。
+    catalog_recheck: bool,
     /// 取目录这件事最后说的那一句（开头里画在接模型那一步）。
     catalog_said: Option<(String, Tone)>,
     /// 配置界面开着时留着的目录正文、从里面抽过的几家（`catalog_fetch.rs`，2026-12-01 帮手一百一十八）：关了一起放掉。
@@ -223,6 +225,7 @@ impl Settings {
             claims: crate::compat::providers::lists::Claims::default(),
             catalog_fetch: None,
             catalog_failed: None,
+            catalog_recheck: false,
             catalog_said: None,
             kept: std::sync::Arc::default(),
             auto_catalog: false,

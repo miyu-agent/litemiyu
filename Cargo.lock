@@ -330,7 +330,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "lm2"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "lm2-core",
  "lm2-json",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "lm2-core"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "base64",
  "lm2-json",
@@ -363,21 +363,21 @@ dependencies = [
 
 [[package]]
 name = "lm2-json"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "memchr",
 ]
 
 [[package]]
 name = "lm2-macmem"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "lm2-migrate"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "lm2-core",
  "lm2-json",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "lm2-net"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "rustix",
  "rustls",
@@ -394,11 +394,11 @@ dependencies = [
 
 [[package]]
 name = "lm2-testkit"
-version = "2026.12.0"
+version = "2026.12.1"
 
 [[package]]
 name = "lm2-ui"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "base64",
  "foldhash",
@@ -1074,7 +1074,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xtask"
-version = "2026.12.0"
+version = "2026.12.1"
 dependencies = [
  "lm2-json",
 ]

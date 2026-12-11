@@ -242,7 +242,8 @@ impl Settings {
             .collect()
     }
 
-    /// 列到了一家（后台拉的、测试连接列到的）：记下，重拼这一页；回对话时引擎重读存下的列表（`/model` 照新的列）。
+    /// 列到了一家（后台拉的、测试连接列到的）：记下，重拼这一页，照新的列表再看一次目录缺不缺（CM-1）；回对话时引擎重读存下的
+    /// 列表（`/model` 照新的列）。
     #[optimize(size)]
     pub(crate) fn list_got(&mut self, id: &str, names: Vec<String>) {
         if names.is_empty() {
@@ -250,6 +251,7 @@ impl Settings {
         }
         self.lists.insert(id.to_string(), names.clone());
         self.changed = true;
+        self.catalog_recheck = true;
         self.models_listed(id, names);
     }
 
