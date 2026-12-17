@@ -342,9 +342,13 @@ fn killing_the_command_that_sent_a_subagent_leaves_the_subagent_running() {
     asked(0);
     let pid = std::fs::read_to_string(&file).expect("记下了进程号");
     let pid = pid.trim();
-    // 只杀那一个确切的进程：先核对它就是那条后台命令（`tool agent` 已经返回，它 `exec` 成了 `sleep 30`）。
-    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    let cmdline = String::from_utf8_lossy(&cmdline).replace('\0', " ");
+    // 只杀那一个确切的进程：先核对它就是那条后台命令（`tool agent` 已经返回，它 `exec` 成了 `sleep 30`）。命令行照 `ps` 取
+    // （support::process::table），不读 `/proc/<pid>/cmdline`：macOS 上没有 `/proc`。
+    let cmdline = crate::support::process::table()
+        .into_iter()
+        .find(|(p, _, _)| p.to_string() == pid)
+        .map(|(_, _, line)| line)
+        .unwrap_or_default();
     assert!(cmdline.starts_with("sleep 30"), "{cmdline}");
     let killed = std::process::Command::new("kill")
         .args(["-TERM", pid])

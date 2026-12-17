@@ -2,6 +2,7 @@
 
 use std::io::{ErrorKind, Read};
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,8 +37,12 @@ fn cancel_later(cancel: &Cancel) -> thread::JoinHandle<()> {
     })
 }
 
-/// 一个从不 accept 的监听口：等着的队列满了以后，系统丢掉新来的 SYN，连接就一直连不上。交回监听口和塞进去的连接（拿着才不放）。
-fn black_hole() -> (TcpListener, Vec<TcpStream>) {
+/// 一个从不 accept 的监听口：等着的队列满了以后，系统丢掉新来的 SYN，连接就一直连不上。交回监听口和塞进去的连接（拿着才不放），
+/// 连同一把锁：同一时刻只有一个黑洞。塞满一个要拿着一百多个连接（macOS 上实测 128 个），两条用黑洞的测试一起跑（CI 两条线程）
+/// 就是两百五十多个，碰上 macOS 默认的软上限 256，塞到一半报 Too many open files（2026-12-17 帮手 h291 在借来的 Mac 上碰到）。
+fn black_hole() -> (MutexGuard<'static, ()>, TcpListener, Vec<TcpStream>) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let mut held = Vec::new();
@@ -57,12 +62,12 @@ fn black_hole() -> (TcpListener, Vec<TcpStream>) {
         "塞了 {} 条连接队列还没满（这个系统满了不丢 SYN？）",
         held.len()
     );
-    (listener, held)
+    (one, listener, held)
 }
 
 #[test]
 fn connect_timeout() {
-    let (listener, _held) = black_hole();
+    let (_one, listener, _held) = black_hole();
     let addr = listener.local_addr().unwrap();
     let url = Url::parse(&format!("http://{addr}/")).unwrap();
     let started = Instant::now();
@@ -74,7 +79,7 @@ fn connect_timeout() {
 /// 连接一直连不上（只丢包不回）时按 Esc：200 毫秒内交回取消，不等连接的时限（清单甲 1；原来要等满 30 秒乘以地址个数）🛑。
 #[test]
 fn cancel_while_the_connection_hangs() {
-    let (listener, _held) = black_hole();
+    let (_one, listener, _held) = black_hole();
     let addr = listener.local_addr().unwrap();
     let url = Url::parse(&format!("http://{addr}/stuck")).unwrap();
     let slow = client().connect_timeout(Duration::from_secs(5));

@@ -131,8 +131,15 @@ fn the_next_sentence_after_a_model_switch_carries_the_model_line() {
         .filter(|b| b.contains("\"tools\""))
         .collect();
     let second = messages(&bodies[1]);
+    // 两句话之间正好跨过环境说明里那个十分钟的时间格时，第二句前面另带一行新的 `<env …/>`（公开仓库的 CI 上撞到过一次）：
+    // 有这一行就先拿掉，后面的照旧逐字比。
+    let last = second.last().map(|(_, c)| c.as_str());
+    let last = last.map(|c| match c.split_once('\n') {
+        Some((env, rest)) if env.starts_with("<env ") => rest,
+        _ => c,
+    });
     assert_eq!(
-        second.last().map(|(_, c)| c.as_str()),
+        last,
         Some("<model provider=\"fake\" name=\"m2\" effort=\"default\"/>\n第二句话")
     );
     assert!(

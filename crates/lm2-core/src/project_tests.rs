@@ -88,10 +88,14 @@ fn a_git_file_of_a_worktree_marks_the_root_too() {
     let _ = std::fs::remove_dir_all(s);
 }
 
-/// 没有 `.git` 的：工作目录本身（这里放在 `/proc` 下面，往上一路都没有 `.git`）。
+/// 没有 `.git` 的：工作目录本身（Linux 上放在 `/proc` 下面，往上一路都没有 `.git`；macOS、BSD 没有 `/proc`，用 `/dev`，
+/// 往上同样没有）。
 #[test]
 fn without_git_the_working_directory_is_the_root() {
+    #[cfg(target_os = "linux")]
     let cwd = Path::new("/proc/self");
+    #[cfg(not(target_os = "linux"))]
+    let cwd = Path::new("/dev");
     let real = std::fs::canonicalize(cwd).unwrap();
     assert_eq!(root(cwd), real);
     assert_eq!(

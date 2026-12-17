@@ -50,9 +50,14 @@ jobs:
       - name: 装 shell 集成
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          touch ~/.bashrc
-          litemiyu shellhook install --shell bash
-          grep -q 'litemiyu shellhook' ~/.bashrc
+          # macOS 自带的 bash 是 3.2，shell 集成要 4.4 以上（装的时候会说明并停下）；那里默认的 shell 是 zsh，装 zsh 的。
+          case "$(uname)" in
+            Darwin) shell=zsh; rc="$HOME/.zshrc" ;;
+            *) shell=bash; rc="$HOME/.bashrc" ;;
+          esac
+          touch "$rc"
+          litemiyu shellhook install --shell "$shell"
+          grep -q 'litemiyu shellhook' "$rc"
           mkdir -p ~/.config/litemiyu && echo '# test' > ~/.config/litemiyu/config.toml
       - name: 卸载并删数据
         run: |
@@ -61,7 +66,7 @@ jobs:
           grep -q '^✓ 已卸载 LiteMiyu，并删除了配置和数据' purge.txt
           hash -r
           if command -v litemiyu; then echo "程序还在"; exit 1; fi
-          if grep -q 'litemiyu shellhook' ~/.bashrc; then echo "shell 集成还在"; exit 1; fi
+          if grep -q 'litemiyu shellhook' ~/.bashrc ~/.zshrc 2>/dev/null; then echo "shell 集成还在"; exit 1; fi
           if [ -e ~/.config/litemiyu ]; then echo "配置还在"; exit 1; fi
       - name: 卸载以后再装一遍还能装上
         run: |

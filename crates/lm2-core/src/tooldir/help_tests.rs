@@ -86,10 +86,11 @@ fn a_hanging_help_times_out_with_its_children() {
         took >= LIMIT && took < LIMIT + Duration::from_secs(2),
         "{took:?}"
     );
-    let pid = std::fs::read_to_string(&pid_file).unwrap();
     std::thread::sleep(Duration::from_millis(100));
+    // 子进程死没死照 `/proc` 看，只有 Linux 上有；别的系统上 `pid_file` 只是脚本写的那个文件。
     #[cfg(target_os = "linux")]
     {
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
         let alive = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
             .is_ok_and(|s| !s.contains(") Z "));
         assert!(!alive, "子进程 {pid} 还活着");
