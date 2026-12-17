@@ -1,6 +1,6 @@
 //! 用哪个 shell、怎么起（帮手四十五照旧程序 `lm-engine/src/basesystem/shell/program.rs` 搬）：bash，先找 `PATH` 里的，再看
 //! `/bin/bash`；都找不到的（BSD 默认不装 bash、嵌入式设备上只有 busybox 的 `sh`）退回 POSIX 的 `sh`（`PATH` 里的，再是
-//! `/bin/sh`），工具说明里、报错里跟着写 `sh`，模型照它写命令。起来以后头一次用时找一次，之后不变。
+//! `/bin/sh`），报错里跟着写 `sh`。工具说明不写是哪一种（CT-7c，`prompt.rs` 的 `tools`）。起来以后头一次用时找一次，之后不变。
 //!
 //! 不读用户的启动文件：bash 带 `--noprofile --norc` 起，`sh -c` 本来就不读（`ENV` 只给交互的读）。命令不写进命令行：放在环境变量
 //! [`COMMAND`] 里，`-c` 后面是一句固定的 [`RUN`]（命令行里有命令原文时，命令里的 `pkill -f <词>` 会连自己所在的 shell 一起杀掉）。
@@ -61,7 +61,7 @@ impl Program {
         }
     }
 
-    /// 写进说明里、报错里的名字：模型照它写命令。
+    /// 写进报错里的名字。
     pub(crate) fn name(&self) -> &'static str {
         match self.bash {
             true => "bash",
@@ -184,15 +184,13 @@ mod tests {
         assert_eq!(found.path, PathBuf::from("/bin/sh"));
     }
 
-    /// 工具说明里要换的那一处只有一处（`prompt::tools` 照它把 `bash` 换成 `sh`）。
+    /// 工具说明不写是哪一种 shell（CT-7c）：哪台机器上都是同一份。
     #[test]
-    fn the_tool_description_names_bash_in_one_place() {
-        assert_eq!(
-            crate::prompt::TOOLS
-                .matches("Execute a command with bash and")
-                .count(),
-            1
-        );
+    fn the_tool_description_names_no_shell() {
+        for name in ["bash", "with sh", "mksh", "zsh"] {
+            assert!(!crate::prompt::TOOLS.contains(name), "{name}");
+        }
+        assert_eq!(crate::prompt::tools(), crate::prompt::TOOLS.trim_end());
     }
 
     /// 命令原文不在命令行上、命令里看不到放它的那个变量；退出码照命令的。

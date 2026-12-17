@@ -1,0 +1,1 @@
+"{text}" does not start with " " (context), "-" (removed) or "+" (added). A new hunk starts with "@@".

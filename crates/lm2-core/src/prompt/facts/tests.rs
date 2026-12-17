@@ -38,6 +38,8 @@ fn who<'a>(cwd: &'a Path, model: &'a str, effort: Option<&'a str>) -> Identity<'
         paths: home(),
         model_after: false,
         preset: full(),
+        venue: None,
+        mcp: None,
     }
 }
 
@@ -54,10 +56,14 @@ fn the_first_turn_carries_all_four_and_later_turns_only_what_changed() {
     let log = s.log();
     let (a, b) = (Path::new("/a"), Path::new("/b"));
     let first = facts(log, &who(a, "m", None)).expect("头一句四块都带");
+    // SY-1：整段的环境说明（本机、版本、环境、会话、模型、记忆）后面接技能列表的原文（自带的那一个）。
+    let preamble = super::super::preamble(a, "s1", "p", "m", &home().data);
     assert_eq!(
-        first,
-        super::super::preamble(a, "s1", "p", "m", &home().data.join("memory")),
-        "和整段的环境说明一样"
+        first
+            .strip_prefix(preamble.as_str())
+            .map(|rest| rest.starts_with(SKILLS_OPEN)),
+        Some(true),
+        "和整段的环境说明一样，后面是技能列表：{first}"
     );
     s.append(&record::user("一", Some(&first))).expect("写得进");
     assert_eq!(facts(log, &who(a, "m", None)), None, "什么都没变的不带");
@@ -91,19 +97,19 @@ fn compaction_and_undo_bring_all_four_back() {
     let log = s.log();
     let a = Path::new("/a");
     let first = facts(log, &who(a, "m", None)).expect("头一句");
-    // 第 0 行是头一句时定下的技能列表（`prompt/pin.rs`），头一轮是第 1、2 行。
+    // 头一轮是第 0、1 行（SY-1 起头一句话时不再记一条技能列表）。
     s.append(&record::user("一", Some(&first))).expect("写得进");
     s.append(&record::end("completed", None)).expect("写得进");
-    s.log().skip(1, 3);
+    s.log().skip(0, 2);
     assert_eq!(
         facts(log, &who(a, "m", None)),
         Some(first.clone()),
         "撤掉了头一轮"
     );
-    s.log().unskip(1, 3);
+    s.log().unskip(0, 2);
     assert_eq!(facts(log, &who(a, "m", None)), None);
     s.append(&record::compact(&record::Compaction {
-        upto: 3,
+        upto: 2,
         trigger: "manual".into(),
         summary: "说了一句。".into(),
         ..record::Compaction::default()
@@ -173,8 +179,11 @@ fn project_docs_are_no_longer_added_and_old_ones_are_skipped() {
         "{first}"
     );
     assert!(
-        first.contains("/>\n<memory folder="),
-        "环境那几行后面直接是记忆：{first}"
+        first.contains(&format!(
+            "/>\n{}<memory folder=",
+            super::super::core_text::GUIDE
+        )),
+        "环境那几行后面是工具使用教学（EG-1），再是记忆：{first}"
     );
     // 以前的会话：头一句带着一块项目说明（中文、表情，里面有一行像模型那一行）。
     let old = format!(
@@ -189,7 +198,8 @@ fn project_docs_are_no_longer_added_and_old_ones_are_skipped() {
     );
 }
 
-/// 技能：头一句定下列表（记一条，不带）；以后列表变了的在那一句前面交一份完整的，没变的不交；一个都没有了的说一句。
+/// 技能：头一句带列表的原文（SY-1；原来记一条、写进系统提示）；以后列表变了的在那一句前面交一份完整的，没变的不交；一个都没有了
+/// 的说一句。
 #[test]
 fn a_changed_skill_list_comes_whole_before_the_sentence() {
     let repo = Repo::new("skills");
@@ -199,10 +209,10 @@ fn a_changed_skill_list_comes_whole_before_the_sentence() {
     let log = s.log();
     let first = facts(log, &repo.who(&work)).expect("头一句");
     assert!(!first.contains("<skills-changed>"), "{first}");
-    let pinned = super::super::pinned(log)
-        .expect("定下了")
-        .expect("有自带的那一个");
-    assert!(pinned.contains("- skill-creator: "), "{pinned}");
+    assert!(
+        first.contains(&format!("{SKILLS_OPEN}- skill-creator: ")),
+        "{first}"
+    );
     s.append(&record::user("一", Some(&first))).expect("写得进");
     assert_eq!(facts(log, &repo.who(&work)), None);
     std::fs::create_dir_all(skills.join("notes")).unwrap();
@@ -231,10 +241,10 @@ fn a_changed_skill_list_comes_whole_before_the_sentence() {
     );
 }
 
-/// 技能的指纹（旧程序 `skills/watch.rs`）：中途变了的列表交过以后压缩了，技能目录没变的不再交（新主干原来照定下的那一份比、
-/// 再交一次）；目录再变了才找、才交。
+/// 技能的指纹（旧程序 `skills/watch.rs`）：中途变了的列表交过以后压缩了，压完的头一句照这时的列表交原文（SY-1：系统提示里没有
+/// 列表了，原来这里不再交），技能目录没变的不再找（照上一次列的那一份）；目录再变了才找、才交。
 #[test]
-fn after_a_compaction_an_unchanged_skill_folder_is_not_listed_again() {
+fn after_a_compaction_the_skill_list_comes_back_as_it_is_now() {
     let repo = Repo::new("skills-stamp");
     let work = repo.0.join("work");
     let skills = repo.1.skills();
@@ -262,8 +272,14 @@ fn after_a_compaction_an_unchanged_skill_folder_is_not_listed_again() {
     let again = facts(log, &repo.who(&work)).expect("压缩以后环境那几行照旧带");
     assert!(
         !again.contains("<skills-changed>"),
-        "目录没变，不再交：{again}"
+        "压完的头一句交原文，不是变了的那一块：{again}"
     );
+    assert!(
+        again.contains(&format!("{SKILLS_OPEN}- notes: Notes. (")),
+        "{again}"
+    );
+    s.append(&record::user("三", Some(&again))).expect("写得进");
+    assert_eq!(facts(log, &repo.who(&work)), None, "交过了不再交");
     std::fs::write(
         skills.join("notes/SKILL.md"),
         "---\nname: notes\ndescription: Changed notes.\n---\n",
@@ -304,10 +320,10 @@ fn the_context_splits_into_its_blocks() {
     assert_eq!(super::pieces(&old), ["<env x/>\n", docs, memory.as_str()]);
 }
 
-/// 会话当中换了预设（2026-11-30，[`super::super::repin`]）：照新预设重新定下技能列表（不一样才另记一条）；会话中途交过的列表和
-/// 新定的不一样的，下一个回合开始再交一份；换成无功能的什么都不记。
+/// 会话当中换了预设（2026-11-30，[`super::super::forget_skills`]）：照新预设再找一遍；会话中途交过的列表和新预设下的不一样的，
+/// 下一个回合开始再交一份；换成无功能的什么都不带。
 #[test]
-fn switching_the_preset_pins_the_skill_list_again() {
+fn switching_the_preset_lists_the_skills_again() {
     use crate::presets::{Chosen, Pin};
     let repo = Repo::new("repin");
     let work = repo.0.join("work");
@@ -315,14 +331,9 @@ fn switching_the_preset_pins_the_skill_list_again() {
     let s = store::create(&repo.1.data, "s1", &work, "p/m").expect("建得了");
     let log = s.log();
     let first = facts(log, &repo.who(&work)).expect("头一句");
+    assert!(first.contains("- skill-creator: "), "{first}");
     s.append(&record::user("一😀", Some(&first)))
         .expect("写得进");
-    let pinned = super::super::pinned(log).expect("定下了");
-    assert!(
-        pinned
-            .as_deref()
-            .is_some_and(|l| l.contains("- skill-creator: "))
-    );
     // 中途多了一个技能：交过一份新的列表。
     std::fs::create_dir_all(skills.join("notes")).unwrap();
     std::fs::write(
@@ -334,7 +345,7 @@ fn switching_the_preset_pins_the_skill_list_again() {
     assert!(changed.contains("<skills-changed>"), "{changed}");
     s.append(&record::user("二", Some(&changed)))
         .expect("写得进");
-    // 换成关了 skill-creator 的预设：定下的那一份跟着换，下一个回合把交过的那份（还带着它）换掉。
+    // 换成关了 skill-creator 的预设：下一个回合把交过的那份（还带着它）换掉。
     let without = Chosen::Custom(Pin {
         name: "少一个😀".into(),
         unlisted: true,
@@ -343,34 +354,38 @@ fn switching_the_preset_pins_the_skill_list_again() {
             .collect(),
     });
     let len = log.len();
-    super::super::repin(log, &repo.1, &without).expect("写得进");
-    assert_eq!(log.len(), len + 1, "另记了一条");
-    let now = super::super::pinned(log)
-        .expect("定下了")
-        .expect("还有一个");
-    assert!(
-        !now.contains("skill-creator") && now.contains("记笔记😀"),
-        "{now}"
-    );
+    super::super::forget_skills(log);
+    assert_eq!(log.len(), len, "不记什么");
     let who = Identity {
         preset: &without,
         ..repo.who(&work)
     };
-    let next = facts(log, &who).expect("交过的那份和新定的不一样");
+    let next = facts(log, &who).expect("交过的那份和新预设下的不一样");
     assert!(
-        next.contains("<skills-changed>") && !next.contains("skill-creator"),
+        next.contains("<skills-changed>")
+            && !next.contains("skill-creator")
+            && next.contains("记笔记😀"),
         "{next}"
     );
     s.append(&record::user("三", Some(&next))).expect("写得进");
     assert_eq!(facts(log, &who), None, "交过了就不再交");
-    // 换回全部功能：又定下带它的那一份；换成无功能的什么都不记。
-    super::super::repin(log, &repo.1, &Chosen::Full).expect("写得进");
-    let back = super::super::pinned(log).expect("定下了").expect("有");
+    // 换回全部功能：又交带它的那一份；无功能的什么都不带。
+    super::super::forget_skills(log);
+    let back = facts(log, &repo.who(&work)).expect("换回来");
     assert!(
-        back.contains("skill-creator") && back.contains("记笔记😀"),
+        back.contains("<skills-changed>")
+            && back.contains("skill-creator")
+            && back.contains("记笔记😀"),
         "{back}"
     );
-    let len = log.len();
-    super::super::repin(log, &repo.1, &Chosen::Bare).expect("写得进");
-    assert_eq!(log.len(), len, "无功能的不找技能");
+    let bare = Identity {
+        preset: &Chosen::Bare,
+        ..repo.who(&work)
+    };
+    assert_eq!(facts(log, &bare), None, "无功能的什么都不带");
 }
+
+/// 技能列表原文的头一行（`skills/open.txt`）。
+const SKILLS_OPEN: &str = "Skills you can use, each with its instructions in the file:\n";
+
+mod sy1;

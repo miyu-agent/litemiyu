@@ -39,15 +39,6 @@ pub enum Update {
         /// 推的什么。
         push: Push,
     },
-    /// 回答确认、提问被拒（[`super::Command::Answer`]）：调用编号、原因码、原话。`not_asking` 是已经答过、了结了。
-    AnswerRefused {
-        /// 调用编号。
-        call: String,
-        /// 原因码。
-        reason: Option<String>,
-        /// 原话。
-        message: String,
-    },
     /// 撤销成了（[`super::Command::Revert`]；`restore` 是恢复）：撤掉、改回的样子照推送画，这里说成了，撤销另带撤掉了几次
     /// 压缩、几次清空、停了几个任务（Miyu 收回应的 `Undone`、回应的 `Report` 里的 `compactions`、`clears`、`jobs`）。
     Undone {
@@ -109,9 +100,6 @@ pub enum Update {
         /// 推的什么。
         push: Push,
     },
-    /// 一个子会话的推送掉了队、照落了盘的也补不上（`engine/children.rs`、`engine/view.rs`，审计 #063）：界面弹一句
-    /// 「子代理的消息可能缺了一段」。
-    ChildBehind,
     /// 切进了子会话（[`super::Command::View`]）：它日志里落了盘的，照补发读成的推送一块块交（边读边交，同 [`Update::Replayed`]），
     /// 最后一块的最后一条是钟回到现在。头一条是 `first`、推送是空的：界面照它开始攒子会话的正文，钟回到现在那一块办完才换上屏幕。
     Viewed {

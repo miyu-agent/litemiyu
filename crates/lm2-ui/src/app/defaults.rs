@@ -35,6 +35,9 @@ pub struct Waiting {
     pub said: Option<String>,
     /// 当前会话已经换过去了（写不成时说「已切换，但默认没有保存」；没换的只说「默认没有保存」）。
     pub switched: bool,
+    /// 写成了时一并更新的默认聊天模型思考强度（`/effort` 回车设默认且正好是默认聊天模型）：哪个模型、哪一档（`None` 是
+    /// 「默认」那一行，删掉了配置里的那一档，CT-9c）。
+    pub default_effort: Option<(String, Option<String>)>,
 }
 
 /// 等着的几件，照交给引擎的先后（引擎照先后办、照先后交回）。
@@ -46,10 +49,25 @@ pub struct Defaults {
 impl App {
     /// 交了一件记默认给引擎：写完了照 `said`、`switched` 说。
     pub(super) fn default_asked(&mut self, said: Option<String>, switched: bool) {
-        self.boxes
-            .defaults
-            .waiting
-            .push_back(Waiting { said, switched });
+        self.boxes.defaults.waiting.push_back(Waiting {
+            said,
+            switched,
+            default_effort: None,
+        });
+    }
+
+    /// 交了一件默认思考强度给引擎：写成了再更新 `default_effort`，写不成的照实说、不改内存里的默认。
+    pub(super) fn default_effort_asked(
+        &mut self,
+        reference: String,
+        level: Option<String>,
+        switched: bool,
+    ) {
+        self.boxes.defaults.waiting.push_back(Waiting {
+            said: None,
+            switched,
+            default_effort: Some((reference, level)),
+        });
     }
 
     /// 引擎写完了一件默认。
@@ -58,8 +76,19 @@ impl App {
         let switched = waiting.as_ref().is_some_and(|w| w.switched);
         match written {
             Ok(()) => {
-                if let Some(said) = waiting.and_then(|w| w.said) {
-                    self.hint(said, true);
+                if let Some(waiting) = waiting {
+                    if let Some((reference, level)) = waiting.default_effort
+                        && self.link.default_chat.as_deref() == Some(reference.as_str())
+                    {
+                        self.link.default_effort = level;
+                        // 还没开会话的底栏照默认写（「默认」那一行：会话那头先换回了跟着默认，这时默认才删掉，CT-9c）。
+                        if self.talk.transcript.session.is_none() {
+                            self.footer_default();
+                        }
+                    }
+                    if let Some(said) = waiting.said {
+                        self.hint(said, true);
+                    }
                 }
             }
             Err(why) => {

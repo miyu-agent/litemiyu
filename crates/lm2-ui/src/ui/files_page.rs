@@ -119,7 +119,11 @@ fn draw_list(
             frame.buffer_mut().set_style(row, theme::row_focus());
         }
         frame.render_widget(
-            Paragraph::new(super::sidebar::files::row(&files[i], area.width)),
+            Paragraph::new(super::sidebar::files::row(
+                &files[i],
+                area.width,
+                &seen.config.text().patch_deleted,
+            )),
             row,
         );
         // 行首两格是空白：竖条（没有颜色可靠的写箭头）画在字后面，不被那两格盖掉。
@@ -136,14 +140,20 @@ fn draw_list(
     out.rows = rows;
 }
 
-/// 左边的差异：头一行路径（加粗）和 `+a -r`，空一行，再是每一步的差异，两步之间一道暗色细线。还在读的、读不出来的那一处
-/// 写一句暗色的字。
+/// 左边的差异：头一行路径（加粗）和 `+a -r`（删掉了的写「已删除 · -r」，CT-9c），空一行，再是每一步的差异，两步之间一道暗色
+/// 细线。还在读的、读不出来的那一处写一句暗色的字。
 fn diff_lines(file: &Changed, changes: &[Shown], width: u16, seen: &Seen) -> Vec<Line<'static>> {
     let path = crate::local::home_short(file.path);
     let mut out = vec![
         Line::from(vec![
             Span::styled(path, theme::accent().add_modifier(Modifier::BOLD)),
-            Span::styled(format!("  +{} -{}", file.added, file.removed), theme::dim()),
+            Span::styled(
+                format!(
+                    "  {}",
+                    super::sidebar::files::counts(file, &seen.config.text().patch_deleted)
+                ),
+                theme::dim(),
+            ),
         ]),
         Line::raw(""),
     ];

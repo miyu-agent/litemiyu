@@ -2,12 +2,13 @@
 """收到 SIGTERM（还有 SIGHUP、SIGINT、按键退出）以后多久退出（帮手三十二，2026-11-27）。
 
 在下面几种状态下给程序发信号，量从发信号到进程连同它起的所有子进程全都没了用多久（照会话号找：伪终端里起的程序是会话的头，
-它起的命令、看门的 `/bin/sh`、后台命令都在这个会话里；不用 `pgrep -f`）。30 秒还没退完的整组杀掉、记成「没退」。
+看门的 `/bin/sh` 在这个会话里；它起的命令、后台命令、MCP 服务各自起在新的会话里，照程序的子孙记下它们的会话号一起找，
+[`session_procs`]；不用 `pgrep -f`）。30 秒还没退完的整组杀掉、记成「没退」。
 
 状态（`STATES`）：
 - `idle`：刚起来闲着；`talked`：说过三句闲着；
 - `stream`：一轮正在流式出字（每秒 50 个 token，送到一半）；
-- `fg`：一轮里前台命令在跑（`shell` 跑 `tail -f /dev/null`：前台的 `sleep` 两个程序都不跑，照 `no-sleep` 回绝）；`bg`：后台命令在跑（`run_in_background` 的 `sleep 300`，这一轮已经答完）；
+- `fg`：一轮里前台命令在跑（`shell` 跑 `tail -f /dev/null`：对比用的旧发行版照 `no-sleep` 回绝前台的 `sleep`，CL-2 起本程序不再回绝，两边都跑得了 `tail`）；`bg`：后台命令在跑（`run_in_background` 的 `sleep 300`，这一轮已经答完）；
 - `kids`：3 个子代理在干活（各做很多步，每步等 1 秒、慢慢地流式出字）；
 - `ctx`：上下文垫到 50 万 token 闲着；
 - `compact`：正在压缩（先说 10 句各约 4000 个字的话，再 `/compact`，假服务器的摘要 30 秒才回）；
@@ -99,14 +100,15 @@ class Talk(scene.Talk):
         if fake_model.MCP_CALL in said:
             if steps == 0:
                 tags.append(("call", "mcp"))
-                return scene.Reply(scene.calls([("call_m", fake_model.MCP_TOOL, {"text": fake_model.MCP_TEXT})]), finish="tool_calls")
+                # CT-3 起 MCP 的工具只经命令调（`fake_model.MCP_RUN`，2026-12-14 CT-3d）。
+                return scene.Reply(scene.calls([("call_m", "shell", {"command": fake_model.MCP_RUN, "description": "MCP"})]), finish="tool_calls")
             tags.append(("done", "mcp"))
             return scene.Reply(scene.text(["好了。"]))
         for word, background in ((FG, False), (BG, True)):
             if word in said:
                 if steps == 0:
                     tags.append(("call", word))
-                    # 前台的 `sleep` 程序不跑（照发行版，`no-sleep`）：前台跑一条一直不结束的 `tail -f /dev/null`。
+                    # 前台跑一条一直不结束的 `tail -f /dev/null`：对比用的旧发行版照 `no-sleep` 回绝前台的 `sleep`（CL-2 起本程序不再回绝）。
                     args = {"command": "sleep 300" if background else "tail -f /dev/null", "description": "wait"}
                     if background:
                         args["run_in_background"] = True
@@ -137,9 +139,17 @@ class Window(scene.Window):
         return chunk
 
 
+# 程序的会话号 → 照它找到过的会话号（它自己的，连同它的子孙各自起的）。
+_SESSIONS = {}
+
+
 def session_procs(sid):
-    """会话号是 `sid` 的、还没变成僵尸的进程：[(pid, 名字)]。"""
-    out = []
+    """会话号是 `sid` 的（程序是会话的头，`sid` 就是它的进程号），连同程序的子孙另起的会话里的、还没变成僵尸的进程：[(pid, 名字)]。
+
+    2026-11-27 起（TF-2）工具起的命令、MCP 服务各自起在新的会话里（`setsid`），光照程序的会话号找不到后台命令、服务带的子进程
+    （2026-12-14 CT-3d 跑出来的：`bg`、`mcp` 两种等不到 `sleep`）。所以每次都从程序往下找一遍子孙，记下它们的会话号；程序退了以后
+    子孙被别的进程收养，会话号不变，照记下的接着找。"""
+    procs = []
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
@@ -147,11 +157,19 @@ def session_procs(sid):
             with open(f"/proc/{name}/stat") as f:
                 head, rest = f.read().rsplit(")", 1)
             fields = rest.split()
-            if int(fields[3]) == sid and fields[0] != "Z":
-                out.append((int(name), head.split("(", 1)[1]))
+            procs.append((int(name), int(fields[1]), int(fields[3]), fields[0], head.split("(", 1)[1]))
         except (OSError, ValueError, IndexError):
             continue
-    return out
+    known = _SESSIONS.setdefault(sid, {sid})
+    family, grew = {sid}, True
+    while grew:
+        grew = False
+        for pid, ppid, _sid, _state, _name in procs:
+            if ppid in family and pid not in family:
+                family.add(pid)
+                grew = True
+    known.update(s for pid, _ppid, s, _state, _name in procs if pid in family)
+    return [(pid, name) for pid, _ppid, s, state, name in procs if s in known and state != "Z"]
 
 
 def tags_of(srv):

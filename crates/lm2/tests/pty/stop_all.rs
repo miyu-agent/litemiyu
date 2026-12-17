@@ -57,7 +57,7 @@ fn answer(body: &str) -> String {
     }
     if body.contains(r#""tool_call_id":"call_1""#) {
         let args = serde_json::json!({ "description": "Hold", "prompt": "Run the command." });
-        return call("call_2", "subagent", &args);
+        return call("call_2", "shell", &crate::replies::agent_json(&args));
     }
     let args = serde_json::json!({
         "command": "sh -c 'sleep 27'", "description": "Hold", "run_in_background": true

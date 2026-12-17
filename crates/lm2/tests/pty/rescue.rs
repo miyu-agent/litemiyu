@@ -16,16 +16,9 @@ use super::support::{Options, Served, Session, served};
 /// 假 key：搜它在不在。
 pub(super) const KEY: &str = "sk-FAKE-rescue-pty-not-real";
 
-/// 全屏界面带的工具（`core/engine/setup/rescue.rs` 的 `TOOLS`，加上 `schedule_wakeup`、`ask_user`）。
-const TOOLS: [&str; 7] = [
-    "ask_user",
-    "edit",
-    "jobs",
-    "read",
-    "schedule_wakeup",
-    "shell",
-    "write",
-];
+/// 全屏界面的应急模式交给模型的工具（CT-3：只有原生的几件；`lm2_core::rescue` 的 `TOOLS` 里别的经命令用）。环境变量给的模型不知道收不收
+/// 图片、应急模式也不读模型目录，没有 `view`（CT-7c）。
+const TOOLS: [&str; 2] = ["schedule_wakeup", "shell"];
 
 /// 树里的一项（[`Root::bytes`]）：相对根的路径、大小（目录记 0）、改动时间、内容（目录、读不了的没有）。
 #[derive(Debug, PartialEq, Eq)]

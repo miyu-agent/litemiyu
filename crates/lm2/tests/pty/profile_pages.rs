@@ -75,6 +75,19 @@ fn opened_at_model(base_url: &str, english: bool) -> (Session, Session) {
     (first, again)
 }
 
+/// 以 `said` 结尾的那一条用户消息（连前面带的几块）。
+fn said_for(server: &crate::support::Served, said: &str) -> Option<String> {
+    server.received().iter().find_map(|body| {
+        let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+        let messages = value["messages"].as_array()?;
+        messages
+            .iter()
+            .filter_map(|m| m["content"].as_str())
+            .find(|c| c.ends_with(said))
+            .map(str::to_owned)
+    })
+}
+
 /// 带着 `said` 的对话请求的系统提示。
 fn system_for(server: &crate::support::Served, said: &str) -> Option<String> {
     server.received().iter().find_map(|body| {
@@ -141,11 +154,14 @@ fn the_opening_asks_for_the_profile_and_it_reaches_the_model() {
     session.wait_for("在。", "她回了");
     session.wait_until("请求到了", |_| system_for(&server, "你好").is_some());
     let system = system_for(&server, "你好").expect("刚等到");
+    // 首次引导写好了那一句提示词（SY-2），系统提示就是它（SY-1）；用户身份那一块在头一句前面（本机、版本两行后面、环境那一行前面）。
+    assert_eq!(system, lm2_core::prompt::own::STARTER);
+    let said = said_for(&server, "你好").expect("刚等到");
     assert!(
-        system.starts_with(
-            "<user>\nname: 小林 Lin😀\nabout: 写 Rust 的独立开发者\n喜欢先看结论\npreferred_reply_language: 简体中文\n</user>\n\n"
+        said.contains(
+            ".\n<user>\nname: 小林 Lin😀\nabout: 写 Rust 的独立开发者\n喜欢先看结论\npreferred_reply_language: 简体中文\n</user>\n<env "
         ),
-        "{system}"
+        "{said}"
     );
     // 配置界面的「提示词」页：四页里的第四页。
     session.type_text("/config");

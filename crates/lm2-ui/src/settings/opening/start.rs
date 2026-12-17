@@ -16,6 +16,8 @@ impl Settings {
         }
         // 目录读一次（缓存里取来的，LM-9：没有的是空的，走到接模型那一步时再去取）：常用的几家列在接模型那一步，「更多
         // 供应商…」也照它。
+        // 提示词那一步看到的是写好的那一句（SY-2）：还没有 `prompt.md` 的这时写上；写不进的不碍事，照旧跟着内置的（空的）。
+        lm2_core::prompt::own::seed(&self.prompt_dir).unwrap_or_default();
         let catalog = self.catalog();
         self.models = Some(crate::settings::models::Models::open(
             &self.snapshot,

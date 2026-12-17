@@ -25,9 +25,6 @@ use ratatui::layout::{Position, Rect};
 
 pub use editor::Editor;
 pub use field::Field;
-// `quoted` 是旧程序 ACP（`cli/acp/servers.rs`，阶段 3）用的。
-#[allow(unused_imports)]
-pub use label::quoted;
 pub use pasted::{Block, Draft, PasteRule, Piece, Sent};
 pub use saved::Saved;
 pub use wrap::{VisualLine, locate, offset_at, pieces, tail_pieces, wrap, wrap_words};
@@ -147,11 +144,6 @@ impl InputBox {
     /// 照配置设大段粘贴收成一块的门槛和写法（蓝图「输入框」第 11 条）。
     pub fn set_paste_rule(&mut self, rule: PasteRule) {
         self.paste_rule = rule;
-    }
-
-    /// 大段粘贴收成一块的门槛和写法：抽屉里写字的地方照同一条（`field.rs`）。
-    pub fn paste_rule(&self) -> &PasteRule {
-        &self.paste_rule
     }
 
     /// 现在输入框里的字，连同粘贴块。

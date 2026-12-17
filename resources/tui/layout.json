@@ -40,15 +40,6 @@
   "history_preview_rows": 6,
   "esc_window_ms": 1500,
   "agent_rows": 5,
-  "drawer_keep_rows": 6,
-  "drawer_preview": {
-    "side_min": 86,
-    "gap": 3,
-    "pad": 0,
-    "rows": 16,
-    "tab": 4,
-    "divider": "│"
-  },
   "dots": {
     "mark": ".",
     "count": 3
@@ -61,12 +52,6 @@
   },
   "icons": "nerd",
   "vim": true,
-  "currencies": {
-    "USD": "$",
-    "CNY": "¥",
-    "EUR": "€",
-    "GBP": "£"
-  },
   "compaction": {
     "pause_ms": [
       300,

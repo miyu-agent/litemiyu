@@ -13,7 +13,6 @@ fn engine(seen: &Arc<Mutex<Vec<Update>>>) -> Engine {
     Engine {
         activity: super::super::activity::Activity::new(deliver.clone()),
         deliver,
-        not_yet: crate::later::not_yet("zh", "2"),
         language: "zh".to_owned(),
         live: None,
         parked: Vec::new(),

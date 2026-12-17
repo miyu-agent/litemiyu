@@ -2,8 +2,8 @@
 //! 读参数、凑话（`input.rs`）、看有没有能用的模型、找会话，交给 `run.rs` 跑一个回合；三种输出在 `text.rs`、`out.rs`。
 //!
 //! 高危命令 2026-11-28 起直接拒、不再问人，2026-12-07 起整个不拦（HZ-3）；「要人确认」（交给对方 agent 的回合里对方要的确认）随这个功能 2026-12-05 去掉了
-//! （RM-1），不再有以 4 退出的情形。`--yes` 照旧收下（不让已有的脚本出错）：让模型问人的题照「没答」交（`run.rs` 的
-//! `Unattended`），应急模式里算有人看着。
+//! （RM-1），不再有以 4 退出的情形。`--yes` 照旧收下（不让已有的脚本出错）：应急模式里算有人看着（多带定时触发）；原来还让模型
+//! 问人的题照「没答」交，2026-12-14 随 `ask_user` 删了（CT-3b）。
 //!
 //! 应急模式（`--rescue`，阶段 3 的 P14）：照命令行、环境变量备好（同 `litemiyu --rescue`，[`lm2_core::rescue`]），会话只在内存里，
 //! 工具只有文件和命令那五件；没有能用的模型的以 5 退出。
@@ -135,8 +135,6 @@ pub struct Plan {
     pub cwd: PathBuf,
     pub timeout: Option<std::time::Duration>,
     pub max_steps: Option<u32>,
-    /// `--yes`：模型问人的题照「没答」交（不写的照「没人能答」跳过）。
-    pub yes: bool,
     /// 要接着说的会话正开在别的窗口里（阶段 3 P4）：它的编号，和写了却不起作用的几个选项。
     pub remote: Option<String>,
     pub ignored: Vec<&'static str>,
@@ -259,7 +257,6 @@ fn plan(parsed: &Parsed, words: &Words) -> Result<Plan, Early> {
         cwd,
         timeout,
         max_steps,
-        yes: parsed.has("yes"),
         remote,
         ignored,
         preset,
@@ -279,7 +276,7 @@ fn rescued(parsed: &Parsed, words: &Words) -> Result<(), Early> {
         Paths::from_env().unwrap_or_else(|_| Paths::under(std::path::Path::new(rescue::NOWHERE)));
     match rescue::prepare(&args, |name| std::env::var(name).ok(), &paths) {
         Ok((doc, _)) => {
-            // 写了 `--yes` 的算有人看着（同旧程序：不写的才发 `Unattended`），工具面上多问人、定时那两件，模型目录只读缓存里现成的。
+            // 写了 `--yes` 的算有人看着（同旧程序：不写的才发 `Unattended`），工具面上多定时那一件，模型目录只读缓存里现成的。
             rescue::enter(doc, parsed.has("yes"));
             Ok(())
         }

@@ -40,7 +40,8 @@ pub struct AgentLink {
 /// 一份回报（同旧程序 `child.reported` 的几格）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
-    /// `done`、`stopped`、`undone`、`aborted`。
+    /// `done`、`waiting`（CT-3：这一轮给父会话留了言、等它回复，还欠着回报）、`scheduled`（CT-4c：定了下一次醒来，还欠着回报）、
+    /// `stopped`、`undone`、`aborted`。
     pub reason: &'static str,
     /// 那一轮最后的回答（截过头尾的）；一个字都没说的是空的。
     pub text: String,
@@ -80,15 +81,16 @@ impl Jobs {
         self.recount();
     }
 
-    /// 子代理照它自己的那一轮报回来（`done`、`aborted`）：这一份记下、交出去。已经停了的不再报。父会话又发话叫醒了它（阶段 3
-    /// P3）、它再报的照样收。
+    /// 子代理照它自己的那一轮报回来（`done`、`waiting`、`scheduled`、`aborted`）：这一份记下、交出去。已经停了的不再报。父会话又
+    /// 发话叫醒了它（阶段 3 P3）、到点它自己醒来（CT-4c），它再报的照样收。`waiting`、`scheduled` 的表里同 `done` 照报完了算（不在跑：`ask`、父会话不干等它），父会话回了话照样叫得醒
+    /// （[`Jobs::agent_resumed`]）。
     pub fn agent_reported(&self, job: &str, report: &Report) {
         let found = {
             let mut state = self.state();
             let Some(entry) = state.entries.iter_mut().find(|e| e.id == job) else {
                 return;
             };
-            if matches!(entry.ended, Some((r, _)) if r != "done" && r != "aborted") {
+            if matches!(entry.ended, Some((r, _)) if !reported(r)) {
                 return;
             }
             entry.ended = Some((report.reason, entry.started.elapsed()));
@@ -101,7 +103,6 @@ impl Jobs {
             state.reporting += 1;
             found
         };
-        self.settled.notify_all();
         let (title, call, hidden, session) = found;
         self.hand_agent(job, (&title, &call, hidden, &session), report);
         self.handed();
@@ -123,7 +124,8 @@ impl Jobs {
                 .find(|e| e.id == job)
                 .ok_or(JobError::Unknown)?;
             let link = entry.agent.clone().ok_or(JobError::Unknown)?;
-            if entry.ended.is_some() {
+            // 报了 `scheduled` 的（CT-4c）还定着下一次醒来，照在跑的停：停下子会话、定时一起取消。
+            if entry.ended.is_some() && !scheduled(entry) {
                 return Err(JobError::Ended);
             }
             entry.ended = Some((reason, entry.started.elapsed()));
@@ -134,7 +136,6 @@ impl Jobs {
             state.reporting += 1;
             found
         };
-        self.settled.notify_all();
         (link.stop)();
         let peek = (link.log)().map(|log| peek(&log)).unwrap_or_default();
         let (text, truncated) = match peek.this_turn {
@@ -187,7 +188,7 @@ impl Jobs {
             .entries
             .iter()
             .find(|e| e.id == job)
-            .is_some_and(|e| matches!(e.ended, Some((r, _)) if r != "done" && r != "aborted"))
+            .is_some_and(|e| matches!(e.ended, Some((r, _)) if !reported(r)))
     }
 
     /// 子代理 `job` 给这个会话留言（`send_message` 写 `parent`，同旧程序 `assemble/jobs.rs` 的 `message`）：包一层
@@ -242,6 +243,10 @@ impl Jobs {
             },
         };
         self.hand(&call, out, notice);
+        let mut state = self.state();
+        if !state.asked.iter().any(|j| j == job) {
+            state.asked.push(job.to_owned());
+        }
     }
 
     /// 一个子代理的编号对应的子会话（`jobs output` 读它、`send_message` 照编号找它）：没有这个子代理的是 `None`。
@@ -257,7 +262,7 @@ impl Jobs {
     pub fn agent_of(&self, session: &str) -> Option<(String, String, bool)> {
         self.state().entries.iter().find_map(|e| {
             let link = e.agent.as_ref()?;
-            let over = matches!(e.ended, Some((r, _)) if r != "done" && r != "aborted");
+            let over = matches!(e.ended, Some((r, _)) if !reported(r));
             (link.session == session).then(|| (e.id.clone(), e.title.clone(), over))
         })
     }
@@ -270,6 +275,11 @@ impl Jobs {
             .filter(|e| e.agent.is_some() && e.ended.is_none())
             .count()
     }
+}
+
+/// 子代理报回来过（`done`、`waiting`、`scheduled`、`aborted`）：不是停掉的，还收留言、还能再报。
+pub(super) fn reported(reason: &str) -> bool {
+    matches!(reason, "done" | "waiting" | "scheduled" | "aborted")
 }
 
 fn agent_session(entry: &Entry) -> String {
@@ -348,8 +358,10 @@ fn record(
     out
 }
 
+mod asked;
 mod brief;
 mod running;
+pub(super) use asked::scheduled;
 pub use brief::{latest, used};
 
 /// 子代理这会儿的样子（同旧程序 `peek.rs`）：最近的回答、是不是这一轮说的、这一轮完没完。它这一步在调哪几件工具改由

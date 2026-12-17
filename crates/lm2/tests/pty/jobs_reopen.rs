@@ -6,7 +6,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, runs, says};
 use crate::support::{Session, served};
 
 /// 等到窗口起的进程里有一个 `sleep 30` 在跑，交回窗口的进程号。
@@ -35,7 +35,7 @@ fn a_background_command_killed_with_the_window_is_reported_aborted_after_reopeni
             r#"{"command":"sh -c 'sleep 30'","description":"Hold","run_in_background":true}"#,
         ),
         says(&["派出去了。"]),
-        calls("jobs", r#"{"action":"list"}"#),
+        runs("jobs", r#"{"action":"list"}"#),
         says(&["列好了。"]),
         calls(
             "shell",
@@ -93,7 +93,7 @@ fn a_background_command_killed_with_the_window_is_reported_aborted_after_reopeni
         bodies[3]
     );
     assert!(
-        bodies[5].contains(r#""content":"Started j2 in the background."#),
+        bodies[5].contains(r#""content":"Started j2 in the background. When it ends, its exit status and output arrive as a message, which starts a new turn if this turn has ended; a reply given before then is followed by that turn."#),
         "编号接着往下数：{}",
         bodies[5]
     );

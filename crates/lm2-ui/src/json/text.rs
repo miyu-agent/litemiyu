@@ -17,7 +17,7 @@ pub(super) fn write(value: &Value, out: &mut String) {
         Value::Number(n) => {
             let _ = write!(out, "{n}");
         }
-        Value::String(s) => quote(s, out),
+        Value::String(s) => lm2_json::quote(out, s),
         Value::Array(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -34,34 +34,13 @@ pub(super) fn write(value: &Value, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                quote(key, out);
+                lm2_json::quote(out, key);
                 out.push(':');
                 write(item, out);
             }
             out.push('}');
         }
     }
-}
-
-/// 一个字串带引号写出来，转义照 `serde_json`。
-pub fn quote(text: &str, out: &mut String) {
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }
 
 /// 读一整份 JSON（前后可以有空白，后面不许再有别的）。

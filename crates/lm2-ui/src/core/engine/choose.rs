@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex};
 use lm2_core::attach::{self, Source};
 use lm2_core::catalog;
 use lm2_core::catalog::How;
+use lm2_core::drivers::media::Image;
 use lm2_core::setup::{self, Paths};
 use lm2_core::turn::Cancel;
 
-use super::live::Job;
+use super::live::{Edited, Job};
 use super::{Engine, Update};
 use crate::compat::config::Value;
 use crate::compat::config::key::fill;
@@ -28,9 +29,14 @@ pub(super) struct Pending {
 /// 照这一刻的配置文件改一项（同配置界面、`/preset`，[`crate::compat::settings::Settings::set`]）：写不成的交回原因（界面照
 /// `why` 换成给人看的话）。
 fn write_one(key: &str, value: Value) -> Result<(), String> {
+    write_edit(crate::compat::settings::Edit::Set(key.to_owned(), value))
+}
+
+/// 照这一刻的配置文件改一项或者删一项（[`write_one`]；删的只删那一行，别的字节不动，CT-9c）。
+fn write_edit(edit: crate::compat::settings::Edit) -> Result<(), String> {
     let paths = Paths::from_env()?;
     crate::compat::settings::Settings::new(paths, |name| std::env::var(name).ok())
-        .set(&[crate::compat::settings::Edit::Set(key.to_owned(), value)])
+        .set(&[edit])
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -61,26 +67,13 @@ impl Engine {
         if let Err(message) = self.ensure() {
             return self.unsent(None, message);
         }
+        let stored = match self.stored(&images) {
+            Ok(stored) => stored,
+            Err(code) => return self.unsent(Some(code), code.to_owned()),
+        };
         let Some(live) = self.live.as_ref() else {
             return;
         };
-        let mut stored = Vec::with_capacity(images.len());
-        if !images.is_empty() {
-            let (blobs, attachments) = live.places();
-            for image in &images {
-                let source = match &image.source {
-                    AttachSource::File(path) => Source::File(path),
-                    AttachSource::Held(bytes) => Source::Held(bytes),
-                };
-                match attach::store(&blobs, &attachments, &image.name, source, image.keep) {
-                    Ok(one) => stored.push(one),
-                    Err(e) => return self.unsent(Some(e.code()), e.code().to_owned()),
-                }
-            }
-            if !live.sees() {
-                self.report(Update::ImagesUnseen);
-            }
-        }
         if let Err(message) = live.say(Job::Say(text, stored, pasted)) {
             return self.unsent(None, message);
         }
@@ -116,6 +109,62 @@ impl Engine {
             .as_str()
             .unwrap_or("no usable model")
             .to_owned()
+    }
+
+    /// 附的图存好（blob、剪贴板贴的另拷一份进会话目录）；这时的模型看不了图的告诉人一声。有一张附不上的交回它的原因码。没有会话的
+    /// 什么都不存。
+    fn stored(&self, images: &[Attach]) -> Result<Vec<Image>, &'static str> {
+        let Some(live) = self.live.as_ref().filter(|_| !images.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let (blobs, attachments) = live.places();
+        let mut stored = Vec::with_capacity(images.len());
+        for image in images {
+            let source = match &image.source {
+                AttachSource::File(path) => Source::File(path),
+                AttachSource::Held(bytes) => Source::Held(bytes),
+            };
+            match attach::store(&blobs, &attachments, &image.name, source, image.keep) {
+                Ok(one) => stored.push(one),
+                Err(e) => return Err(e.code()),
+            }
+        }
+        if !live.sees() {
+            self.report(Update::ImagesUnseen);
+        }
+        Ok(stored)
+    }
+
+    /// 重做最后一轮（`/redo`、`/edit`）：在回答的、还没有会话的当场照「没发出去」报；编辑过的那一句附的图先存好（同 [`Engine::say`]，
+    /// 有一张附不上的照原因码报），再交给会话线程（RI-1）。
+    pub(super) fn redo(
+        &mut self,
+        text: Option<String>,
+        images: Vec<Attach>,
+        pasted: Vec<(usize, usize, String)>,
+    ) {
+        let refused = match &self.live {
+            Some(live) if live.running() => Some("turn_running"),
+            Some(_) => None,
+            None => Some("not_redoable"),
+        };
+        if let Some(reason) = refused {
+            return self.unsent(Some(reason), reason.to_owned());
+        }
+        let edited = match text {
+            None => None,
+            Some(text) => match self.stored(&images) {
+                Ok(images) => Some(Edited {
+                    text,
+                    images,
+                    pasted,
+                }),
+                Err(code) => return self.unsent(Some(code), code.to_owned()),
+            },
+        };
+        if let Some(live) = &self.live {
+            live.hand_held(Job::Redo(edited));
+        }
     }
 
     fn unsent(&self, reason: Option<&str>, message: String) {
@@ -241,17 +290,28 @@ impl Engine {
     }
 
     /// 把 `level` 记成模型 `reference`（`供应商/模型`）默认的思考程度（配置里这个模型的 `effort`，PK-1）：这个模型在配置里还没有
-    /// 自己的那张表的新建一张、只写这一项（同配置界面改这个模型的思考程度）。写完交 [`Update::DefaultWritten`]。应急模式不写配置
-    /// （界面在应急模式里不交这一条）。
-    pub(super) fn effort_default(&self, reference: &str, level: String) {
+    /// 自己的那张表的新建一张、只写这一项（同配置界面改这个模型的思考程度）。`level` 是 `None` 的（「默认」那一行上回车，
+    /// CT-9c）删掉这一项，别的字节不动；本来就没有的不写盘。写完交 [`Update::DefaultWritten`]。应急模式不写配置（界面在应急
+    /// 模式里不交这一条）。`reference` 是引擎列几档时解析过的真模型（模型分级的一档 `@normal` 照它填的那个模型，[`super::models::efforts`]）。
+    pub(super) fn effort_default(&self, reference: &str, level: Option<String>) {
+        use crate::compat::settings::Edit;
         let written = match (lm2_core::rescue::on(), reference.split_once('/')) {
             (true, _) => Ok(()),
-            (false, Some((provider, model))) => write_one(
-                &fill("providers.<id>.models.<model>.effort", &[provider, model]),
-                Value::Text(level.into()),
-            ),
+            (false, Some((provider, model))) => {
+                let key = fill("providers.<id>.models.<model>.effort", &[provider, model]);
+                write_edit(match level {
+                    Some(level) => Edit::Set(key, Value::Text(level.into())),
+                    None => Edit::Unset(key),
+                })
+            }
             (false, None) => Err(setup::usable::not_a_model(reference)),
         };
+        if written.is_ok() && !lm2_core::rescue::on() {
+            super::live::reconfigured();
+            if let Some(live) = &self.live {
+                live.hand_switch(Job::Reconfigure);
+            }
+        }
         self.report(Update::DefaultWritten(written));
     }
 

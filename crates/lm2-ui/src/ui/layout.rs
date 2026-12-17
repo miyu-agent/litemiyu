@@ -31,8 +31,6 @@ pub struct Areas {
     pub pulse: Rect,
     /// 排队的消息，一条一行，列在运行状态行下面；没有的高是 0。
     pub queued: Rect,
-    /// 抽屉往下滑了几行（`body_view/slide.rs`）：框的下边不画，抽屉底下这么多行减一行裁掉；0 是在原位。
-    pub slid: u16,
     /// 框下面那一行用量那一格、卡住时的「压缩」（点了同 `/compact`，`footer.rs` 的 `Hits`）。
     pub usage_cell: Rect,
     pub compact: Rect,
@@ -62,11 +60,9 @@ pub struct Areas {
     pub agent_rows: Rect,
 }
 
-/// 算出各块的位置。输入框的高度跟着文字的行数走，所以要先定宽度再定高度：`rows` 照框里的字多宽交回占几行
-/// （抽屉开着时是抽屉的行数）。`menu_rows` 是列表要露出几行。
-/// `running` 在回答，`queued` 排着几条消息，`above_rows` 是输入框上面那一块占几行（不连下面的空行）。`drawer` 是确认、提问的抽屉
-/// 开着：框下面那一行、运行状态行和排队的消息让给抽屉（Miyu `7a177fd5`，照 Claude Code，2026-11-12 项目主人），框往下挪一行，
-/// 那一块只留一行空的。
+/// 算出各块的位置。输入框的高度跟着文字的行数走，所以要先定宽度再定高度：`rows` 照框里的字多宽交回占几行。`menu_rows` 是列表
+/// 要露出几行。`running` 在回答，`queued` 排着几条消息，`above_rows` 是输入框上面那一块占几行（不连下面的空行）。原来提问的抽屉
+/// 开着时框下面那一行、运行状态行和排队的消息让给抽屉（Miyu `7a177fd5`），2026-12-14 随 `ask_user` 删了（CT-3b）。
 pub fn areas(
     area: Rect,
     rows: &dyn Fn(u16) -> u16,
@@ -74,9 +70,7 @@ pub fn areas(
     menu_rows: u16,
     (running, queued): (bool, u16),
     above_rows: u16,
-    drawer: bool,
 ) -> Areas {
-    let running = running && !drawer;
     let width = box_width(area.width, layout);
     let x = area.x + (area.width - width) / 2;
     let m = super::margins::margins(layout, area.width);
@@ -85,7 +79,7 @@ pub fn areas(
     let rows = rows(text_width);
     // 上下两条边和文字；一行都没有的（抽屉让开了）连边也不要。
     let height = if rows == 0 { 0 } else { rows + 2 };
-    let footer_rows = u16::from(!drawer);
+    let footer_rows = 1;
     let footer_y = area.bottom().saturating_sub(footer_rows);
     let frame = Rect::new(x, footer_y.saturating_sub(height), width, height).intersection(area);
     let inner_x = frame.x + 1 + pad_left;
@@ -120,7 +114,6 @@ pub fn areas(
     // 运行状态行那一块放不下的不画，不盖到下面去。
     let free = Rect::new(block_x, area.y, block_width, above_y.saturating_sub(area.y));
     let pulse_y = if running { block_y + 1 } else { block_y };
-    // 抽屉开着时那一行只是空着，不画运行状态行、不写提示。
     let pulse = Rect::new(block_x, pulse_y, block_width, footer_rows).intersection(free);
     let queued_rows = if running { queued } else { 0 };
     let queued = Rect::new(block_x, pulse_y + 1, block_width, queued_rows).intersection(free);
@@ -144,27 +137,6 @@ pub fn areas(
             frame.y.saturating_sub(area.y),
         )),
         ..Areas::default()
-    }
-}
-
-/// 抽屉连边框最多几行（Miyu `layout.rs` 的 `drawer_max`）：`half` 是半屏那么高；选项带文字画的（`preview`）放得下整张为止，
-/// 屏幕顶上留 `keep` 行。抽屉开着让出框下面那一行、运行状态行那一块（`gives`，`running` 在回答、`queued` 排着几条）的，让出几行
-/// 就多几行（Miyu `7a177fd5`）。
-pub(crate) fn drawer_max(
-    (height, half, keep): (u16, u16, u16),
-    preview: bool,
-    (gives, running, queued): (bool, bool, u16),
-) -> u16 {
-    let freed = match (gives, running) {
-        (false, _) => 0,
-        (true, false) => 1,
-        (true, true) => queued.saturating_add(3),
-    };
-    let most = half.saturating_add(freed);
-    if preview {
-        height.saturating_sub(keep.saturating_add(3)).max(most)
-    } else {
-        most
     }
 }
 
@@ -248,7 +220,6 @@ mod tests {
                 0,
                 (false, 0),
                 0,
-                false,
             );
             assert_eq!(a.goal.y + 1, a.frame.y, "{width} 列：贴着框的上边");
             assert_eq!(

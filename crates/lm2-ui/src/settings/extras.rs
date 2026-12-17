@@ -1,15 +1,15 @@
-//! 技能页、MCP 页（`docs/00-设计.md` 第五节第 10、11、13 条）：主菜单里排在照清单画的几页后面，不照清单画。一个技能、一个
-//! 服务一行：名字、开关（`features.skill-<名字>`、`features.mcp-<服务名>`，没写的算开）、状态；`Enter` 或空格开关，存进配置，
-//! 下一轮生效。
+//! 技能页、MCP 页（`docs/00-设计.md` 第五节第 10、11、13 条）和工具页（CT-10）：主菜单里排在照清单画的几页后面，不照清单画。
+//! 一个技能、一个服务、一件随程序装的工具一行：名字、开关（`features.skill-<名字>`、`features.mcp-<服务名>`、`features.<名字>`，
+//! 没写的算开）、状态；`Enter` 或空格开关，存进配置，下一轮生效。
 //!
 //! 照 Miyu 终端的 MCP 页（`settings/pages/mcp.rs`：一个服务一行，名字、状态、几件工具）；Miyu 的登录、登出（OAuth）不带。
 //! LiteMiyu 的服务调到才起、起在会话里，配置界面看不到在不在跑：状态写的是怎么起（命令、网址）和上次列到几件工具（缓存）。
 //! Miyu 终端没有技能页（技能在软件包里管），照 MCP 页的样子画。读技能目录、配置只在进这两页时做。
 
 use crate::compat::config::Value;
-use crate::compat::mcp::{McpServer, Reach, configured};
 use crate::compat::settings::Edit;
 use crate::compat::skills;
+use lm2_core::mcp::{McpServer, Reach, configured};
 
 use super::texts::fill;
 use super::{Settings, Tone};
@@ -19,15 +19,17 @@ use super::{Settings, Tone};
 pub enum Extra {
     /// 预设（`presets.rs`，LM-29）：不是一行一个开关的那种，按键、画法另有一套。
     Presets,
+    /// 随程序装的工具（CT-10）：没装的不列（同 MCP 页）。
+    Tools,
     /// 技能。
     Skills,
     /// MCP。
     Mcp,
 }
 
-/// 这几页，照主菜单里的先后（预设在最前：它管的就是后面两页的东西和内置工具；MCP 在技能前，同 Miyu；技能页是 LiteMiyu
-/// 多的，挨着它）。
-pub const EXTRAS: [Extra; 3] = [Extra::Presets, Extra::Mcp, Extra::Skills];
+/// 这几页，照主菜单里的先后（预设在最前：它管的就是后面几页的东西和内置工具；工具页挨着预设；MCP 在技能前，同 Miyu；技能页是
+/// LiteMiyu 多的，挨着它）。
+pub const EXTRAS: [Extra; 4] = [Extra::Presets, Extra::Tools, Extra::Mcp, Extra::Skills];
 
 /// 一页里的一行。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +88,7 @@ impl Settings {
         match extra {
             Extra::Skills => self.skills_listed(),
             Extra::Mcp => self.mcp_listed(),
+            Extra::Tools => self.tools_listed(),
             // 预设页不走这里（`presets.rs`）。
             Extra::Presets => Listed::default(),
         }
@@ -98,6 +101,40 @@ impl Settings {
             self.snapshot.written.get(&format!("features.{feature}")),
             Some(Value::Bool(false))
         )
+    }
+
+    /// 随程序装的工具（CT-10）：照名字排；开关是 `features.<名字>`，没写的照改名以前的 `features.skill-<名字>`（联网原来是技能）。
+    #[optimize(size)]
+    fn tools_listed(&self) -> Listed {
+        let texts = &self.texts.extras;
+        let entries = self
+            .bundled
+            .iter()
+            .map(|name| {
+                let new = self
+                    .snapshot
+                    .written
+                    .contains_key(&format!("features.{name}"));
+                let on = match new {
+                    true => self.switched(name),
+                    false => self.switched(&format!("skill-{name}")),
+                };
+                let (shown, state) = match name.as_str() {
+                    lm2_core::presets::WEB => (texts.web[0].clone(), texts.web[1].clone()),
+                    _ => (name.clone(), String::new()),
+                };
+                Entry {
+                    name: name.clone(),
+                    shown,
+                    on,
+                    state,
+                }
+            })
+            .collect();
+        Listed {
+            entries,
+            broken: Vec::new(),
+        }
     }
 
     /// 技能：人自己放的、自带的，照名字排；读不成的照路径列。
@@ -223,8 +260,7 @@ impl Settings {
             Reach::Command { command, .. } => fill(&texts.command, &[("what", &command.join(" "))]),
             Reach::Url { url, .. } => fill(&texts.url, &[("what", url)]),
         };
-        let tools = match crate::compat::mcp::remembered_tools(&self.service.paths().cache, server)
-        {
+        let tools = match lm2_core::mcp::remembered_tools(&self.service.paths().cache, server) {
             Some(n) => fill(&texts.tools, &[("n", &n.to_string())]),
             None => texts.never.clone(),
         };
@@ -273,21 +309,26 @@ impl Settings {
         if self.warn_broken() {
             return;
         }
-        let kind = match extra {
-            Extra::Skills => "skill",
-            Extra::Mcp => "mcp",
+        let key = match extra {
+            Extra::Skills => format!("features.skill-{}", entry.name),
+            Extra::Mcp => format!("features.mcp-{}", entry.name),
+            Extra::Tools => format!("features.{}", entry.name),
             // 预设页不走这里（`presets.rs`）。
             Extra::Presets => return,
         };
-        let key = format!("features.{kind}-{}", entry.name);
-        let edit = Edit::Set(key, Value::Bool(!entry.on));
+        let mut edits = vec![Edit::Set(key, Value::Bool(!entry.on))];
+        // 随程序装的工具改名以前的键（`skill-<名字>`）一起去掉：存的照新的键。
+        let old = format!("features.skill-{}", entry.name);
+        if extra == Extra::Tools && self.snapshot.written.contains_key(&old) {
+            edits.push(Edit::Unset(old));
+        }
         let said = self
             .texts
             .applies
             .get("next_turn")
             .cloned()
             .unwrap_or_default();
-        match self.save_edits(vec![edit], None, super::writer::After::Say(said)) {
+        match self.save_edits(edits, None, super::writer::After::Say(said)) {
             Ok(()) => self.extra_list = self.listed(extra),
             Err(why) => {
                 let said = fill(&self.texts.failed, &[("why", &why)]);

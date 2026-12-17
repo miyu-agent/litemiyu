@@ -1,0 +1,1 @@
+Cost so far: {cost} for the requests with a known price.

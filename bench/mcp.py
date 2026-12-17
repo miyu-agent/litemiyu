@@ -8,8 +8,8 @@
 
 - 没配：同第 2 条，说一句「你好」以后闲下来；
 - 配了：配置里加一个 `[mcp.bench]`（`fake_mcp.sh`），说一句「你好」以后闲下来（第一个回合读配置，服务在后台起一次、列工具）；
-- 调一次：配了，说一句「你好」，再说 `fake_model.MCP_CALL`（假模型回一次 `mcp__bench__echo` 的调用），回完闲下来。核对服务真的
-  收到了调用。
+- 调一次：配了，说一句「你好」，再说 `fake_model.MCP_CALL`（假模型回一次 `shell` 调用，跑 `tool bench.echo`，经命令调
+  `mcp__bench__echo`；2026-12-14 CT-3d 以前是原生的调用，CT-3 起 MCP 的工具只经命令调），回完闲下来。核对服务真的收到了调用。
 """
 
 import argparse

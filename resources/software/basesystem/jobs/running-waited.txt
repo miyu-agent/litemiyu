@@ -1,1 +1,0 @@
-({job} is still running after a {seconds}-second wait.)

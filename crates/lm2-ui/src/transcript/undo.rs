@@ -53,20 +53,17 @@ impl Transcript {
         let noted = self
             .noted_of(turns)
             .filter(|n| here.is_none_or(|e| e.seq.is_some_and(|s| n.seq < s)));
-        let (said, images) = match (noted, here) {
+        // 块都记下（RI-2：原来只记图片块，长粘贴、文件块放回输入框时成了块上的那串字，再发出去的也是那串字）。
+        let (said, chips) = match (noted, here) {
             (Some(noted), _) => (noted.text.to_string(), Vec::new()),
-            (None, Some(e)) => {
-                let images = e.pasted.iter().filter(|c| c.image).cloned().collect();
-                (e.text.clone(), images)
-            }
+            (None, Some(e)) => (e.text.clone(), e.pasted.clone()),
             (None, None) => Default::default(),
         };
         let said = self.undos.said.entry(seq).or_insert(said).clone();
         self.note(Kind::Undo, said);
-        // 那句话带的图片块记在说明那一行上：放回输入框时照它接回图片（`app/undo.rs`）。
+        // 那句话带的块记在说明那一行上：放回输入框时照它接回图片、粘贴块、文件块（`app/undo.rs`）。
         if let Some(last) = self.entries.last_mut() {
-            let images: Vec<super::Chip> = images;
-            last.pasted = images;
+            last.pasted = chips;
         }
         if let Some(undid) = self.undos.pending.take().filter(|u| !u.none()) {
             self.undos.undid.insert(seq, undid);

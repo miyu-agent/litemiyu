@@ -204,7 +204,7 @@ mod tests {
             .flatten()
             .filter_map(|t| t["function"]["name"].as_str().map(str::to_string))
             .collect();
-        assert!(shipped.len() >= 12, "工具说明里读到了 {shipped:?}");
+        assert!(shipped.len() >= 9, "工具说明里读到了 {shipped:?}");
         let nerd = &builtin().unwrap()[0];
         // 内核当场答的（`load_tools`，核心 L-1）不在那个目录里，在基础系统给人看的字里登记着显示名：一起查。改了名的旧名
         // （`agent`、`message_agent`）蓝图定了不认，不查。

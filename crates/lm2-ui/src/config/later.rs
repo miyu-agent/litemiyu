@@ -184,6 +184,6 @@ mod tests {
             copy.markdown.read_yet() && !copy.drawer.read_yet(),
             "抄的照样"
         );
-        assert_eq!(copy.drawer.asking, text.drawer.asking);
+        assert_eq!(copy.drawer.denied, text.drawer.denied);
     }
 }

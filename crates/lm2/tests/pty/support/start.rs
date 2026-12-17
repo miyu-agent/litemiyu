@@ -53,7 +53,7 @@ impl Session {
     pub fn start_with(base_url: &str, files: &[(&str, &str)], options: &Options) -> Session {
         let config = format!(
             "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
-             [providers.fake.models.\"m1\"]\n\n[models]\nchat = \"fake/m1\"\n"
+             [providers.fake.models.\"m1\"]\ninputs = [\"text\", \"image\"]\n[models]\nchat = \"fake/m1\"\n"
         );
         Session::launch_with(Some(&config), files, &[], options)
     }

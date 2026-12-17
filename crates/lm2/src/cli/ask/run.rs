@@ -1,4 +1,4 @@
-//! 跑一个回合（照 litemiyu `cli/ask/drive.rs` 的行为，底下换成新主干的 [`turn::run_gated`]）：开会话（新开的、接着说的）、说一句、
+//! 跑一个回合（照 litemiyu `cli/ask/drive.rs` 的行为，底下换成新主干的 [`turn::run`]）：开会话（新开的、接着说的）、说一句、
 //! 把回合交出的事交给输出、收尾。Ctrl+C、SIGTERM、`--timeout` 取消这一回合：正在跑的命令整组停掉，日志照常写完，以 3 退出。
 //! 界面那一套（终端、读按键的线程）一样都不起；会话就在这条线程上跑，不另起会话线程。
 
@@ -10,8 +10,7 @@ use super::steps::{Human, Step};
 use crate::cli::why::Why;
 use crate::cli::words::Words;
 use lm2_core::record::{self, Usage};
-use lm2_core::tools::ask_user::{Question, Response};
-use lm2_core::turn::{self, Conn, End, Failure, Gate, Limits, Replied};
+use lm2_core::turn::{self, Conn, End, Failure, Limits};
 use lm2_core::{prompt, store, tools};
 
 /// 照 `plan` 跑，交给 `output`，交回退出码。
@@ -39,12 +38,12 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
         .session
         .as_ref()
         .and_then(|s| lm2_core::agents::steps_of(&s.meta));
-    if let Some(s) = plan
-        .session
-        .as_ref()
-        .filter(|s| !s.meta.parent.is_empty() && s.meta.fork.is_none())
-    {
-        lm2_core::agents::as_child(&mut conn, s.meta.depth);
+    if let Some(s) = plan.session.as_ref() {
+        lm2_core::agents::as_kid(&mut conn, &s.meta);
+        // 接着说的会话换过思考强度的照日志里最后一条还原（CT-9i，同全屏、ACP 重开；子代理派出时记的那一档也在这里还原）。
+        if let Some(level) = kept_effort(s) {
+            conn.set_effort(level);
+        }
     }
     // 预设（阶段 3 P7）：接着说的照它开会话时记下的那一张，新开的照 `--preset`、`--bare`、默认预设，记进 `meta.json`。
     let chosen = match &plan.session {
@@ -85,6 +84,8 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
     output.session(&id, new);
     // 后台任务表（阶段 3 P2）：回报落了盘交到这里，叫醒的由它开下一轮（同旧程序 `drive.rs` 跟到派出去的都报了）。
     let jobs = session.attach_jobs(Some(plan.paths.config_file()));
+    // 会话的通道（CT-1，`lm2_core::door`）：等回报时每一圈办掉排着的（`reports.rs`），不用另外叫醒。
+    session.open_door(std::sync::Arc::new(|| {}));
     let (tell, arrived) = lm2_core::mpsc::channel();
     jobs.on_notice(std::sync::Arc::new(move |n| if tell.send(n).is_err() {}));
     // 接着说的会话换了模型（`--model`）：记一条换模型，以后接着说、在全屏里打开照它（同全屏的 `/model`；发行版沿用）。
@@ -97,16 +98,12 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
         false if !session.meta.cwd.is_empty() => std::path::PathBuf::from(&session.meta.cwd),
         _ => plan.cwd.clone(),
     };
-    // 派子代理（阶段 3 P1）：子会话各一条线程跑在这个进程里，问人照这里的规矩（没人能答）。
+    // 派子代理（阶段 3 P1）：子会话各一条线程跑在这个进程里。
     let parent = (!session.in_memory())
         .then(|| lm2_core::agents::Parent::of(&session, &plan.paths, &plan.model, &cwd))
         .flatten();
     if let Some(parent) = parent {
-        let yes = plan.yes;
-        let gates: lm2_core::agents::runner::Gates = std::sync::Arc::new(move |_: &Cancel| {
-            Box::new(Unattended { yes }) as Box<dyn Gate + Send>
-        });
-        let spawner = lm2_core::agents::runner::Spawner::new(parent, gates);
+        let spawner = lm2_core::agents::runner::Spawner::new(parent);
         session.set_agents(std::sync::Arc::new(spawner));
     }
     // 发话、订「空了告诉我」（阶段 3 P3）：通知记进日志。
@@ -129,14 +126,18 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
             paths: &plan.paths,
             model_after: false,
             preset: conn.preset(),
+            venue: conn.venue(),
+            mcp: None,
         },
     );
     let mut follow = Follow {
         human: Human::load(words.code()),
+        cwd: cwd.clone(),
         steps: Vec::new(),
         text: String::new(),
         cancel: cancel.clone(),
         notices: Vec::new(),
+        held: Vec::new(),
     };
     let deadline = plan.timeout.map(|t| std::time::Instant::now() + t);
     let mut turns: Vec<Turn> = Vec::new();
@@ -167,7 +168,7 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
             timeout: deadline.map(|d| d.saturating_duration_since(std::time::Instant::now())),
         };
         follow.text.clear();
-        let outcome = turn::run_gated(
+        let outcome = turn::run(
             &mut session,
             &conn,
             &cwd,
@@ -185,7 +186,6 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
                     words.warn(&notice, None);
                 }
             },
-            Some(&mut Unattended { yes: plan.yes }),
         );
         requests += outcome.requests;
         let turn = Turn {
@@ -214,7 +214,16 @@ pub fn drive(plan: Plan, words: &Words, output: &mut dyn Output) -> u8 {
             break Some(outcome.end);
         }
         // 派出去的还没报完的接着等：报回来叫醒她的开下一轮（同旧程序 `settled`）。
-        match reports.wait((&cancel, deadline), output) {
+        let mut serve = || {
+            lm2_core::turn::inner::serve(
+                &mut session,
+                &conn,
+                &cwd,
+                &|| cancel.is_cancelled(),
+                &mut |_| {},
+            );
+        };
+        match reports.wait((&cancel, deadline), output, &mut serve) {
             super::reports::Next::Turn(seq) => number = seq - 1,
             super::reports::Next::Done => break None,
             super::reports::Next::Stopped(end) => break Some(end),
@@ -306,33 +315,83 @@ fn failed(words: &Words, error: Option<&Failure>) -> String {
     words.say("end.error", &[("message", &text)])
 }
 
-/// `ask` 问人的那一头（阶段 3）：没有人能答。不写 `--yes` 的提问当场跳过；写了的每道题都不答（同旧程序 `cli/ask/drive.rs` 的
-/// `answer`）。标准输入是终端也不问。
-struct Unattended {
-    yes: bool,
-}
-
-impl Gate for Unattended {
-    fn attended(&self) -> bool {
-        self.yes
-    }
-
-    fn ask(&mut self, _id: &str, questions: &[Question]) -> Replied {
-        Replied::Answers(questions.iter().map(|_| Response::default()).collect())
-    }
-}
-
 /// 跟着回合记账：这一轮的全部回答、开了还没结果的步。
 struct Follow {
     human: Human,
+    /// 会话的工作目录：在 shell 里 `cd` 了以后经命令改的文件照它写路径（CT-9d）。
+    cwd: std::path::PathBuf,
     steps: Vec<Step>,
     text: String,
     cancel: Cancel,
     /// 回合里交来的提示（[`turn::Event::Notice`]）：攒着，轮到印的时候当警告印。
     notices: Vec<String>,
+    /// 经通道办完、等外层那一步印完再印的（CT-5）：外层调用的编号、这一步、结果。
+    held: Vec<(String, Step, Done)>,
 }
 
 impl Follow {
+    /// 开始了一步（原生的、经通道的内层调用）：照工具名和参数印。内层调用交了调用时的目录的，补丁里的路径照它摆（CT-9d：会话的
+    /// 工作目录下面的写相对的，外面的写绝对的）。
+    fn started(
+        &mut self,
+        (id, name, args): (&str, &str, &str),
+        dir: Option<&std::path::Path>,
+        output: &mut dyn Output,
+    ) {
+        // 前一段回答没换行的，接着的回答隔着步骤补一个换行（同 litemiyu `--format json` 的 `text`）。
+        if self.steps.is_empty() && !self.text.is_empty() && !self.text.ends_with('\n') {
+            self.text.push('\n');
+        }
+        let base = &self.cwd;
+        let place = |written: &str| lm2_core::tools::patch_shown(written, dir, base).into_owned();
+        let step = Step::placed(&self.human, (id, name, args), &place);
+        output.put(Out::Step(&step));
+        self.steps.push(step);
+    }
+
+    /// 一步做完了（原生的、经通道的内层调用，CT-5）：照状态印。`parent` 是内层调用的外层调用：外层那一步还没印的，等它印完
+    /// 接在它后面印（先 `$ 命令` 和输出，再是命令里改了的文件）。
+    fn done(
+        &mut self,
+        (id, ok, text): (&str, bool, String),
+        said: Option<&tools::Said>,
+        (parent, output): (Option<&str>, &mut dyn Output),
+    ) {
+        let Some(at) = self.steps.iter().position(|s| s.id == id) else {
+            return;
+        };
+        let step = self.steps.remove(at);
+        let key = said.map(|s| s.key);
+        let status = match (ok, key.and_then(tools::guard::unrun)) {
+            (true, _) => Status::Ok,
+            (false, Some(tools::guard::Unrun::Denied)) => Status::Denied,
+            (false, Some(tools::guard::Unrun::Skipped)) => Status::Skipped,
+            (false, None) if self.cancel.is_cancelled() => Status::Cancelled,
+            (false, None) => Status::Error,
+        };
+        let done = Done {
+            status,
+            summary: said.and_then(|s| self.human.summary(s)),
+            text,
+        };
+        match parent {
+            Some(parent) if !parent.is_empty() && self.steps.iter().any(|s| s.id == parent) => {
+                self.held.push((parent.to_owned(), step, done));
+            }
+            _ => output.put(Out::StepDone(&step, &done)),
+        }
+        // 这一步里经通道办的、等着它的几步（CT-5）。
+        let mut held = std::mem::take(&mut self.held);
+        held.retain(|(p, step, done)| {
+            let mine = p == id;
+            if mine {
+                output.put(Out::StepDone(step, done));
+            }
+            !mine
+        });
+        self.held = held;
+    }
+
     fn event(&mut self, e: turn::Event<'_>, output: &mut dyn Output) {
         match e {
             turn::Event::Reasoning(t) => output.put(Out::Thinking(t)),
@@ -340,40 +399,30 @@ impl Follow {
                 self.text.push_str(t);
                 output.put(Out::Text(t));
             }
-            turn::Event::Step { id, name, args } => {
-                // 前一段回答没换行的，接着的回答隔着步骤补一个换行（同 litemiyu `--format json` 的 `text`）。
-                if self.steps.is_empty() && !self.text.is_empty() && !self.text.ends_with('\n') {
-                    self.text.push('\n');
-                }
-                let step = Step::new(&self.human, id, name, args);
-                output.put(Out::Step(&step));
-                self.steps.push(step);
+            // 经通道办的内层调用（CT-5）：同原生的一步印。
+            turn::Event::Step { id, name, args, .. } => {
+                self.started((id, name, args), None, output)
             }
+            turn::Event::Inner {
+                id,
+                name,
+                args,
+                cwd,
+                ..
+            } => self.started((id, name, args), cwd, output),
             turn::Event::StepDone {
                 id,
                 ok,
                 output: text,
                 said,
-            } => {
-                let Some(at) = self.steps.iter().position(|s| s.id == id) else {
-                    return;
-                };
-                let step = self.steps.remove(at);
-                let key = said.map(|s| s.key);
-                let status = match (ok, key.and_then(tools::guard::unrun)) {
-                    (true, _) => Status::Ok,
-                    (false, Some(tools::guard::Unrun::Denied)) => Status::Denied,
-                    (false, Some(tools::guard::Unrun::Skipped)) => Status::Skipped,
-                    (false, None) if self.cancel.is_cancelled() => Status::Cancelled,
-                    (false, None) => Status::Error,
-                };
-                let done = Done {
-                    status,
-                    summary: said.and_then(|s| self.human.summary(s)),
-                    text,
-                };
-                output.put(Out::StepDone(&step, &done));
-            }
+            } => self.done((id, ok, text), said, (None, output)),
+            turn::Event::InnerDone {
+                parent,
+                id,
+                ok,
+                output: text,
+                said,
+            } => self.done((id, ok, text.to_owned()), said, (Some(parent), output)),
             // 每次请求、调用一段段到的参数、说完、重试：`ask` 照回答里的字和每一步印，这几样不用（全屏界面要）。
             turn::Event::Request { .. }
             | turn::Event::Call { .. }
@@ -396,6 +445,8 @@ impl Follow {
                     self.notices.push(text);
                 }
             }
+            // tools 目录里多了、少了工具（CT-4）：`ask` 不提（只有全屏界面、shell 集成在正文里提一句）。
+            turn::Event::ToolsChanged { .. } => {}
         }
     }
 }
@@ -430,4 +481,13 @@ pub(super) fn signals(cancel: &Cancel) -> Option<std::sync::Arc<lm2_ui::signals:
             }
         });
     spawned.ok().map(|_| quit)
+}
+
+/// 会话日志里最后一条换思考强度的那一行记的那一档（`/effort`、派子代理时记的；回到跟着配置的是 `Some(None)`）；没有那一行的是
+/// `None`。
+fn kept_effort(session: &store::Session) -> Option<Option<String>> {
+    let line = session.log().setting("effort")?;
+    let mut buf = Vec::new();
+    session.read(line, &mut buf).ok()?;
+    record::Record::parse(&buf, true).ok().map(|rec| rec.effort)
 }

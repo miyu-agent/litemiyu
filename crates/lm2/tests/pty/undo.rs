@@ -7,9 +7,10 @@ use crate::support::{Session, served};
 #[test]
 fn undo_hides_the_turn_keeps_the_file_and_puts_the_words_back() {
     let server = served(vec![
+        // CT-3 起没有原生的 `write`：在 shell 里写。
         calls(
-            "write",
-            r#"{"file_path":"made.txt","content":"写进去的字\n"}"#,
+            "shell",
+            r#"{"command":"printf '写进去的字\\n' > made.txt","description":"Write made.txt"}"#,
         ),
         says(&["写好了这个文件。"]),
     ]);

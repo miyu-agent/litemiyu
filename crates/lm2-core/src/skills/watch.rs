@@ -10,6 +10,10 @@ use super::{FILE, Skill, feature_id, find};
 use crate::setup::Paths;
 use crate::toml::{self, Value};
 
+/// 量过的指纹和照它、照会话的预设列出来的那一份（[`super::listing`]；一个都没有的是 `None`）：记在会话的日志上
+/// （[`crate::store::Log::skills_stamp`]），指纹没变的照这一份，不再找（SY-1，`prompt/facts.rs`）。
+pub type Seen = (Stamp, Option<String>);
+
 /// 一个 `SKILL.md` 的样子：inode、修改时刻（秒、纳秒）、大小。工具写文件是写临时文件再改名，inode 跟着换。
 type Look = (u64, i64, i64, u64);
 

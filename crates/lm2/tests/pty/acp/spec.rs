@@ -28,11 +28,13 @@ fn open(editor: &mut Editor, home: &Home, capabilities: Value, servers: Value) -
 
 #[test]
 fn cancel_request_on_the_prompt_ends_it_as_cancelled() {
-    // 模型问人的一步停在等人答上（以前借的是对方 agent 要的确认，RM-1 去掉了）：编辑器用协议的 `$/cancel_request` 取消那个
-    // `session/prompt`，不答表单。
-    let asked = r#"{"questions":[{"question":"叫什么名字？😀"}]}"#;
+    // 一步停在跑得很久的命令上（以前借的是模型问人、停在等人答上，CT-3 起模型没有问人的工具）：编辑器用协议的
+    // `$/cancel_request` 取消那个 `session/prompt`。命令真的要跑起来：前台 `sleep 60` 这类干等的会被当场拒掉（`waiting.rs`），
+    // 回合接着发第二次请求、几毫秒就答完，取消晚到一点就落在第二次请求上或者回合之后，剧本被吃掉，下一句没有回答（FL-2）。
+    // 这里每 0.05 秒看一次、一分钟才完，取消不管落在报出 `tool_call` 以后的哪一刻，回合都只能靠取消停下。
+    let slow = r#"{"command":"i=0; until [ $i -ge 1200 ]; do sleep 0.05; i=$((i+1)); done","description":"等很久😀"}"#;
     let server = serve(vec![
-        stream(crate::replies::calls("ask_user", asked)),
+        stream(crate::replies::calls("shell", slow)),
         stream(says(&["好。"])),
     ]);
     let home = Home::new(Some(&server.base_url));
@@ -40,7 +42,16 @@ fn cancel_request_on_the_prompt_ends_it_as_cancelled() {
     let forms = json!({"elicitation": {"form": {}}});
     let session = open(&mut editor, &home, forms, json!([]));
     let id = editor.request("session/prompt", prompt(&session, "问我"));
-    editor.asked("elicitation/create");
+    // 那一步开始跑了（报了 `tool_call`）再取消。
+    loop {
+        let value = editor.read();
+        let started = value["method"] == "session/update"
+            && value["params"]["update"]["sessionUpdate"] == "tool_call";
+        editor.seen.push(value);
+        if started {
+            break;
+        }
+    }
     // 说的不是在答的请求的不理。
     editor.write(&json!({
         "jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": 999}
@@ -50,39 +61,15 @@ fn cancel_request_on_the_prompt_ends_it_as_cancelled() {
     }));
     let done = editor.answer(id);
     assert_eq!(done["result"]["stopReason"], "cancelled", "{done}");
+    assert_eq!(
+        server.talks().len(),
+        1,
+        "命令是被取消停下的，回合没有接着发第二次请求"
+    );
     // 会话照常能说下一句。
     let id = editor.request("session/prompt", prompt(&session, "算了"));
     let done = editor.answer(id);
     assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
-    assert_eq!(editor.close(), Some(0));
-}
-
-#[test]
-fn cancelling_while_a_form_is_open_withdraws_the_form() {
-    let asked = r#"{"questions":[{"question":"叫什么名字？"}]}"#;
-    let server = serve(vec![
-        stream(crate::replies::calls("ask_user", asked)),
-        stream(says(&["好。"])),
-    ]);
-    let home = Home::new(Some(&server.base_url));
-    let mut editor = Editor::start(&home);
-    let forms = json!({"elicitation": {"form": {}}});
-    let session = open(&mut editor, &home, forms, json!([]));
-    let id = editor.request("session/prompt", prompt(&session, "问我"));
-    let form = editor.asked("elicitation/create");
-    editor.write(&json!({
-        "jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}
-    }));
-    let done = editor.answer(id);
-    assert_eq!(done["result"]["stopReason"], "cancelled", "{done}");
-    let withdrawn: Vec<&Value> = editor
-        .seen
-        .iter()
-        .filter(|seen| seen["method"] == "$/cancel_request")
-        .collect();
-    assert_eq!(withdrawn.len(), 1, "{:?}", editor.seen);
-    assert_eq!(withdrawn[0]["params"]["requestId"], form["id"]);
-    assert!(withdrawn[0].get("id").is_none(), "是通知");
     assert_eq!(editor.close(), Some(0));
 }
 

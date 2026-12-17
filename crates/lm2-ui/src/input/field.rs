@@ -1,11 +1,11 @@
-//! 一处小的写字的地方（2026-11-27 项目主人：抽屉里写「其他」、补充、理由时光标不能挪，换行看不出来，长的只留末尾一截）：
-//! 和输入框同一个编辑器（`editor.rs`）、同一套折行（`wrap.rs`）、同一套编辑键（[`edit`]、[`vertical`]、[`line_edge`]）、
-//! 同一套大段粘贴收成块（[`paste_into`]）。没有输入框的输入历史、暂存、跑命令的模式这些。
+//! 一处小的写字的地方（2026-11-27 项目主人：抽屉里写「其他」、补充、理由时光标不能挪，换行看不出来，长的只留末尾一截；抽屉
+//! 2026-12-14 随 `ask_user` 删了，CT-3b，现在是设置页的填写窗用）：和输入框同一个编辑器（`editor.rs`）、同一套折行（`wrap.rs`）、
+//! 同一套编辑键（[`edit`]、[`vertical`]、[`line_edge`]）、同一套大段粘贴收成块（[`paste_into`]）。没有输入框的输入历史、暂存、
+//! 跑命令的模式这些。
 //!
-//! 画在哪由外面定：画之前问 [`Field::shown`] 露哪几行、光标在哪，画完照 [`Field::place`] 记下位置，鼠标点一下照它放光标。
+//! 画在哪由外面定：画之前问 [`Field::shown`] 露哪几行、光标在哪；上下走照原文的换行（不照画出来的折行）。
 
 use crate::term::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Position, Rect};
 
 use super::editor::{self, Editor};
 use super::pasted::PasteRule;
@@ -103,10 +103,6 @@ pub struct Field {
     scroll: usize,
     /// 上下移动时想回到的列（同输入框）。
     goal_col: Option<usize>,
-    /// 上一次画的时候字在屏幕上的位置（宽是折行的宽，高是露几行）；还没画过是空的，上下照原文的换行走。
-    area: Rect,
-    /// 上一次画的时候，露的头几行又被外面裁掉了几行（抽屉放不下）：屏幕上第一行是折好的第 `scroll + skip` 行。
-    skip: usize,
 }
 
 /// 这一回露出来的几行：折好的行、第一行是第几行、光标在露出来的第几行第几列。
@@ -131,52 +127,9 @@ impl Field {
         &self.editor
     }
 
-    /// 只有空白，或者什么都没写。
-    pub fn is_blank(&self) -> bool {
-        self.editor.text().trim().is_empty()
-    }
-
     /// 交出去的全文：粘贴块换回原文。
     pub fn full(&self) -> String {
         self.editor.draft().expand()
-    }
-
-    /// 图片块的文件，照先后（2026-11-28：抽屉里贴的图跟着回答交给模型）。
-    pub fn images(&self) -> Vec<std::path::PathBuf> {
-        self.editor.draft().images()
-    }
-
-    /// 有没有图片块。
-    pub fn has_images(&self) -> bool {
-        self.editor.has_images()
-    }
-
-    /// 在光标处放一个图片块，块上照 `label`（`[图片 {n}]`）写，编号等 [`Field::renumber`]（同输入框的 `attach_image`）。
-    pub fn attach_image(&mut self, path: std::path::PathBuf, label: &str) {
-        self.goal_col = None;
-        super::place::put_image(&mut self.editor, path, label);
-    }
-
-    /// 一段字全是本机现成的文件、目录：在光标处收成块（图片收成图片块），交回 `true`（同输入框的 `paste_files`）。
-    pub fn paste_files(
-        &mut self,
-        text: &str,
-        words: impl FnOnce() -> Option<(String, String)>,
-        picture: &str,
-        image: impl FnMut(&std::path::Path) -> bool,
-    ) -> bool {
-        self.goal_col = None;
-        super::place::drop_in(&mut self.editor, text, words, picture, image)
-    }
-
-    /// 图片块照先后接着 `base` 编号，块上照 `label` 写；交回这里有几张。
-    pub fn renumber(&mut self, base: usize, label: &str) -> usize {
-        if !self.editor.has_images() {
-            return 0;
-        }
-        self.editor
-            .renumber(|n| label.replace("{n}", &(base + n).to_string()));
-        self.editor.draft().images().len()
     }
 
     /// 清空。
@@ -196,7 +149,7 @@ impl Field {
         match key.code {
             KeyCode::Up | KeyCode::Down => {
                 let delta = if key.code == KeyCode::Up { -1 } else { 1 };
-                let lines = self.lines(self.width());
+                let lines = self.lines(u16::MAX);
                 if !vertical(&mut self.editor, &lines, &mut self.goal_col, delta, shift) {
                     let edge = if delta < 0 {
                         0
@@ -208,7 +161,7 @@ impl Field {
                 true
             }
             KeyCode::Home | KeyCode::End => {
-                let lines = self.lines(self.width());
+                let lines = self.lines(u16::MAX);
                 line_edge(&mut self.editor, &lines, key.code == KeyCode::End, shift);
                 true
             }
@@ -238,37 +191,6 @@ impl Field {
             lines: lines[top..(top + rows).min(lines.len())].to_vec(),
             top,
             cursor: (row - top, col),
-        }
-    }
-
-    /// 画完记下：字画在屏幕的 `area`（宽是折行的宽、高是屏幕上露几行），[`Field::shown`] 露的第一行是第 `top` 行，外面又裁掉了
-    /// 头 `skip` 行。
-    pub fn place(&mut self, area: Rect, top: usize, skip: usize) {
-        self.area = area;
-        self.scroll = top;
-        self.skip = skip;
-    }
-
-    /// 鼠标点在 `at`：落在字上的，光标挪过去，交回 `true`（照输入框：点在宽字的右半边落在它后面，点过行尾落在行尾）。
-    pub fn click(&mut self, at: Position) -> bool {
-        let a = self.area;
-        if !a.contains(at) {
-            return false;
-        }
-        let lines = self.lines(a.width);
-        let row = self.scroll + self.skip + usize::from(at.y - a.y);
-        let pos = offset_at(self.editor.text(), &lines, row, usize::from(at.x - a.x));
-        self.goal_col = None;
-        self.editor.move_to(pos, false);
-        true
-    }
-
-    /// 上下走照的宽：画过的照画的宽，还没画过的不折（只照原文的换行）。
-    fn width(&self) -> u16 {
-        if self.area.width == 0 {
-            u16::MAX
-        } else {
-            self.area.width
         }
     }
 }

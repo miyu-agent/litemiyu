@@ -9,7 +9,7 @@ use super::{Scratch, press, screen};
 use crate::settings::{Extra, Outcome, PresetTarget, Settings, View};
 use crate::ui::frame::Frame;
 
-const CONFIG: &str = "[sessions]\ndefault = \"web\"\n\n[presets.web]\nunlisted = \"off\"\n\n[presets.web.features]\nshell = true\nmcp-files = true\nold_tool = true\n\n[mcp.files]\ncommand = [\"true\"]\n\n[features]\nmcp-files = false\n";
+const CONFIG: &str = "[sessions]\ndefault = \"web\"\n\n[presets.web]\nunlisted = \"off\"\n\n[presets.web.features]\nview = true\nmcp-files = true\nold_tool = true\n\n[mcp.files]\ncommand = [\"true\"]\n\n[features]\nmcp-files = false\n";
 
 fn opened(name: &str) -> (Settings, Scratch) {
     let scratch = Scratch::new(name);
@@ -91,38 +91,34 @@ fn the_window_floats_over_the_list_in_two_columns_and_explains_what_cannot_work(
     assert!(tall.contains("◉ 预设"), "{tall}");
     // 「开」压在窗的左边上，截掉（LM-38：框边上的宽字截成空格，不压进窗里）。
     assert!(text.contains("Enter 打"), "页底下照旧是列表的提示：{text}");
-    for said in [
-        "名称  web",
-        "内置工具  1/12",
-        "MCP 服务  1/1",
-        "技能  0/0",
-        "还没有技能",
-    ] {
+    for said in ["名称  web", "可用的工具  1/9", "MCP 服务  1/1", "技能  0/0"] {
         assert!(text.contains(said), "{said}：{text}");
     }
-    // 两列：内置工具在左，右边从技能起（2026-11-28 多了「注入环境信息」那一组，照两列行数最接近的地方分，MCP 服务排到了
-    // 左列内置工具下面），排在同一行上；右列里技能下面是注入环境信息。
+    // EG-1 起「注入环境信息」多了一项，窗又高了一行：技能那一组排到左列最下面，「还没有技能」在 30 行的屏幕上露不出来，照高的屏幕看。
+    assert!(tall.contains("还没有技能"), "{tall}");
+    // 两列：工具在左，照两列行数最接近的地方分（2026-11-28 多了「注入环境信息」那一组，MCP 服务排到了左列工具下面）；EG-1 起
+    // 「注入环境信息」八项，技能也排到了左列，右边从注入环境信息起，和工具排在同一行上。
     let row = text
         .lines()
-        .find(|line| line.contains("内置工具"))
+        .find(|line| line.contains("可用的工具"))
         .expect("有组名");
-    assert!(row.contains("技能  0/0"), "两列：{text}");
-    // 2026-11-30 起「记忆的索引」并进了排在它后面的「记忆」那一组：这一组七项。
-    assert!(text.contains("注入环境信息  7/7"), "{text}");
+    assert!(row.contains("注入环境信息  8/8"), "两列：{text}");
+    // 2026-11-30 起「记忆的索引」并进了排在它后面的「记忆」那一组：这一组七项；EG-1 起多了「工具使用教学」，八项。
+    assert!(text.contains("注入环境信息  8/8"), "{text}");
     assert!(
         tall.contains("记忆  1/1") && tall.contains("[*] 记忆"),
         "{tall}"
     );
-    let shell = text
+    let view = text
         .lines()
-        .find(|line| line.contains("执行命令"))
-        .expect("有 shell 那一项");
-    assert!(shell.contains("[*] 执行命令"), "{shell}");
-    let read = text
+        .find(|line| line.contains("多模态"))
+        .expect("有 view 那一项（CT-9b 起叫「多模态」）");
+    assert!(view.contains("[*] 多模态"), "{view}");
+    let history = text
         .lines()
-        .find(|line| line.contains("读取"))
-        .expect("read");
-    assert!(read.contains("[ ] 读取"), "{read}");
+        .find(|line| line.contains("翻历史"))
+        .expect("history");
+    assert!(history.contains("[ ] 翻历史"), "{history}");
     // 窗高了：MCP 那一项在 30 行的屏幕上露不出来，也照高的屏幕看。
     assert!(
         tall.contains("[*] files  已在 MCP 页关闭"),
@@ -149,14 +145,14 @@ fn the_window_floats_over_the_list_in_two_columns_and_explains_what_cannot_work(
     let (text, _) = screen(&settings);
     assert!(
         text.lines()
-            .any(|line| line.contains("web") && line.trim_end().ends_with("read")),
+            .any(|line| line.contains("web") && line.trim_end().ends_with("view")),
         "标题那一行：{text}"
     );
     // 窄的窗口排成一列，没有「换列」。
     let narrow = sized(&settings, 50, 40);
     let row = narrow
         .lines()
-        .find(|line| line.contains("内置工具"))
+        .find(|line| line.contains("可用的工具"))
         .expect("有组名");
     assert!(!row.contains("MCP 服务"), "一列：{narrow}");
     assert!(narrow.contains("MCP 服务"), "{narrow}");
@@ -174,7 +170,7 @@ fn renaming_happens_in_the_name_row_of_the_window() {
     }
     let (text, caret) = screen(&settings);
     assert!(text.contains("名称  新名"), "字写在窗里那一行：{text}");
-    assert!(text.contains("内置工具"), "窗还在：{text}");
+    assert!(text.contains("可用的工具"), "窗还在：{text}");
     assert!(text.contains("Enter 保存"), "按键提示换成改字的：{text}");
     assert!(caret.is_some(), "输入光标在那一行");
 }

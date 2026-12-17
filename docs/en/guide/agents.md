@@ -39,6 +39,10 @@ You do not need to do anything special; just tell the AI. For example:
 Start two subagents: one finds functions in src/ without tests, the other finds outdated commands in the README. Then give me a summary
 ```
 
+The AI starts a subagent with LiteMiyu's `agent` command (see [Tools and permissions](tools.md#litemiyu-commands)) by running `"$LITEMIYU_BIN" tool agent "task"`. The command ends as soon as the subagent has started and prints the subagent's job ID (such as `j1`), and the AI goes on with other work. The subagent runs on its own, and when it finishes, its report reaches the main session as a message: an idle main session is woken to handle the report, and a main session that is answering handles it after the current turn ends.
+
+It makes no difference whether the command runs in the foreground or in the background. One command can start several subagents, and each hands back its own report. Stopping the command does not stop the subagents it has already started; to stop a subagent, the AI uses the `jobs` command, and you can use `x` or `/stop` as described below.
+
 Once subagents are working, rows appear below the input box:
 
 ```text
@@ -70,18 +74,36 @@ Once subagents are working, rows appear below the input box:
   The `├` and `└` in front of a child sit in the same column as its parent's circle; while the parent has more children below, the rows in between show `│` in that column. In this example `Another subagent` is off the path, so the subagent it started shows only as `（+1）`; to see it, switch to `Another subagent` first. In deep trees the indentation stops after three levels (fewer in narrow windows); deeper rows are not indented further and show their level in front of the circle, for example `5›`.
 - With an empty input box, press `↓` to move focus to the rows, select a subagent and press `Enter` (or click its row): the conversation switches to that subagent's, and the top right of the input box shows `Subagent · <name>`. Select `Main session` and press `Enter` to switch back. Select a subagent and press `x` to stop it, together with the subagents it started; this works at any level.
 - When a subagent finishes, the main session shows a line `● Background task done · <name> · <time>` and the AI goes on to handle its report.
-- When the AI checks on a subagent (the `jobs` tool), it sees what the subagent is doing at that moment: waiting for the model's answer and for how many seconds, which tools it is running, and how many of the AI's messages it has not read yet. A subagent that has finished is described as having reported and being idle. When a subagent's context is very long, the model may take a minute or two to start answering; the subagent is not stuck.
-- When the AI sends a subagent a message (`send_message`), the result says whether the subagent is busy (it reads the message with its next request) or was idle and has been woken by it. A subagent reports back on its own when it finishes, and the report wakes the main session, so the AI does not need to keep checking on it.
-- The AI can read the conversation of a subagent it started, at any level below it, with the `history` tool, by giving the subagent's job ID (such as `j1`) or its session ID. It cannot read subagents started by other sessions.
+- When the AI checks on a subagent (the `jobs` command), it sees what the subagent is doing at that moment: waiting for the model's answer and for how many seconds, which tools it is running, and how many of the AI's messages it has not read yet. A subagent that has finished is described as having reported and being idle. When a subagent's context is very long, the model may take a minute or two to start answering; the subagent is not stuck.
+- When the AI sends a subagent a message (the `send_message` command), the result says whether the subagent is busy (it reads the message with its next request) or was idle and has been woken by it. A subagent reports back on its own when it finishes, and the report wakes the main session, so the AI does not need to keep checking on it.
+- The AI can read the conversation of a subagent it started, at any level below it, with the `history` command, by giving the subagent's job ID (such as `j1`) or its session ID. It cannot read subagents started by other sessions.
 - When there are more subagents than the status rows can hold, a row below says `16 more` and a row above says `3 more above`. Move the focus with `↑` and `↓`, turn the mouse wheel over the status rows, or click one of these two rows to see the others. The `Main session` row always stays at the top.
 
 A few things to know:
 
 - A plain subagent sees only the task description the AI gave it, not the main session's conversation. To carry on from the conversation so far, use a fork subagent, described below.
 - By default a subagent uses the same model as the session that started it. The AI can also name a model tier (`@flagship`, `@normal`, `@lite`), and then the subagent uses that tier's model; see [Model tiers](models.md#model-tiers). Whichever model it uses, its cost is included in the main session's cost. When you switch to a subagent, the footer shows its model (a name such as `@lite` for a tier), and the line at the end of each answer shows the model actually used.
-- A subagent cannot ask you questions.
-- `/stop` stops running subagents as well.
+- A subagent cannot ask you directly. When it needs you to decide something, it writes so in its report and the AI in the main session passes it on to you; you can also switch into its session and talk to it directly.
+- `/stop` stops running subagents as well. When the `tool agent` command that started a subagent is stopped, the subagent keeps running.
 - When you delete the main session with `/delete`, the sessions of the subagents it started are deleted too.
+
+### A subagent waiting for a reply
+
+When a subagent needs the session above it to decide something halfway through, it leaves a message for the session that started it with `send_message` and ends its turn. The report it hands back then carries `reason="waiting"`, which means "I have not finished; I am waiting for your reply", not that it is done:
+
+- Like a report on finishing, this report reaches the main session as a message. The main session shows a line `● Background task waiting for a reply · <name>`, and the background panel shows it as `(waiting for a reply)`.
+- Once the AI in the main session replies with `send_message`, the subagent carries on, and when it finishes it hands back another report, this time with `reason="done"`.
+
+This exchange happens between the AIs; you do not need to answer anything.
+
+### A subagent continuing on a schedule
+
+A subagent can also use `schedule_wakeup` to set itself a time to carry on, for example "check CI again in ten minutes". Once it has scheduled that, it ends its turn, and the report it hands back carries `reason="scheduled"`, which means "I have not finished; I will carry on by myself at the scheduled time":
+
+- Like a report on finishing, this report reaches the main session as a message. The main session shows a line `● Background task scheduled to continue · <name>`, and the background panel shows it as `(scheduled to continue)`.
+- When the time comes, the prompt the subagent set is handed to it and it runs one more turn. If it schedules another continuation during that turn, it waits for that one without handing back a report; if it does not, it hands back a report with `reason="done"` when it finishes, and that report reaches the main session as a message. If the main session sent it a message in between, it still hands back a `reason="scheduled"` report after answering.
+- `litemiyu ask` waits for a scheduled subagent's last report before it ends (`Ctrl+C` stops waiting).
+- Stopping the subagent (the AI stopping it with the `jobs` command, you stopping it in the background panel, `/stop`, undoing the turn that started it, or closing the session) cancels its scheduled time as well. As with the main session's scheduled continuation, nothing runs once LiteMiyu has quit.
 
 ### Reopening a subagent's session
 
@@ -128,10 +150,11 @@ The AI may also decide on its own when to fork. In the subagent rows, a fork sub
 
 You can have several LiteMiyu windows open at once, one session each, working on different projects or tasks. The AIs in those sessions can send each other messages:
 
-- The AI sees your other sessions with the `sessions` tool and sends a message to one of them with `send_message`.
+- The AI sees your other sessions with the `sessions` command and sends a message to one of them with the `send_message` command. Both are LiteMiyu commands; see [Tools and permissions](tools.md#litemiyu-commands).
 - If the receiving session is open, its AI reads the message at its next step; if it is idle, it starts a new turn with the message. The conversation shows `Message from session <id> "<title>"`.
 - If the receiving session is not open, the message waits until that session is next opened. LiteMiyu has no background process and does no work on behalf of closed sessions.
 - The AI can also ask to be told when the other side goes idle: when the other session's turn ends, this one receives a notice.
+- When one session needs to wait for another session's reply, it also uses `send_message`: it sends the message and ends its turn, and when the reply arrives, it starts a new turn with it. A subagent waiting for the session above it works the same way; see [A subagent waiting for a reply](#a-subagent-waiting-for-a-reply) above.
 
 For example, with the backend in one window and the frontend in another, you could say:
 
@@ -188,7 +211,7 @@ Run `/loop off` to stop it; you see `Stopped this session's loops and scheduled 
 
 ## Scheduled continuation
 
-Without running `/loop`, the AI can also set a time for this session and carry on by itself when that time comes. For example, when you ask it to "check in 10 minutes whether CI has finished", it calls the `schedule_wakeup` tool and the timeline gets one more step:
+Without running `/loop`, the AI can also set a time for this session and carry on by itself when that time comes. For example, when you ask it to "check in 10 minutes whether CI has finished", it calls `schedule_wakeup` (one of its three tools; see [Tools and permissions](tools.md)) and the timeline gets one more step:
 
 ```text
 Schedule · CI takes about ten minutes · in 10m (2026-11-20 14:22)
@@ -200,6 +223,6 @@ The time is then shown above the input box on the right, the same way a loop is 
 - A session has one scheduled continuation at a time; when the AI schedules again, the new one replaces the old one.
 - If the AI is in the middle of a turn when the time comes, the prompt is queued and handed to the AI at the next step of that turn, without interrupting what it is doing.
 - Pressing `Esc` to interrupt the current reply does not cancel the scheduled continuation. To cancel it, run `/loop off` or `/stop`, or ask the AI to cancel it.
-- Subagents and `litemiyu ask` cannot schedule a continuation, because they end as soon as they have answered.
+- A `litemiyu ask` session cannot schedule a continuation, because it ends as soon as it has answered. Subagents can; see [A subagent continuing on a schedule](#a-subagent-continuing-on-a-schedule).
 
 > Like loops, a scheduled continuation only works while the window is open, because LiteMiyu has no process that stays in the background. Closing the window cancels it and it will not run (switching to another session in this window does not: the session stays in the background); the next time you open the session it says `Loops and scheduled continuations stopped when the window was closed. Run /loop to start a loop again`. If you still need it, ask the AI to schedule it again.

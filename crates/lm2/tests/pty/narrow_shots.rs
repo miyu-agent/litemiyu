@@ -213,7 +213,7 @@ fn tour(variant: &Variant) {
         &session,
         variant,
         ("effort", "/effort"),
-        ("─ 思考程度", "high", Some("● 继承默认设置")),
+        ("─ 思考程度", "high", Some("● 默认")),
     );
 }
 

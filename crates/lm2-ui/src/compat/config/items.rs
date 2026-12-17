@@ -120,6 +120,13 @@ pub const ITEMS: &[Item] = &[
         "providers",
         Toggle,
     ),
+    // 另配的请求头（施工 PH-1、PH-3，同 Miyu `providers.<id>.headers`）：每条 `名字: 值`，只在配置文件里写，设置页不画；写错了的
+    // 整个照「已忽略」列（`lm2_core::models::headers::written`）。
+    hidden(
+        "providers.<id>.headers",
+        Kind::List(&Kind::Header),
+        NextTurn,
+    ),
     // 手动加的模型（MM-1，2026-12-04）：设置页按 `n` 加的写上，报得出列表的那一家照样列它（`lm2_core::models::reported`）。
     hidden("providers.<id>.models.<model>.added", Kind::Bool, Now),
     item(

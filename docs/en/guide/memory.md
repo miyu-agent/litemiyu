@@ -22,7 +22,7 @@ Always reply in Chinese.
 Before changing code, read the surrounding code and follow its conventions.
 ```
 
-LiteMiyu's built-in prompt is empty, so by default nothing is added. There is only one prompt: what you edit is the prompt in effect, and it is never combined with the built-in one.
+LiteMiyu's built-in prompt is empty, so by default nothing is added. There is only one prompt: what you edit is the prompt in effect, and it is never combined with the built-in one. The system prompt given to the AI is exactly this prompt; LiteMiyu adds nothing to it, and details such as the operating system, the version, your profile and the skill list come before your message instead.
 
 ### Changing the prompt
 
@@ -32,7 +32,7 @@ LiteMiyu's built-in prompt is empty, so by default nothing is added. There is on
 
 To write a longer text in your own editor, press `Ctrl+G` in the window; LiteMiyu opens it with `$VISUAL` or `$EDITOR`. When the editor exits, the text comes back into the window; press `Esc` there to save it.
 
-The first-run setup has an `AI prompt` step that uses the same window, see [Quick start](quickstart.md).
+The first-run setup has an `AI prompt` step that uses the same window, see [Quick start](quickstart.md). When the setup starts and there is no `prompt.md` yet, LiteMiyu writes one containing the sentence `You are a helpful software engineer.`. In tests this sentence made the model put more care into code; you can change it to your own words in that step, or clear it.
 
 ### Where the prompt is stored
 
@@ -59,7 +59,7 @@ The profile tells the AI who you are and which language you want it to reply in.
 | `Preferred reply language` | Pick one from the list, such as `English` or `简体中文`; pick `Other…` to type one that is not listed; with `Not set` the AI is not told | `profile.preferred_reply_language` |
 | `Description` | Anything you want the AI to know about you, for example what you do and how you want the AI to talk with you. `Enter` opens the same large window as the prompt. At most 2000 characters | `profile.about` |
 
-What you fill in is given to the AI at the start of every session, for example:
+What you fill in is given to the AI before the first message of a session (it is not part of the system prompt), for example:
 
 ```text
 <user>
@@ -72,7 +72,7 @@ preferred_reply_language: English
 
 Entries you leave empty are left out; when all three are empty, the whole block is left out. Line breaks in the description reach the AI as they are.
 
-Like the prompt, the profile applies to sessions started afterwards. The first-run setup has a `Profile` step too.
+When you change your profile, open sessions use the new one from your next message on; there is no need to start a new session. When you clear it, LiteMiyu tells the AI that the earlier profile no longer applies. Ordinary subagents do not receive your profile. The first-run setup has a `Profile` step too.
 
 ## AGENTS.md in your project
 
@@ -82,13 +82,19 @@ LiteMiyu does not automatically give the AI the `AGENTS.md` or `CLAUDE.md` in yo
 Before starting work, read AGENTS.md in the working directory (and in the root of the git repository it belongs to) and follow its rules.
 ```
 
-The AI then reads the file with the `read` tool when it needs to.
+The AI then reads the file with a shell command such as `cat` when it needs to.
 
 ## Memory
 
 Memory is what the AI writes down for itself and can still see in later sessions, such as your habits, decisions you made, and pitfalls you ran into.
 
-Memories are ordinary text files, all in one folder:
+Memory is kept in two places. Both hold ordinary text files in the same format:
+
+| | Global memory | Project memory |
+|---|---|---|
+| Where it is | `~/.local/share/litemiyu/memory/` | `~/.local/share/litemiyu/projects/<project>/memory/` |
+| Which sessions get it | Sessions in every project | Only sessions in this project |
+| What it suits | Facts about you, such as habits and preferences | Facts about this project only, such as its conventions and pitfalls |
 
 ```text
 ~/.local/share/litemiyu/memory/
@@ -97,12 +103,27 @@ Memories are ordinary text files, all in one folder:
 └── …
 ```
 
-- At the start of every session, the AI sees the `MEMORY.md` index. When an entry looks relevant to the task at hand, it reads that memory's file.
-- When the AI thinks something is worth remembering, it writes a new file and adds a line to the index. You can also tell it directly, for example `remember: commit messages in this project are written in English`.
-- Memory has no dedicated commands. To view, change or delete memories, open the files in this folder with your editor; or have the AI do it, for example `delete the memory about commit messages`.
+- At the start of every session, the AI sees the global `MEMORY.md` index followed by this project's `MEMORY.md` index; each states its folder and its scope. When an entry looks relevant to the task at hand, the AI reads that memory's file.
+- When the AI thinks something is worth remembering, it writes a new file in the fitting folder and adds a line to that folder's index. You can also tell it directly, for example `remember: commit messages in this project are written in English`.
+- Memory has no dedicated commands. To view, change or delete memories, open the files in these folders with your editor; or have the AI do it, for example `delete the memory about commit messages`.
+- A memory written during a session appears in the index the AI is given from the next session on.
 
-The index has size limits: a line shows at most 150 characters, and at most the first 300 lines are shown. When there are too many memories, the AI merges duplicates and deletes outdated ones before writing new ones.
+### What counts as a project
 
-Memory can be turned off in a preset. With such a preset, the AI does not see the index, and reading or writing the memory folder with the file tools is refused, see [Presets](presets.md#injected-environment-and-memory).
+LiteMiyu determines the project from the working directory at the start of the session. It first turns the working directory into its real path (symbolic links are resolved), then looks for the project root in this order:
 
-> Memory applies to every session and every project, so it suits facts about you. Rules that concern only one project belong in that project's files (for example `AGENTS.md`).
+1. The nearest directory, going up from the working directory, that contains `.git` (a directory or a file; in a git worktree `.git` is a file).
+2. When there is no `.git` all the way up, the nearest directory that contains `AGENTS.md` or a `.litemiyu/` folder. Your home directory itself and the root `/` do not count.
+3. When neither is found, the working directory itself is the project root.
+
+Sessions started in any subdirectory of the same repository belong to the same project, including ones reached through a symbolic link. Subagents and sessions forked from a session use the project of the session above them.
+
+The name of a project memory folder is made of the last part of the project root and a string of hexadecimal characters computed from the full path, for example `litemiyu-3f2a9c0d1b7e4a56`. The folder is created when the AI first writes into it, together with an `origin` file that holds the full path of the project root, so you can tell which project it belongs to.
+
+### Size limits and the switch
+
+Each index has its own size limits: a line shows at most 150 characters, and at most the first 300 lines are shown. When there are too many memories, the AI merges duplicates and deletes outdated ones before writing new ones.
+
+Memory can be turned off in a preset, and the switch covers global and project memory together. With such a preset, the AI sees neither index, see [Presets](presets.md#injected-environment-and-memory). The memory folders are ordinary files: whether memory is on or off, the AI can read and write global memory and the memory of any project with `view` and `apply_patch`.
+
+> Project memory applies only in its project, and global memory applies in every project. Rules that everyone and every tool working on the project should see belong in the project's own files (for example `AGENTS.md`).

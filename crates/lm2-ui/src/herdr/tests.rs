@@ -103,7 +103,6 @@ fn unchanged_states_are_skipped_and_switches_clear_and_exit_are_queued_in_order(
     h.sync(State::Idle, None);
     h.sync(State::Working, Some("first"));
     h.sync(State::Working, Some("first"));
-    h.sync(State::Blocked, Some("first"));
     h.sync(State::Idle, Some("second"));
     h.sync(State::Idle, None);
     h.release();
@@ -121,7 +120,6 @@ fn unchanged_states_are_skipped_and_switches_clear_and_exit_are_queued_in_order(
         [
             ("report-agent", Some("idle")),
             ("report-agent", Some("working")),
-            ("report-agent", Some("blocked")),
             ("report-agent", Some("idle")),
             ("release-agent", None),
             ("report-agent", Some("idle")),
@@ -133,9 +131,8 @@ fn unchanged_states_are_skipped_and_switches_clear_and_exit_are_queued_in_order(
     }
     assert_eq!(reports[0].len(), 11, "还没有会话：不带会话编号");
     assert_eq!(&reports[1][11..], tail("first"));
-    assert_eq!(&reports[2][11..], tail("first"));
-    assert_eq!(&reports[3][11..], tail("second"));
-    assert_eq!(reports[5].len(), 11, "`/new` 以后不带旧的恢复命令");
+    assert_eq!(&reports[2][11..], tail("second"));
+    assert_eq!(reports[4].len(), 11, "`/new` 以后不带旧的恢复命令");
     let seq: Vec<u64> = reports
         .iter()
         .map(|r| {
@@ -144,7 +141,7 @@ fn unchanged_states_are_skipped_and_switches_clear_and_exit_are_queued_in_order(
                 .unwrap()
         })
         .collect();
-    assert_eq!(seq, [100, 101, 102, 103, 104, 105, 106]);
+    assert_eq!(seq, [100, 101, 102, 103, 104, 105]);
 }
 
 /// PATH 上找不到命令名的：登记会话编号，不报恢复命令。

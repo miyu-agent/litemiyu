@@ -22,6 +22,7 @@ pub fn input(kind: Kind, text: &str) -> Option<Value> {
         | Kind::Reference
         | Kind::Text { .. }
         | Kind::Lines { .. }
+        | Kind::Header
         | Kind::Duration { .. } => Some(Value::Text(unquoted(text).into())),
         Kind::Url => reference(text)
             .map(Value::Secret)

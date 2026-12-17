@@ -20,7 +20,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
 fn start(jobs: &Arc<Jobs>, dir: &std::path::Path, command: &str, call: &str) -> String {
     super::super::run::start(
         jobs,
-        crate::tools::shell::command(command, dir, &[]),
+        crate::tools::shell::command(command, dir, &[], &[]),
         false,
         ("输出🙂", call),
     )
@@ -35,8 +35,10 @@ fn tool(jobs: &Arc<Jobs>, dir: &std::path::Path, args: &str) -> String {
         desk: None,
         wakeups: None,
         told: &[],
+        effort: None,
+        inner: crate::tools::Inner::default(),
     };
-    crate::tools::run_in("jobs", args, dir, &|| false, Some(&port), None).output
+    crate::tools::run_in("jobs", args, dir, &|| false, Some(&port)).output
 }
 
 #[test]
@@ -74,12 +76,7 @@ fn the_oldest_finished_outputs_go_first_and_say_so() {
         &dir,
         &format!(r#"{{"action":"output","id":"{first}"}}"#),
     );
-    assert_eq!(
-        said,
-        format!(
-            "The output of {first} was deleted: this session keeps at most 500 MiB of background command output and deletes the oldest finished outputs first.\n"
-        )
-    );
+    assert_eq!(said, format!("The output of {first} was deleted.\n"));
     let listed = tool(&jobs, &dir, r#"{"action":"list"}"#);
     assert!(
         listed.contains(&format!("{first} command \"输出🙂\": exited, "))

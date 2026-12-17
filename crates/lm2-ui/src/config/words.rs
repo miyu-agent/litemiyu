@@ -132,8 +132,6 @@ texts! {
         pub peer_other: String,
         /// 停的那一条已经结束了（引擎回「停不了」）。
         pub already_ended: String,
-        /// 子代理的推送掉了队、补不上（审计 #063）：提示框里的一句。
-        pub fell_behind: String,
         /// 底栏的按钮，`{count}` 在跑的后台命令。
         pub button: String,
         /// 后台面板的标题。
@@ -162,6 +160,10 @@ texts! {
         pub too_large: String,
         /// 输出太频繁停了。
         pub too_chatty: String,
+        /// 子代理给父会话留了言、等它回复（CT-3）。
+        pub waiting: String,
+        /// 子代理定了下一次醒来、到点自己接着做（CT-4c）。
+        pub scheduled: String,
         /// 正文里结束的那一行：完成，`{title}`、`{elapsed}`。
         pub done_note: String,
         /// 失败，`{title}`、`{code}`。
@@ -174,6 +176,10 @@ texts! {
         pub agent_note: String,
         /// 子代理停了，`{title}`、`{why}`。
         pub agent_stopped_note: String,
+        /// 子代理给父会话留了言、等它回复（CT-3），`{title}`。
+        pub agent_waiting_note: String,
+        /// 子代理定了下一次醒来（CT-4c），`{title}`。
+        pub agent_scheduled_note: String,
         /// `{why}` 的几种：撤销时停的。
         pub why_undone: String,
         /// 上次退出时停的。

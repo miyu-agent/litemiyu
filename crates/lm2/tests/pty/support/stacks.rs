@@ -5,6 +5,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::replies::says;
 
+/// 起被测程序时加的环境变量：glibc 编的测试程序不缓存线程栈、只用一个分配区（2026-12-14，FL-4）。数的是「没有文件名的可读写
+/// 映射」，glibc 有两样东西也算在里面，又和这两条测试要看的毛病无关：
+///
+/// - 线程栈的缓存：可以 join 的线程 join 了、放手的线程退出了，栈并不拆，放进 C 库自己的缓存（上限 40 MiB），留给下一条线程用。
+///   缓存里留几份，看的是同一时刻最多有几条线程活着，机器忙的时候子代理的线程挤在一起，多留几份（每份 132～516 kB）。
+/// - 分配区：每条线程头一次分配时可能另开一个分配区（各约 132 kB 起），开过不收。
+///
+/// 机器占满时，ACP 这一条 60 遍红过 12 遍（`after` 比限度多 4～1628 kB），全屏那一条 40 遍红过 4 遍，红的那几遍线程数都和绿的
+/// 一样，多出来的全在栈的缓存里。关掉缓存、只用一个分配区以后，派以前和派完的差稳定在几百 kB；真留着的栈（没 join 也没放手）不进
+/// 缓存，照样每个多 512 KiB，原来的毛病照样红。发行的程序用 musl 编，没有这两样，这两个变量对它不起作用。
+pub const QUIET_LIBC: (&str, &str) = (
+    "GLIBC_TUNABLES",
+    "glibc.pthread.stack_cache_size=0:glibc.malloc.arena_max=1",
+);
+
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
 const CHILD: &str = "You are a subagent, started by another session";
 /// 子会话回的那一句里带的记号：主会话的请求里有几个，就收到过几份回报（系统提示里本来就提到 `<subagent-report`，不能数它）。
@@ -46,7 +61,7 @@ fn spawn_call(n: usize) -> String {
                 "index": 0,
                 "id": format!("call_{n}"),
                 "type": "function",
-                "function": { "name": "subagent", "arguments": arguments }
+                "function": { "name": "shell", "arguments": crate::replies::agent_shell(&arguments) }
             }]
         }, "finish_reason": null }]
     });

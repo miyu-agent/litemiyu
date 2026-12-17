@@ -199,8 +199,8 @@ fn each_part_is_read_from_the_right_language() {
             );
             assert_eq!(text.done, own["done"].as_str().unwrap(), "{code}");
             assert_eq!(
-                text.drawer.asking,
-                own["drawer"]["asking"].as_str().unwrap(),
+                text.drawer.denied,
+                own["drawer"]["denied"].as_str().unwrap(),
                 "{code}"
             );
             assert_eq!(

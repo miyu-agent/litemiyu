@@ -3,14 +3,12 @@
 //! 进程跟着就退出、那一次永远不会到，照设计不收）。期望的字照发行版 2026.11.2 回给模型的写。
 
 use crate::cli::{Home, Input, json, serve, stream};
-use crate::replies::{calls, says};
+use crate::replies::{calls, runs, says};
 
-/// 一次 `ask`：模型调一次 `name`，交回第二次请求里那条工具结果。
-fn result(args: &[&str], name: &str, arguments: &str) -> String {
-    let server = serve(vec![
-        stream(calls(name, arguments)),
-        stream(says(&["好。"])),
-    ]);
+/// 一次 `ask`：模型调一次 `reply`（CT-3：原生的 `schedule_wakeup` 照 `calls`，别的在 `shell` 里经命令调，`runs`），交回第二次
+/// 请求里那条工具结果。
+fn result(args: &[&str], reply: String) -> String {
+    let server = serve(vec![stream(reply), stream(says(&["好。"]))]);
     let home = Home::new(Some(&server.base_url));
     let out = home.run(args, Input::Null);
     assert_eq!(out.code, Some(0), "{out:?}");
@@ -28,18 +26,21 @@ fn result(args: &[&str], name: &str, arguments: &str) -> String {
 
 #[test]
 fn history_and_usage_end_with_a_newline() {
-    assert_eq!(
-        result(&["ask", "go"], "history", r#"{"query":"hello"}"#),
-        "No entries found\n"
+    // CT-3：经命令调时，查的词就写在这一次 `shell` 调用里，翻得到它自己（原来查不到，回 `No entries found`）；这里只看以换行
+    // 结尾。
+    let found = result(&["ask", "go"], runs("history", r#"{"query":"hello"}"#));
+    assert!(
+        found.starts_with("#2 ") && found.ends_with('\n'),
+        "{found:?}"
     );
     assert_eq!(
-        result(&["ask", "go"], "history", r#"{"since":"garbage"}"#),
-        "\"garbage\" is not a time. Formats: 2026-09-29 14:00 or 2026-09-29.\n"
+        result(&["ask", "go"], runs("history", r#"{"since":"garbage"}"#)),
+        "\"garbage\" is not a time. Formats: 2026-09-29 14:00 or 2026-09-29.\nExit status 1\n"
     );
-    let usage = result(&["ask", "go"], "session_usage", "{}");
+    let usage = result(&["ask", "go"], runs("session_usage", "{}"));
     assert!(
         usage.starts_with("Usage so far: 1 requests, ")
-            && usage.ends_with(", not counting waits for the user.\n"),
+            && usage.ends_with(", excluding waits for the user.\n"),
         "{usage:?}"
     );
 }
@@ -65,7 +66,7 @@ fn ask_does_not_take_a_wakeup_even_with_yes() {
     let wakeup = r#"{"delay_seconds":60,"prompt":"go","reason":"r"}"#;
     for args in [&["ask", "go"][..], &["ask", "--yes", "go"][..]] {
         assert_eq!(
-            result(args, "schedule_wakeup", wakeup),
+            result(args, calls("schedule_wakeup", wakeup)),
             // 发行版这一句不带行尾的换行。
             "Loops are not available in this session.",
             "{args:?}"

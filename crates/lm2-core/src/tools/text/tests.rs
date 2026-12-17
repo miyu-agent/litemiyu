@@ -112,16 +112,6 @@ fn decoding_drops_the_bom_and_keeps_going_past_bad_bytes() {
 }
 
 #[test]
-fn lines_are_counted_like_read_counts_them() {
-    assert_eq!(line_count(""), 0);
-    assert_eq!(line_count("a"), 1);
-    assert_eq!(line_count("a\n"), 1);
-    assert_eq!(line_count("a\nb"), 2);
-    assert_eq!(line_count("a\r\nb\r\n"), 2);
-    assert_eq!(line_count("\n"), 1);
-}
-
-#[test]
 fn strict_decoding_refuses_what_cannot_be_written_back() {
     let utf8 = Style::fresh();
     assert_eq!(utf8.strict(b"\xEF\xBB\xBFhi").as_deref(), Some("hi"));

@@ -24,7 +24,7 @@ use super::{Conn, Ends};
 
 mod plan;
 
-pub(super) use plan::{HAS_FILES, fill_lens};
+pub(super) use plan::{Counter, fill_lens};
 use plan::{Part, Planner};
 
 pub(super) struct Body<'a> {
@@ -53,19 +53,11 @@ pub(super) struct Body<'a> {
     run: Vec<Part>,
     /// 压完补的那几行（`turn/refresh.rs`）：记在第几行、排在哪一句前面、字（JSON 字符串的原文）。
     facts: Option<(usize, Option<usize>, Vec<u8>)>,
-}
-
-/// 只数字节的「写」：先报长度用。
-pub(super) struct Counter(pub u64);
-
-impl Write for Counter {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-        self.0 += b.len() as u64;
-        Ok(b.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    /// Anthropic 的思考块（CT-7a1）：照算数的那一次压缩记在第几行（[`crate::drivers::Frame::stale_upto`]），一个都不回传
+    /// （[`crate::drivers::Frame::drop_thinking`]）。
+    replay: (Option<u64>, bool),
+    /// 数完长度时「不在了的 blob」变过几次（FL-7，[`Body::measured`]）。
+    gone_at: Option<u64>,
 }
 
 /// 一段字写成 JSON 字符串的原文（带引号）。
@@ -88,6 +80,7 @@ impl<'a> Body<'a> {
         let facts = checkpoint
             .and_then(|c| crate::prompt::refreshed_after(session.log(), c.line, seen))
             .map(|(line, text, before)| (line, before, literal(&text)));
+        let compacted = checkpoint.filter(|c| !c.clear).map(|c| c.line as u64);
         Body {
             conn,
             ends: conn.ends(),
@@ -103,6 +96,8 @@ impl<'a> Body<'a> {
             counting: false,
             run: Vec::new(),
             facts,
+            replay: (compacted, false),
+            gone_at: None,
         }
     }
 
@@ -145,13 +140,17 @@ impl<'a> Body<'a> {
                 conn.temperature,
                 conn.effort(),
                 conn.compat.toggle.as_ref(),
+                conn.max_output
+                    .map(|limit| (crate::turn::conn::limit_field(&conn.base), limit)),
             ));
         }
         body
     }
 
     /// 截短重试的摘要请求（`compact/summary.rs`）：第 `cut` 行以前的不编；没有摘要那一块的，`truncated` 当人这一边的头一块。
+    /// 截掉了最前面的消息的，后面的思考块的签名都对不上了，一个都不回传（CT-7a1）。
     pub(super) fn cut_at(mut self, cut: usize, truncated: Option<Vec<u8>>) -> Self {
+        self.replay.1 |= cut > self.from;
         self.from = self.from.max(cut);
         self.lead = self.lead.take().or(truncated);
         self
@@ -278,7 +277,11 @@ impl<'a> Body<'a> {
 
     /// 照排好的先后一条条写：回答、工具结果一行一条；人这一边挨着的几块并成一条。
     fn encode(&mut self, out: &mut dyn Write) -> io::Result<()> {
+        let bare = opens_bare(self.ends().0);
         out.write_all(self.ends().0)?;
+        // 开头没有 system 那一条的（SY-3）：每一条消息前面都带逗号，头一条的那个去掉（[`FirstComma`]）。
+        let mut first = FirstComma::over(out, bare);
+        let out: &mut dyn Write = &mut first;
         let mut plan = self.planner()?.peekable();
         let mut called = false;
         let mut pictures = Vec::new();
@@ -390,13 +393,10 @@ fn read(session: &Session, line: usize) -> Option<Record> {
 
 impl lm2_net::Body for Body<'_> {
     fn len(&mut self) -> io::Result<u64> {
-        // 看不了图的模型：替它看过的图照转述写（`sight.rs`、`drivers/media.rs` 的 `omitted`），长度照同一份数。
-        let described = self.conn.described();
-        crate::drivers::media::with_described(described, || self.counted())
+        self.measured()
     }
     fn write_to(&mut self, out: &mut dyn Write) -> io::Result<()> {
-        let described = self.conn.described();
-        crate::drivers::media::with_described(described, || self.written(out))
+        self.sent(out)
     }
 }
 
@@ -409,6 +409,7 @@ impl Body<'_> {
         }
         // 照排好的先后数：一行一条的照记着的长度（不读日志），人这一边并起来的几块（少见）当场编一遍数。
         let mut total = (self.ends().0.len() + self.ends().1.len()) as u64;
+        let ends_only = total;
         let mut plan = self.planner()?.peekable();
         self.counting = true;
         let mut counted = Ok(());
@@ -457,6 +458,10 @@ impl Body<'_> {
         }
         self.counting = false;
         counted?;
+        // 开头没有 system 那一条的：头一条消息前面的逗号不写（同 [`Body::encode`]）。每一条消息都以逗号开头，数到了消息就有它。
+        if opens_bare(self.ends().0) && total > ends_only {
+            total -= 1;
+        }
         if self.no_tools_but_called(called) {
             total += EMPTY_TOOLS.len() as u64;
         }
@@ -470,6 +475,8 @@ impl Body<'_> {
     }
 }
 
+mod bare;
+use bare::{FirstComma, opens_bare};
 mod generic;
 mod shape;
 pub(super) mod shells;
@@ -482,6 +489,8 @@ mod tests_limits;
 
 #[cfg(test)]
 mod tests_images;
+#[cfg(test)]
+mod tests_inner;
 
 #[cfg(test)]
 mod tests_undo;

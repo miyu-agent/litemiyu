@@ -315,6 +315,7 @@ fn extra_name(settings: &Settings, extra: Extra) -> &[String; 2] {
     match extra {
         Extra::Presets => &settings.texts.presets.entry,
         Extra::Skills => &settings.texts.extras.skills,
+        Extra::Tools => &settings.texts.extras.tools_page,
         Extra::Mcp => &settings.texts.extras.mcp,
     }
 }

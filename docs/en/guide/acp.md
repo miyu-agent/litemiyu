@@ -46,21 +46,20 @@ Any editor that supports ACP and lets you add a custom agent works the same way:
 | Feature | Notes |
 |---|---|
 | Conversation | Answers and thinking are streamed |
-| Tool calls | Reading files, editing files and running commands each appear as a card |
-| Diffs | When a file is edited or written, the editor shows the change as a diff |
-| Answering questions | When the AI asks you a question, the editor shows a form; you can pick an option or write your own answer |
+| Tool calls | Each step of the AI appears as a card: running a command appears as a command card, and `view` appears as a file-reading card. Each LiteMiyu command the AI calls inside a command gets its own card after that command's card: `apply_patch` appears as a file-editing card, `history` as a search card, and other commands as plain cards |
+| Diffs | For files the AI changes with `apply_patch`, the card lists every file the patch touches (a renamed file under its new path) and shows each change as a diff; a new file shows entirely as added. A deleted file is only listed, because the patch does not contain its earlier content. Reopened sessions show the same. Files changed with the write and edit tools of earlier versions are still shown as diffs |
 | Cancelling | You can stop an answer halfway and keep talking afterwards |
 | Sessions | A thread is a LiteMiyu session, the same ones the full-screen interface uses: reopening the editor continues the last thread, and `/sessions` in the full-screen interface lists them too |
 | Several projects | With several projects open, each project's thread works in its own directory |
-| Switching models and effort | The editor shows a model selector that lists the models your configuration can use. When the model has effort levels to choose from, there is also an effort selector whose first entry is "Inherit default" |
+| Switching models and effort | The editor shows a model selector that lists the models your configuration can use. When the model has effort levels to choose from, there is also an effort selector whose first entry is "Default". Choosing "Default" in the editor affects only the current session and does not change the configuration file |
 | Deleting conversations | When the editor can delete conversations, deleting one deletes the LiteMiyu session. A session open in another window cannot be deleted |
 | Images | You can paste images into a thread. If the current model cannot see images, LiteMiyu handles them as described in [Models and providers](models.md) |
-| Context usage | LiteMiyu reports how much of the context is used and how large the window is; how it is shown is up to the editor |
+| Context usage and cost | LiteMiyu reports how much of the context is used and how large the window is. When the cost can be worked out it is reported too, and it is the same amount as the cost in the footer of the full-screen interface and in `session_usage`, including the summary requests of compactions and what subagents spent. When a session has spent money in more than one currency, only the amount in the current model's currency is reported. How it is shown is up to the editor |
 | Slash commands | `/compact` compacts the context (you may add what the summary should keep); `/clear` clears the context |
 | Loading long sessions in parts | A client that supports it can load only the latest turns of a long session and fetch earlier ones as you scroll up. When the editor does not ask for this, LiteMiyu loads the whole session as before. See "For client developers: loading in parts" below |
 | MCP servers configured in the editor | The editor hands its MCP servers to LiteMiyu, which uses them together with the MCP servers in its own configuration. See "MCP servers configured in the editor" below |
 
-When the editor answers the form for an AI question with `cancel`, LiteMiyu stops the turn on the spot and records that question as interrupted, so the AI takes no further step. To skip just that one question and let the AI carry on, answer with `decline` (any response other than `accept` and `cancel` counts as no answer, and the AI carries on).
+When the AI needs to ask you something, it asks in its reply, and you answer in the chat panel; LiteMiyu does not send the editor any forms. In earlier sessions, the questions the AI asked and your answers are shown as they were when you reopen them.
 
 Providers, skills, MCP servers, presets and other settings are still managed in the full-screen interface (run `litemiyu config`); threads in the editor use them.
 
@@ -69,7 +68,7 @@ Providers, skills, MCP servers, presets and other settings are still managed in 
 When a thread starts, the editor can hand the MCP servers in its own configuration to LiteMiyu (in Zed, `context_servers` in the settings). LiteMiyu connects to them and the AI can call their tools. You do not need to repeat them in LiteMiyu's configuration.
 
 - Two transports are supported: starting a command (stdio) and an HTTP URL. Servers that use the SSE transport are not supported.
-- A tool is named `mcp__<server>__<tool>`. The server name is derived from the name in the editor: letters become lowercase, and every character that is not a letter or a digit becomes `-`. For example, `My Tools` becomes `my-tools`.
+- The AI calls these servers' tools with the command `"$LITEMIYU_BIN" tool <server>.<tool>`, just like the servers in LiteMiyu's configuration; see [Skills and MCP](skills-mcp.md#mcp). The server name is derived from the name in the editor: letters become lowercase, and every character that is not a letter or a digit becomes `-`. For example, `My Tools` becomes `my-tools`.
 - If a server from the editor has the same name as one in LiteMiyu's configuration, the one in LiteMiyu's configuration is used.
 - Presets and switches apply to these servers as well. For example, a server is not used when the session's preset does not allow it.
 - The first time a server is used, LiteMiyu has to start it and fetch its tool list. If the list has not arrived when you send your first message, the server's tools become available from the next message.

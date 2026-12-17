@@ -1,6 +1,7 @@
 //! 预设页的测试，后一半：窗里说哪些在别处关着、以自带的为底新建、从对话里来、默认预设那一项（从 `settings/presets/tests.rs` 拆出来，500 行的门禁）。
 
 use super::*;
+use crate::compat::settings::presets::on;
 
 #[test]
 fn the_window_says_what_is_switched_off_elsewhere_and_what_no_longer_exists() {
@@ -43,7 +44,7 @@ fn the_window_says_what_is_switched_off_elsewhere_and_what_no_longer_exists() {
     let text = config(&paths);
     assert!(text.contains("[presets.web]\nunlisted = \"on\""), "{text}");
     assert!(
-        !text.contains("shell = true") && !text.contains("mcp-files = true"),
+        !text.contains("view = true") && !text.contains("mcp-files = true"),
         "{text}"
     );
     assert!(
@@ -95,7 +96,7 @@ fn the_window_says_what_is_switched_off_elsewhere_and_what_no_longer_exists() {
         .iter()
         .find(|pin| pin.name == "网页")
         .expect("改了名");
-    assert!(renamed.unlisted && renamed.on("shell") && renamed.on("mcp-files"));
+    assert!(renamed.unlisted && on(renamed, "view") && on(renamed, "mcp-files"));
     assert_eq!(
         settings
             .preset_form()
@@ -136,7 +137,7 @@ fn the_view_window_only_moves_and_closes() {
     settings.open_preset(PresetTarget::View("web".to_string()));
     let (form, _) = settings.preset_form().expect("开了窗");
     assert!(form.view && form.name == "web");
-    assert!(feature(&settings, "shell").on && !feature(&settings, "read").on);
+    assert!(feature(&settings, "view").on && !feature(&settings, "history").on);
     press(&mut settings, KeyCode::Down);
     let at = settings.preset_form().and_then(|(f, _)| f.at.clone());
     assert!(at.is_some(), "挪得了光标");

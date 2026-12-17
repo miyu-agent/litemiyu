@@ -99,6 +99,8 @@ impl Ctx {
                 paths: &self.paths,
                 model_after,
                 preset: &preset,
+                venue: self.venue.as_deref(),
+                mcp: None,
             },
         );
         match (facts, first) {

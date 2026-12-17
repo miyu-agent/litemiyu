@@ -53,7 +53,7 @@ pub fn run(start: Start) -> io::Result<ExitCode> {
     let table = crate::language::LanguageTable::builtin().map_err(io::Error::other)?;
     // `ui.language` 手动选了的照它（只读 `config.toml` 的这一项，`settings/startup.rs`）。
     let startup = settings::startup::read(&table, |name| std::env::var(name).ok());
-    let mut config = Config::load(&startup.language, true).map_err(io::Error::other)?;
+    let mut config = Config::load(&startup.language, startup.auto).map_err(io::Error::other)?;
     // 终端自己的几项（按键模式、时间线、明暗、铺底色……，`settings/prefs.rs`）：配置里写了的换上。
     settings::prefs::apply(&mut config, |key| startup.tui(key));
     // `--rescue`（阶段 3 的 P14）：备不好应急模式的说清缺什么就退出，不进全屏。
@@ -167,6 +167,7 @@ pub fn run(start: Start) -> io::Result<ExitCode> {
     app.typing.input.keep_history(input::Saved::at(history));
     // 还没开会话时底栏写默认的聊天模型：照上面已经读进来的 `config.toml`（`settings/startup.rs`）。应急模式照它备好的那一个。
     if rescue.is_none() {
+        app.link.default_effort.clone_from(&startup.effort);
         app.chat_configured(startup.chat.clone());
         app.link.default_preset.clone_from(&startup.preset);
     }

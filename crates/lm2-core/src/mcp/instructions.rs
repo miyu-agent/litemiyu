@@ -1,7 +1,8 @@
-//! MCP 服务交的说明放进系统提示的尾部（照旧程序 `mcp/instructions.rs`、旧内核 `policy/appended.rs`）：一个服务一段，外壳照
+//! MCP 服务交的说明（照旧程序 `mcp/instructions.rs`、旧内核 `policy/appended.rs`）：一个服务一段，外壳照
 //! `core/mcp/instructions.txt`。原文去掉首尾的空白再截到 [`APPEND_MAX`] 个字符；原文里出现外壳的结束标签的（大小写都算），那一处
-//! 的 `<` 写成 `\u003c`，伪造不出标签外的字。几段照服务名排（旧程序的键是 `mcp:<服务名>`），块和块之间空一行，接在系统提示的
-//! 最后。工具面上有这个服务的工具才带它的说明。
+//! 的 `<` 写成 `\u003c`，伪造不出标签外的字。几段照服务名排（旧程序的键是 `mcp:<服务名>`），工具面上有这个服务的工具才带
+//! 它的说明。SY-1（2026-12-13）起不接在系统提示后面：每一段是回合开始带的事实（`prompt/facts.rs`，变了才再交）；原来接在系统
+//! 提示后面的那一步（`appended`）删了。
 
 /// 一段最多几个字。
 pub const APPEND_MAX: usize = 4000;
@@ -23,17 +24,6 @@ pub fn block(service: &str, text: &str) -> String {
     format!("{opened}{}{tail}", guarded(&cut(text.trim())))
         .trim_end()
         .to_owned()
-}
-
-/// 系统提示 `base` 接上几段（照给的先后，调的一方照服务名排好），块和块之间空一行（同旧程序 `compose::system`）。
-#[optimize(size)]
-pub fn appended(base: &str, blocks: &[String]) -> String {
-    std::iter::once(base)
-        .chain(blocks.iter().map(String::as_str))
-        .map(str::trim_end)
-        .filter(|piece| !piece.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
 }
 
 /// 截到 [`APPEND_MAX`] 个字符。
@@ -79,16 +69,11 @@ mod tests {
     }
 
     #[test]
-    fn blocks_wrap_the_text_and_go_after_the_prompt() {
+    fn blocks_wrap_the_text() {
         let one = block("files", "  Read before you write.\n");
         assert_eq!(
             one,
             "<mcp-instructions server=\"files\">\nRead before you write.\n</mcp-instructions>"
         );
-        assert_eq!(
-            appended("Prompt.\n", std::slice::from_ref(&one)),
-            format!("Prompt.\n\n{one}")
-        );
-        assert_eq!(appended("Prompt.", &[]), "Prompt.");
     }
 }

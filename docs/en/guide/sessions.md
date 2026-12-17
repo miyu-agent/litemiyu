@@ -22,7 +22,7 @@ Every session uses one preset, and the preset decides which built-in tools, MCP 
 | Content added to the conversation automatically | Time, working directory, skill list, memory and so on | Only the prompt you wrote |
 | Good for | Getting work done | Just chatting with the model or asking questions |
 
-You can also define presets of your own, for example one that only turns on the `shell` and `jobs` tools, and choose it with `/new <preset>`, `litemiyu --preset <preset>` or `/preset`.
+You can also define presets of your own, for example one that only turns on the `apply_patch` and `jobs` commands, and choose it with `/new <preset>`, `litemiyu --preset <preset>` or `/preset`.
 
 A session that has already been talking can also switch to another preset on the spot with `/preset`; the new preset applies from the next message on. The session part of the sidebar always shows the preset of the current session. See [Presets](presets.md) for the details.
 

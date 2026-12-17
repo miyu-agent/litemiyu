@@ -23,7 +23,7 @@ mod redrawn;
 pub mod stacks;
 pub mod start;
 mod whole;
-pub use answers::served_by;
+pub use answers::{Stream, served_by, served_by_streams};
 pub use look::contains;
 pub use start::path_seen_by_commands;
 

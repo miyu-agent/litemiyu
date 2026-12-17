@@ -1,5 +1,5 @@
-//! 模型看过的文件记在 `Conn` 上（`step.rs` 的 `seen`，2026-11-28 帮手四十九）：接着记的和每次从头重建的一样，撤回、恢复撤回、换会话
-//! 都照得上。
+//! 一次调用从头到尾（`step.rs`）：「跑完了」先交、再写日志；删掉的工具（CT-3b）不跑，回一句改用什么。原来这里还测模型看过的文件
+//! 记在 `Conn` 上（`seen`，2026-11-28 帮手四十九），只为 `write`、`edit` 改之前核对，CT-3b 跟着删了。
 
 use std::path::{Path, PathBuf};
 
@@ -17,60 +17,18 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// 能收图片的模型（CT-7c 起看不了图、也没配转述的模型的会话不给 `view`）。
 fn conn(root: &Path) -> Conn {
     let model = Model {
         provider: "p".into(),
         name: "m".into(),
         base_url: "http://127.0.0.1:9".into(),
+        inputs: Some(vec!["text".into(), "image".into()]),
         ..Model::default()
     };
     Conn::new(&Paths::under(root), &model).expect("备得好")
 }
 
-fn read(id: &str, path: &str, hash: &str) -> Vec<u8> {
-    format!(r#"{{"k":"tool","id":"{id}","name":"read","ok":true,"output":"x","files":[["{path}","{hash}"]]}}"#)
-        .into_bytes()
-}
-
-#[test]
-fn files_kept_across_steps_match_a_fresh_rebuild() {
-    let root = scratch("seen");
-    let paths = Paths::under(&root);
-    let s = store::create(&paths.data.join("sessions"), "s1", &root, "p/m").expect("建得了");
-    let kept = conn(&root);
-    let fresh = |s: &store::Session| super::step::seen(&conn(&root), s);
-    s.append(&read("c1", "/w/a", "h1")).expect("写得进");
-    s.append(br#"{"k":"tool","id":"c2","name":"shell","ok":true,"output":"y"}"#)
-        .expect("写得进");
-    let first = super::step::seen(&kept, &s);
-    assert_eq!(first.get(Path::new("/w/a")), Some("h1"));
-    // 外面改了文件、她又读了一遍：后来的那一条盖掉先前的。
-    s.append(&read("c3", "/w/a", "h2")).expect("写得进");
-    s.append(&read("c4", "/w/b", "h3")).expect("写得进");
-    let second = super::step::seen(&kept, &s);
-    assert_eq!(second, fresh(&s));
-    assert_eq!(second.get(Path::new("/w/a")), Some("h2"));
-    // 撤掉后两条：照前面的。
-    s.log().skip(2, 4);
-    let undone = super::step::seen(&kept, &s);
-    assert_eq!(undone, fresh(&s));
-    assert_eq!(undone.get(Path::new("/w/a")), Some("h1"));
-    assert_eq!(undone.get(Path::new("/w/b")), None);
-    // 恢复撤回。
-    s.log().unskip(2, 4);
-    assert_eq!(super::step::seen(&kept, &s), second);
-    // 换了一个会话：从头重建。
-    let other = store::create(&paths.data.join("sessions"), "s2", &root, "p/m").expect("建得了");
-    other.append(&read("d1", "/w/c", "h9")).expect("写得进");
-    let elsewhere = super::step::seen(&kept, &other);
-    assert_eq!(elsewhere, fresh(&other));
-    assert_eq!(elsewhere.get(Path::new("/w/a")), None);
-    drop((s, other));
-    let _ = std::fs::remove_dir_all(root);
-}
-
-/// 「跑完了」把输出整份交出去（帮手五十八，2026-11-27，原来交的是借来的、界面再拷一份）：交的时候日志里还没有这一条（界面照
-/// 后面的推送认日志里有了它），交的就是随后写进日志的那一份输出。
 #[test]
 fn step_done_hands_over_the_output_before_it_is_logged() {
     let root = scratch("done");
@@ -81,10 +39,10 @@ fn step_done_hands_over_the_output_before_it_is_logged() {
     std::fs::write(&file, "甲\n乙\n").expect("写得进");
     let call = crate::openai::Call {
         id: "c1".into(),
-        name: "read".into(),
+        name: "view".into(),
         arguments: format!(r#"{{"path":"{}"}}"#, file.display()),
     };
-    assert!(conn.offered("read"), "出厂的那一套给了 read");
+    assert!(conn.offered("view"), "出厂的那一套给了 view");
     let before = s.len();
     let log = s.dir().to_path_buf();
     let lines = move || {
@@ -98,7 +56,7 @@ fn step_done_hands_over_the_output_before_it_is_logged() {
     };
     let mut handed = None;
     let cancel = super::Cancel::new();
-    super::step::one(&mut s, &conn, &root, &call, None, &cancel, &mut |e| {
+    super::step::one(&mut s, &conn, &root, &call, &cancel, &mut |e| {
         if let super::Event::StepDone { output, ok, .. } = e {
             handed = Some((ok, output, lines()));
         }
@@ -114,6 +72,119 @@ fn step_done_hands_over_the_output_before_it_is_logged() {
     let rec = crate::record::read::Record::parse(&line, false).expect("读得懂");
     assert_eq!(rec.output, output, "交的就是写进日志的那一份");
     assert!(output.contains('乙'));
+    drop(s);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// opencode 档案点名的占位 `read`（CT-3，`resources/models/profiles.toml`）：请求里留着，模型调了不跑，回一句读文件改用 `view`
+/// 或 shell 里的 `cat` 那几个。
+#[test]
+fn the_placeholder_read_is_not_run_and_points_to_view_or_cat() {
+    let root = scratch("placeholder");
+    let paths = Paths::under(&root);
+    let mut s = store::create(&paths.data.join("sessions"), "s1", &root, "p/m").expect("建得了");
+    let mut conn = conn(&root);
+    assert!(!conn.offered("read"), "出厂的那一套没有 read");
+    conn.compat.placeholders = vec!["read".into(), "shell".into()];
+    conn.set_effort(None);
+    assert!(conn.offered("read"), "占位的补上了");
+    let file = root.join("a.txt");
+    std::fs::write(&file, "甲\n").expect("写得进");
+    let call = crate::openai::Call {
+        id: "c1".into(),
+        name: "read".into(),
+        arguments: format!(r#"{{"file_path":"{}"}}"#, file.display()),
+    };
+    let mut handed = None;
+    let cancel = super::Cancel::new();
+    super::step::one(&mut s, &conn, &root, &call, &cancel, &mut |e| {
+        if let super::Event::StepDone { output, ok, .. } = e {
+            handed = Some((ok, output));
+        }
+    })
+    .expect("写得进日志");
+    let (ok, output) = handed.expect("交了「跑完了」");
+    assert!(!ok);
+    assert_eq!(
+        output,
+        include_str!("../../../../resources/core/tool-results/read-moved.txt")
+    );
+    drop(s);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// CT-3b：旧会话里模型又调了删掉的四件（`read`、`write`、`edit`、`ask_user`），工具面上没有它们也不报「没有这件工具」，回一句改用
+/// 什么（`resources/core/tool-results/*-moved.txt`），什么都不跑：文件没被写、没被改，日志里记的就是这一句。
+#[test]
+fn removed_tools_are_not_run_and_say_what_to_use_instead() {
+    let root = scratch("moved");
+    let paths = Paths::under(&root);
+    let mut s = store::create(&paths.data.join("sessions"), "s1", &root, "p/m").expect("建得了");
+    let conn = conn(&root);
+    let file = root.join("甲🙂.txt");
+    std::fs::write(&file, "原来的\r\n第二行😀").expect("写得进");
+    let path = file.display().to_string();
+    let cases = [
+        (
+            "read",
+            format!(r#"{{"file_path":"{path}"}}"#),
+            include_str!("../../../../resources/core/tool-results/read-moved.txt"),
+            "core/tool-results/read-moved",
+        ),
+        (
+            "write",
+            format!(r#"{{"file_path":"{path}","content":"新的"}}"#),
+            include_str!("../../../../resources/core/tool-results/write-moved.txt"),
+            "core/tool-results/write-moved",
+        ),
+        (
+            "edit",
+            format!(r#"{{"file_path":"{path}","old_string":"原来的","new_string":"改了"}}"#),
+            include_str!("../../../../resources/core/tool-results/edit-moved.txt"),
+            "core/tool-results/edit-moved",
+        ),
+        (
+            "ask_user",
+            r#"{"questions":[{"question":"用哪个？😀","options":[{"label":"甲"}]}]}"#.to_owned(),
+            include_str!("../../../../resources/core/tool-results/ask-user-moved.txt"),
+            "core/tool-results/ask-user-moved",
+        ),
+    ];
+    for (k, (name, arguments, wanted, key)) in cases.into_iter().enumerate() {
+        assert!(!conn.offered(name), "出厂的那一套没有 {name}");
+        let call = crate::openai::Call {
+            id: format!("c{k}"),
+            name: name.into(),
+            arguments,
+        };
+        let mut handed = None;
+        let cancel = super::Cancel::new();
+        let before = s.len();
+        super::step::one(&mut s, &conn, &root, &call, &cancel, &mut |e| {
+            if let super::Event::StepDone {
+                output, ok, said, ..
+            } = e
+            {
+                handed = Some((ok, output, said.map(|said| said.key)));
+            }
+        })
+        .expect("写得进日志");
+        let (ok, output, said) = handed.expect("交了「跑完了」");
+        assert_eq!(
+            (ok, output.as_str(), said),
+            (false, wanted, Some(key)),
+            "{name}"
+        );
+        let mut line = Vec::new();
+        s.read(before, &mut line).expect("读得回");
+        let rec = crate::record::read::Record::parse(&line, false).expect("读得懂");
+        assert_eq!((rec.name.as_str(), rec.output.as_str()), (name, wanted));
+    }
+    assert_eq!(
+        std::fs::read(&file).expect("读得了"),
+        "原来的\r\n第二行😀".as_bytes(),
+        "文件一个字节都没动"
+    );
     drop(s);
     let _ = std::fs::remove_dir_all(root);
 }

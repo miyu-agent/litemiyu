@@ -119,6 +119,45 @@ pub struct Shell {
     /// 命令的进程起来了（U-5：引擎在进程起来以后先推一次空的 `Push::ShellLive`）。起来了就算这一轮做了事：打断时照
     /// 「已中断」留下这一块，不撤回（`transcript/queue.rs` 的 `started_work`）。
     pub started: bool,
+    /// 命令跑着时经通道办的内层调用，照先后（CT-1d、CT-5）：同外层那一步的 [`super::Step::inner`]。
+    pub inner: Inner,
+}
+
+/// `!` 命令下面的内层调用（CT-5）：比较、哈希（按条缓存的行照它认变没变）只看画出来要用的几样：每一步的编号、名字、参数长度、
+/// 状态、结果那一句。
+#[derive(Debug, Clone, Default)]
+pub struct Inner(pub Vec<super::Step>);
+
+impl Inner {
+    fn key(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|s| match &s.kind {
+                super::StepKind::Tool {
+                    name,
+                    args,
+                    state,
+                    said,
+                    ..
+                } => format!("{:?}|{name}|{}|{state:?}|{said:?}", s.call_id, args.len()),
+                _ => String::new(),
+            })
+            .collect()
+    }
+}
+
+impl PartialEq for Inner {
+    fn eq(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+}
+
+impl Eq for Inner {}
+
+impl std::hash::Hash for Inner {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.key().hash(state);
+    }
 }
 
 impl Entry {

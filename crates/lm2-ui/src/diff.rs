@@ -148,6 +148,17 @@ pub fn counts(args: &crate::json::Value) -> Option<(usize, usize)> {
 /// 照参数比一遍，不经缓存（「文件修改」那一页在读日志的线程里比，`core/engine/readback.rs`）。
 #[optimize(size)]
 pub fn build(args: &crate::json::Value) -> Option<Diff> {
+    if let Some(hunks) = args[crate::transcript::inner::HUNKS].as_str() {
+        let op = args[crate::transcript::inner::OP].as_str();
+        let mut diff = hunks_of(hunks, op == Some("add"));
+        // 删掉的文件：补丁里没有原来的内容，没有差异的行；删了几行照执行时记下的（CT-7a3）。
+        if op == Some("delete")
+            && let Some(gone) = args[crate::transcript::inner::GONE].as_u64()
+        {
+            diff.removed = usize::try_from(gone).unwrap_or(usize::MAX);
+        }
+        return Some(diff);
+    }
     if let Some(content) = write_of(args) {
         return Some(compare("", content));
     }
@@ -169,6 +180,40 @@ pub fn build(args: &crate::json::Value) -> Option<Diff> {
             .extend(one.lines.into_iter().map(|l| Line { number: None, ..l }));
     }
     Some(out)
+}
+
+/// `apply_patch` 拆出来的一个文件（CT-5，`transcript/inner.rs`）：一行打头一个字，` ` 不变、`-` 删掉、`+` 加上，`@@` 是两块之间。
+/// 不知道在文件的第几行，不带行号；新建的文件全是加上的，同写入带行号。
+#[optimize(size)]
+fn hunks_of(hunks: &str, new_file: bool) -> Diff {
+    let mut out = Diff::default();
+    for line in hunks.lines() {
+        if line == "@@" {
+            out.lines.push(Line {
+                mark: Mark::Gap,
+                number: None,
+                text: String::new(),
+            });
+            continue;
+        }
+        let mut chars = line.chars();
+        let mark = match chars.next() {
+            Some('-') => Mark::Removed,
+            Some('+') => Mark::Added,
+            _ => Mark::Keep,
+        };
+        match mark {
+            Mark::Added => out.added += 1,
+            Mark::Removed => out.removed += 1,
+            _ => {}
+        }
+        out.lines.push(Line {
+            mark,
+            number: new_file.then_some(out.added),
+            text: chars.as_str().to_owned(),
+        });
+    }
+    out
 }
 
 #[cfg(test)]

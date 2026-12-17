@@ -1,6 +1,7 @@
 //! `shell`：跑命令。前台的合并标准输出和标准错误，超时杀掉，太长的只留开头和结尾；`run_in_background`、`watch` 的放到后台，
 //! 交给会话的后台任务表（阶段 3 P2，[`crate::jobs`]）：当场交回编号，结束了、出了行由表写进日志、叫醒会话。前台的到时不杀、
-//! 挪到后台接着跑（同旧程序施工 7-12，开头是 `sleep` 的照旧杀）；前台干等的（`sleep 30` 以上，`waiting.rs`）不跑（同旧程序 `waiting.rs`）。
+//! 挪到后台接着跑（同旧程序施工 7-12，开头是 `sleep` 的照旧杀）。前台的 `sleep` 不另外拦（CL-2 删了超过 30 秒不跑的那一道：
+//! 被拒以后模型换个写法照等，拆成几次短等只多几个请求；管住它的是提示词里的教法和这里的时限）。
 //! 没有后台任务表的（会话外面的调用）不放到后台。
 //!
 //! 每条命令在自己的会话里自成一组（[`alone`]，2026-11-27 帮手五十九：没有控制终端，抢不了我们的前台）：停下、超时、收拾后台
@@ -9,11 +10,11 @@
 //! `kill -9` 时它读到生命线的结尾、杀掉那一组，前台的命令跟着没。
 
 pub(crate) mod alone;
+pub(crate) mod binary;
 pub(super) mod checks;
 mod env;
 mod output;
 pub(crate) mod program;
-mod waiting;
 
 pub(crate) use output::Capture;
 
@@ -52,6 +53,22 @@ pub struct Port<'a> {
     pub wakeups: Option<&'a Arc<dyn crate::schedule::Wakeups>>,
     /// 另外告诉命令的几个环境变量（这一轮的模型、思考强度、会话日志的目录，旧程序 `env::told`，[`told`]）。
     pub told: &'a [(&'static str, String)],
+    /// 这个会话这时实际在用的思考强度（[`crate::turn::Conn::effort`]，没有的是 `None`）：派同一个模型的子代理跟它（CT-9i）。
+    pub effort: Option<&'a str>,
+    /// 通道（CT-1，[`crate::door`]）：交给命令的环境变量，前台跑着时办经通道来的调用的回调。
+    pub inner: Inner<'a>,
+}
+
+/// 办一次排着的经通道来的调用（`turn/inner.rs` 的 `serve`，外层被打断时内层的跟着停下）。办的时间算外层命令自己的时间（CT-9f2：
+/// 内层调用不再等子代理、不再等后台任务结束，外层的时限不再顺延）。
+pub type Serve<'a> = &'a dyn Fn();
+
+/// 通道的那两样（CT-1）：交给命令的环境变量（程序的位置、套接字、令牌，[`crate::door::Door::vars`]），前台跑着时轮询的每一圈
+/// 调的 [`Serve`]。没开通道的都是空的。
+#[derive(Clone, Copy, Default)]
+pub struct Inner<'a> {
+    pub vars: &'a [(&'static str, String)],
+    pub serve: Option<Serve<'a>>,
 }
 
 /// 照这一轮的模型 `model`、思考强度 `effort`（没有的写 `default`）、会话目录 `log`（只在内存里的会话没有）另外告诉命令的那几个
@@ -76,10 +93,15 @@ pub fn stop_jobs() -> usize {
 
 /// 照这台机器的 shell（[`program`]：有 bash 用 bash，没有的用 `sh`）跑 `text`，在 `cwd` 里、在新的会话里自成一组（[`alone`]，
 /// 起的时候用 [`alone::spawn`]）；环境照 [`env::passed`]（去掉像密钥的、LiteMiyu 自己的，阶段 3 的 P14），另设上 `told`（[`told`]）。
-pub(crate) fn command(text: &str, cwd: &Path, told: &[(&'static str, String)]) -> Command {
+pub(crate) fn command(
+    text: &str,
+    cwd: &Path,
+    told: &[(&'static str, String)],
+    vars: &[(&'static str, String)],
+) -> Command {
     let mut c = alone::command(program::this().command(text));
     env::apply(&mut c, std::env::vars_os());
-    c.envs(told.iter().map(|(k, v)| (k, v)));
+    c.envs(told.iter().chain(vars).map(|(k, v)| (k, v)));
     c.current_dir(cwd).stdin(Stdio::null());
     c
 }
@@ -113,7 +135,7 @@ fn background(text: &str, cwd: &Path, watch: bool, port: Option<&Port<'_>>, titl
     };
     match job::start(
         port.jobs,
-        command(text, cwd, port.told),
+        command(text, cwd, port.told, port.inner.vars),
         watch,
         (title, port.call),
     ) {
@@ -164,10 +186,16 @@ pub(crate) fn execute(
     stop: &dyn Fn() -> bool,
     adopt: Option<(&Port<'_>, &str)>,
     live: Option<&dyn Fn(&str)>,
+    inner: Inner<'_>,
 ) -> Result<Ran, Done> {
     let (reader, writer) = std::io::pipe().map_err(|e| spawn_failed(&e))?;
     let err = writer.try_clone().map_err(|e| spawn_failed(&e))?;
-    let mut spawning = command(text, cwd, adopt.map_or(&[], |(port, _)| port.told));
+    let mut spawning = command(
+        text,
+        cwd,
+        adopt.map_or(&[], |(port, _)| port.told),
+        inner.vars,
+    );
     spawning.stdout(writer).stderr(err);
     let mut child = match alone::spawn(&mut spawning) {
         Ok(child) => child,
@@ -241,6 +269,10 @@ pub(crate) fn execute(
                 break;
             }
             Ok(false) => {
+                // 经通道来的调用（CT-1）：办掉排着的。
+                if let Some(serve) = inner.serve {
+                    serve();
+                }
                 if let Some(live) = live
                     && shown.1.elapsed() >= LIVE_EVERY
                 {
@@ -290,37 +322,7 @@ fn reap(watch: Option<&mut std::process::Child>) {
     }
 }
 
-/// 不许前台干等的那一句（2026-11-28 帮手六十九）：哪一段、合起来多少秒、门槛多少，整条没跑；接着说什么会叫醒她，照这个会话
-/// 收不收得到别的会话发来的话（[`crate::peers::desk::Desk::hears`]）。
-fn no_sleep(waited: &waiting::Waited, port: Option<&Port<'_>>) -> String {
-    let limit = waiting::seconds(waiting::SHORTEST);
-    let said = match waited.length {
-        Some(length) => crate::jobs::render::fill(
-            line_text!("no-sleep.txt").trim_end(),
-            &[
-                ("segment", &waited.segment),
-                ("seconds", &waiting::seconds(length)),
-                ("limit", &limit),
-            ],
-        ),
-        None => crate::jobs::render::fill(
-            line_text!("no-sleep-unknown.txt").trim_end(),
-            &[("segment", &waited.segment), ("limit", &limit)],
-        ),
-    };
-    let wake = match port.and_then(|p| p.desk).is_some_and(|d| d.hears) {
-        true => line_text!("no-sleep-wake.txt"),
-        false => line_text!("no-sleep-wake-jobs.txt"),
-    };
-    // 有 `jobs output` 的 `wait`（帮手六十九的乙）：另说一句怎么等。
-    let wait = crate::jobs::render::fill(
-        line_text!("no-sleep-jobs-wait.txt"),
-        &[("max", &super::jobs::WAIT_MAX.to_string())],
-    );
-    format!("{said} {} {wait}", wake.trim_end())
-}
-
-/// 参数里的 `timeout`：没写、写 0 的照默认，最多 [`SHELL_MAX`]（同旧程序 `waiting::limit`）。
+/// 参数里的 `timeout`：没写、写 0 的照默认，最多 [`SHELL_MAX`]（同旧程序的 `limit`）。
 fn limit(timeout: Option<u64>) -> u64 {
     match timeout {
         None | Some(0) => SHELL_TIMEOUT,
@@ -358,21 +360,15 @@ pub(super) fn run(
     if args.flag("run_in_background") || watch {
         return Ok(background(text, cwd, watch, port, title));
     }
-    // 前台干等的不跑：后台任务办完会自己回报。
-    if let Some(waited) = waiting::waiting(text) {
-        return Err(super::failed(
-            no_sleep(&waited, port),
-            said("shell/no-sleep", &[]),
-        ));
-    }
     // 写成字符串的数旧内核先修正成数（`checks.rs`）。
     let timeout = limit(
         args.num("timeout")
             .or_else(|| args.str("timeout").and_then(|t| t.parse().ok())),
     );
     // 有后台的到时挪过去；开头是 `sleep` 的照旧杀：等着本来就是它要做的。
-    let adopt = port.filter(|_| !waiting::sleeps(text)).map(|p| (p, title));
-    let ran = execute(text, cwd, Some(timeout), stop, adopt, None)?;
+    let adopt = port.filter(|_| !sleeps(text)).map(|p| (p, title));
+    let inner = port.map(|p| p.inner).unwrap_or_default();
+    let ran = execute(text, cwd, Some(timeout), stop, adopt, None, inner)?;
     if let Some(id) = ran.moved {
         let output = crate::jobs::render::fill(line_text!("started.txt"), &[("job", &id)]);
         return Ok(super::ok(output, said("shell/moved", &[("job", id)])));
@@ -430,6 +426,11 @@ pub(super) fn run(
         said: Some(said),
         ..Done::default()
     })
+}
+
+/// 开头是 `sleep` 的（照 Claude Code）：到时照旧杀，不挪到后台（施工 7-12）。
+fn sleeps(command: &str) -> bool {
+    command.split_whitespace().next() == Some("sleep")
 }
 
 /// 给人看的秒数（同旧程序 `basesystem/shell.rs` 的 `seconds`，C-10）：整秒的写整数，不是整秒的写一位小数（`1500` 写 `1.5`，不截成

@@ -11,6 +11,7 @@
 //!   数），`revert` 另记那一轮的编号 `turn`（[`marks`]）。
 //! - `end`：一轮结束了（阶段 2 块二）：`reason`，出错的另有 `class`、`error`。
 //! - `ask`、`answer`：问人确认、模型问人，问了、答了（阶段 3，[`asking`]）。
+//! - `spent`：不进对话的一次请求花掉的 `usage`、`model`（SU-1，[`spent`]）。
 //!
 //! 阶段 2 块二起每条另记时刻 `at` 和重开会话时画要的几格（[`write`] 的模块文档）；读回来给界面画用 [`read`]。
 //!
@@ -21,6 +22,7 @@ use std::io::{self, Write};
 
 mod asking;
 pub mod chat;
+mod inner;
 mod marks;
 mod pasted;
 pub mod read;
@@ -34,7 +36,8 @@ use lm2_json::Error;
 use crate::drivers::Media;
 use lm2_json::raw::{elements, fields};
 
-pub use asking::{answer, ask};
+pub use asking::{ASK_USER, Choice, Question, Response, answer, ask, questions};
+pub use inner::{inner_pieces, is_inner};
 pub use marks::{
     Compaction, Mark, compact, effort, mark_of, model, revert, revert_by, skip_of, unrevert,
     withdraw,
@@ -45,7 +48,7 @@ use tool::tool_content;
 pub use tool::{tool_files, tool_images, tool_output_words};
 pub(crate) use write::assistant_cut;
 pub use write::{
-    Timing, assistant, assistant_timed, end, end_paused, looped, peer_idle, shell, tool,
+    Timing, assistant, assistant_timed, end, end_paused, looped, peer_idle, shell, spent, tool,
     tool_pieces, tool_said, tool_with, user, user_by, user_cli, user_from, user_told, user_with,
     user_woke,
 };
@@ -97,27 +100,6 @@ pub const RESTARTED: &str = "restarted";
 
 /// 一个换行（JSON 字符串的原文）：几块字并成一段时，前一块不以换行结尾的中间接一个（旧程序 `drivers/media.rs` 的 `join`）。
 pub(crate) const NEWLINE: &[u8] = br#""\n""#;
-
-/// 几块字（JSON 字符串的原文）并成一段的一条 user 消息，中间照 [`NEWLINE`] 接。
-pub fn user_message_joined(parts: &[&[u8]], out: &mut dyn Write) -> io::Result<()> {
-    let mut all: Vec<&[u8]> = Vec::with_capacity(parts.len() * 2);
-    for (i, p) in parts.iter().enumerate() {
-        if i > 0 && !ends_with_newline(parts[i - 1]) {
-            all.push(NEWLINE);
-        }
-        all.push(p);
-    }
-    out.write_all(br#"{"role":"user","content":"#)?;
-    joined(out, &all)?;
-    out.write_all(b"}")
-}
-
-/// 只有一段字的一条 user 消息：`text` 是 JSON 字符串的原文（带引号）。
-pub fn user_message(text: &[u8], out: &mut dyn Write) -> io::Result<()> {
-    out.write_all(br#"{"role":"user","content":"#)?;
-    out.write_all(text)?;
-    out.write_all(b"}")
-}
 
 /// 把一条记录（原文）写成 OpenAI Chat 的一条消息，交回里面有几次工具调用（拼请求时照它认出后面跟着几条工具结果）。
 pub fn openai_chat(line: &[u8], media: &Media<'_>, out: &mut dyn Write) -> io::Result<usize> {
@@ -291,24 +273,6 @@ pub fn openai_chat_around(
             "日志里有一条认不出种类的记录",
         )),
     }
-}
-
-/// 一条回答里有几次工具调用（拼请求时照它认出后面跟着几条工具结果）；不是回答的、读不懂的是 0。
-pub fn call_count(line: &[u8]) -> usize {
-    if !line.starts_with(br#"{"k":"assistant""#) {
-        return 0;
-    }
-    let mut count = 0;
-    let _ = fields(line, &mut |key, v| {
-        if key == "calls" {
-            elements(v, &mut |_| {
-                count += 1;
-                Ok(())
-            })?;
-        }
-        Ok(())
-    });
-    count
 }
 
 /// 一条回答记下的「这一次请求带上了日志的前几行」（[`Timing::seen`]）；不是回答的、没记的是 `None`。

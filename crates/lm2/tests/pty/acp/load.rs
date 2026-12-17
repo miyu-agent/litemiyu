@@ -9,7 +9,7 @@ use crate::replies::{calls, says};
 #[test]
 fn loading_a_session_replays_it_in_order_and_the_talk_goes_on() {
     let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"notes.txt"}"#)),
+        stream(calls("view", r#"{"path":"notes.txt"}"#)),
         stream(says(&["笔记里写着 hello。"])),
         stream(says(&["还是 hello。"])),
     ]);
@@ -92,134 +92,27 @@ fn loading_a_session_replays_it_in_order_and_the_talk_goes_on() {
     assert_eq!(editor.close(), Some(0));
 }
 
-/// 模型问两道题（一道单选、一道自己写），再说一句。
-fn ask_then_say() -> Vec<lm2_testkit::Reply> {
-    let asked = r#"{"questions":[{"question":"用哪种颜色？","header":"颜色","options":[{"label":"紫色"},{"label":"绿色"}]},{"question":"叫什么名字？"}]}"#;
-    vec![stream(calls("ask_user", asked)), stream(says(&["好。"]))]
-}
-
-#[test]
-fn questions_become_a_form_when_the_editor_can_show_one() {
-    let server = serve(ask_then_say());
-    let home = Home::new(Some(&server.base_url));
-    let mut editor = Editor::start(&home);
-    let id = editor.request(
-        "initialize",
-        json!({"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}),
-    );
-    editor.answer(id);
-    let id = editor.request(
-        "session/new",
-        json!({"cwd": home.work.display().to_string(), "mcpServers": []}),
-    );
-    let session = editor.answer(id)["result"]["sessionId"]
-        .as_str()
-        .expect("有会话编号")
-        .to_string();
-    let id = editor.request("session/prompt", prompt(&session, "问我"));
-    let asked = editor.asked("elicitation/create");
-    let params = &asked["params"];
-    assert_eq!(params["sessionId"], session.as_str());
-    assert_eq!(params["mode"], "form");
-    assert_eq!(params["message"], "请回答下面几个问题");
-    let fields = &params["requestedSchema"]["properties"];
-    assert_eq!(fields["q1"]["enum"], json!(["紫色", "绿色"]), "{asked}");
-    assert_eq!(fields["q1"]["title"], "颜色");
-    assert_eq!(fields["q1"]["description"], "用哪种颜色？");
-    assert_eq!(fields["q1_other"]["type"], "string", "有选项的也能自己写");
-    assert_eq!(fields["q2"]["type"], "string");
-    assert!(fields["q2"].get("enum").is_none() && fields.get("q2_other").is_none());
-    editor.write(&json!({
-        "jsonrpc": "2.0",
-        "id": asked["id"],
-        "result": {"action": "accept", "content": {"q1": "紫色", "q2": "小明"}}
-    }));
-    let done = editor.answer(id);
-    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
-    let talks = server.talks();
-    assert!(
-        talks[1].contains("紫色") && talks[1].contains("小明"),
-        "答的交回给模型：{}",
-        talks[1]
-    );
-    assert_eq!(editor.close(), Some(0));
-}
-
-#[test]
-fn questions_go_unanswered_when_the_editor_has_no_forms_or_the_form_is_declined() {
-    // 编辑器没说能弹表单：不发 elicitation/create，每道题都不答，这一轮照常结束。
-    let server = serve(ask_then_say());
-    let home = Home::new(Some(&server.base_url));
-    let mut editor = Editor::start(&home);
-    let session = editor.session(&home);
-    let id = editor.request("session/prompt", prompt(&session, "问我"));
-    let done = editor.answer(id);
-    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
-    assert!(
-        editor
-            .seen
-            .iter()
-            .all(|seen| seen["method"] != "elicitation/create"),
-        "没说能弹的不发"
-    );
-    assert!(!server.talks()[1].contains("小明"));
-    assert_eq!(editor.close(), Some(0));
-    // 能弹、人关掉了：也照没答交，不卡住。
-    let server = serve(ask_then_say());
-    let home = Home::new(Some(&server.base_url));
-    let mut editor = Editor::start(&home);
-    let id = editor.request(
-        "initialize",
-        json!({"protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}}}),
-    );
-    editor.answer(id);
-    let id = editor.request(
-        "session/new",
-        json!({"cwd": home.work.display().to_string(), "mcpServers": []}),
-    );
-    let session = editor.answer(id)["result"]["sessionId"]
-        .as_str()
-        .expect("有会话编号")
-        .to_string();
-    let id = editor.request("session/prompt", prompt(&session, "问我"));
-    let asked = editor.asked("elicitation/create");
-    editor.write(&json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"action": "decline"}}));
-    let done = editor.answer(id);
-    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
-    assert_eq!(editor.close(), Some(0));
-}
-
+/// CT-3a 起模型没有原生的 `read`、`edit`、`write`（读文件用 `view` 或 shell，改文件走 `litemiyu tool apply_patch`，ACP 照内层调用
+/// 报归 CT-5）：这里载入改前的程序照原来这一条真跑出来的会话（`old_files.rs` 的 [`crate::old_files::ACP`]：`read`、`edit`、
+/// `write` 各一步），验重放时报的位置、对比照原样。
 #[test]
 fn file_tools_report_the_file_and_edits_report_the_change() {
-    let edit = r#"{"file_path":"notes.txt","edits":[{"old_string":"hello","new_string":"world"}]}"#;
-    let write = r#"{"file_path":"new.txt","content":"abc\n"}"#;
-    let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"notes.txt"}"#)),
-        stream(calls("edit", edit)),
-        stream(calls("write", write)),
-        stream(says(&["改好了。"])),
-    ]);
+    let server = serve(vec![]);
     let home = Home::new(Some(&server.base_url));
-    std::fs::write(home.work.join("notes.txt"), "hello\n").expect("写得进");
+    // 旧会话跑完时工作目录里留下的那两个文件。
+    std::fs::write(home.work.join("notes.txt"), "world\n").expect("写得进");
+    std::fs::write(home.work.join("new.txt"), "abc\n").expect("写得进");
+    crate::old_files::ACP.place(&home);
     let mut editor = Editor::start(&home);
-    let session = editor.session(&home);
-    let id = editor.request("session/prompt", prompt(&session, "把 hello 改成 world"));
-    // 改文件、写文件要不要确认照会话的权限走：问了的都允许这一次。
-    let done = loop {
-        let value = editor.read();
-        if value["method"] == "session/request_permission" {
-            editor.write(&json!({
-                "jsonrpc": "2.0",
-                "id": value["id"],
-                "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}}
-            }));
-        } else if value.get("method").is_none() && value["id"] == id {
-            break value;
-        } else {
-            editor.seen.push(value);
-        }
-    };
-    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    let id = editor.request("initialize", json!({"protocolVersion": 1}));
+    editor.answer(id);
+    let cwd = home.work.display().to_string();
+    let id = editor.request(
+        "session/load",
+        json!({"sessionId": crate::old_files::ACP.id, "cwd": cwd, "mcpServers": []}),
+    );
+    let loaded = editor.answer(id);
+    assert!(loaded.get("error").is_none(), "{loaded}");
     let work = home.work.canonicalize().expect("在");
     let notes = work.join("notes.txt").display().to_string();
     let fresh = work.join("new.txt").display().to_string();
@@ -258,9 +151,6 @@ fn file_tools_report_the_file_and_edits_report_the_change() {
         .expect("改的那一步有收尾");
     assert_eq!(edited["status"], "completed", "{updates:?}");
     assert!(edited.get("content").is_none(), "{edited}");
-    assert_eq!(
-        std::fs::read_to_string(home.work.join("notes.txt")).expect("读得出"),
-        "world\n"
-    );
+    assert!(server.talks().is_empty(), "载入不发请求");
     assert_eq!(editor.close(), Some(0));
 }

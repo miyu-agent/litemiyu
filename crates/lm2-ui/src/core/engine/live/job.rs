@@ -5,6 +5,14 @@ use std::path::PathBuf;
 
 use lm2_core::setup;
 
+/// `/edit` 编辑过的那一句（RI-1）：字、附的图（存好了的）、收成块的粘贴，同 [`Job::Say`]。
+#[derive(Debug, Default)]
+pub(in crate::core::engine) struct Edited {
+    pub text: String,
+    pub images: Vec<lm2_core::drivers::media::Image>,
+    pub pasted: Vec<(usize, usize, String)>,
+}
+
 /// 交给会话线程的事，照先后办。
 pub(in crate::core::engine) enum Job {
     /// 看看有没有排着、还没被听到的话：有就开一轮（说的话引擎线程已经落了盘）。
@@ -26,7 +34,7 @@ pub(in crate::core::engine) enum Job {
     /// 恢复最近一次撤回（`/restore`，阶段 2 块三）。
     Unrevert,
     /// 重做最后一轮（`/redo`、`/edit`：给了的是编辑过的那一句）。
-    Redo(Option<String>),
+    Redo(Option<Edited>),
     /// 清空上下文（`/clear`）。
     Clear,
     /// 现在就压缩（`/compact`，带着人附的要求）。

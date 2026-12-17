@@ -19,6 +19,8 @@ fn frame<'a>(system: &'a str, tools: Option<&'a str>) -> Frame<'a> {
         max_output: None,
         temperature: None,
         thinks: false,
+        stale_upto: None,
+        drop_thinking: false,
     }
 }
 

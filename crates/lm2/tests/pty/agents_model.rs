@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use crate::replies::{calls, says};
+use crate::replies::{says, spawns};
 use crate::support::{Options, Session, served_by};
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -35,10 +35,7 @@ fn answer(body: &str) -> String {
     if body.contains("\"tool_call_id\"") {
         return says(&["派出去了。"]);
     }
-    calls(
-        "subagent",
-        r#"{"description":"Look","prompt":"Say done：看一眼 🐢"}"#,
-    )
+    spawns(r#"{"description":"Look","prompt":"Say done：看一眼 🐢"}"#)
 }
 
 #[test]

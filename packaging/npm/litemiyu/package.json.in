@@ -21,7 +21,7 @@
     "bin/litemiyu",
     "lib/platform.js",
     "install.js",
-    "share/litemiyu/skills"
+    "share/litemiyu/tools"
   ],
   "os": [
     "linux",

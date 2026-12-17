@@ -145,7 +145,7 @@ impl Laid {
         Self::concat(&[a, b])
     }
 
-    /// 几块照先后接成一块（流完的回答把流的时候排好的几块和最后一截接起来，`live_rows.rs` 的 `settle`）。样子表照接上的先后
+    /// 几块照先后接成一块（不长的回答流完时把流的时候排好的几块和最后一截接起来，`live_rows.rs` 的 `settle`）。样子表照接上的先后
     /// 去重（同 [`Looks::of`] 头一次见到才记），所以接出来的和把这些行一口气装成一块的每一样都一样，连样子的编号也一样。
     pub fn concat(parts: &[&Self]) -> Self {
         let total = |f: fn(&Self) -> usize| parts.iter().map(|p| f(p)).sum::<usize>();

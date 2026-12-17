@@ -469,6 +469,8 @@ impl App {
             .find(|listed| listed.id.as_str() == session)
             .map(|listed| std::path::PathBuf::from(&listed.cwd))
             .filter(|dir| dir.is_dir());
+        // 经命令改的文件照它写路径（CT-9d）。
+        self.talk.transcript.workdir.clone_from(&self.talk.workdir);
         self.talk.recent.stale = true;
         self.link.human = crate::human::Human::load(self.config.language.code());
         self.talk

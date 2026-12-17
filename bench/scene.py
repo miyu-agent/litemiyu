@@ -323,6 +323,10 @@ def binary_info(path):
 
 import re  # noqa: E402
 
+# 派子代理的那条后台命令结束的回报（CT-3 起子代理经后台的 `tool agent` 派）：标题是 `派k个子代理` 交代的「子任务<窗口>-<i>」。
+# 报告长的，回报里只留命令输出的最后一截，`<subagent-report` 那一行可能截掉了，所以照标题认。
+AGENT_ENDED = re.compile(r'<command-ended [^>]*title="子任务\d+-\d+"')
+
 PAD = re.compile(r"垫到(\d+)")
 WALK = re.compile(r"走到(\d+)")
 STREAM = re.compile(r"流式(\d+)")
@@ -355,15 +359,17 @@ def markdown(rng, tokens):
 class Talk:
     """照最后一条用户的话回：
 
-    - `垫到N`：上下文（请求体字节数 ÷ 4）不到 N 个 token 的，调一次 `read` 读一个大文件（读到差不多正好够的行数），够了回
+    - `垫到N`：上下文（请求体字节数 ÷ 4）不到 N 个 token 的，调一次 `view` 看一个大文件（读到差不多正好够的行数），够了回
       「垫好了」。
     - `走到N`：一步读一段大文件（约 `grow` 个 token），接着 `tiny` 步只读一个一行的小文件，到 N 为止回「走到了」：自身开销那一项
       每一步的工具都几乎不花时间。
     - `第n轮：`：照 `realuse.Plan` 那一轮（想、调 1～4 回工具、写一段回答）。
     - `流式N`：一段 N 个 token 的 Markdown，每 `1/rate` 秒一段。
-    - `派k个子代理`：一步并排 k 个 `subagent` 调用（标题、交代写「子任务<窗口>-<i>」），拿到结果回「派出去了」；回报
-      （`<subagent-report`）来了回「看到回报了」。
-    - 子会话（系统提示带 `CHILD`）：照交代做 `child_steps` 步，每步读一段大文件、跑一条 `grep`，每步回以前等 `child_delay` 秒，
+    - `派k个子代理`：一步并排 k 条放到后台的 `shell` 命令，各跑一次 `tool agent`（标题、交代写「子任务<窗口>-<i>」），拿到结果
+      回「派出去了」；后台命令跑完、带着回报（`<subagent-report`，长的报告这一行会被截掉，另照命令结束的回报里的标题认，
+      [`AGENT_ENDED`]）叫醒的回「看到回报了」（2026-12-14 CT-3d：原来是原生的
+      `subagent` 调用，CT-3 起子代理只经命令派）。
+    - 子会话（系统提示带 `CHILD`）：照交代做 `child_steps` 步，每步 `view` 一段大文件、跑一条 `grep`，每步回以前等 `child_delay` 秒，
       最后回一句报告。
     - 别的（「你好」这类）：回一句话。
     回过的每一次记在 `server.state["tags"]` 里（(种类, 数)），等的一方照它认。"""
@@ -414,14 +420,14 @@ class Talk:
                     pieces = markdown(rng, self.child_tokens)
                     third = len(pieces) // 3
                     said_ev = [{"reasoning_content": p} for p in pieces[:third]] + text(pieces[third:])
-                read = {"file_path": path} if self.child_lines <= 1 else {"file_path": path, "offset": 1 + (k * 97) % 1000, "limit": self.child_lines}
-                return Reply(said_ev + calls([(f"c{k}a", "read", read),
+                read = {"path": path} if self.child_lines <= 1 else {"path": path, "offset": 1 + (k * 97) % 1000, "limit": self.child_lines}
+                return Reply(said_ev + calls([(f"c{k}a", "view", read),
                                     (f"c{k}b", "shell", {"command": grep, "description": "find"})]),
                              finish="tool_calls", delay=self.child_delay, gap=self.child_gap)
             tags.append(("child", m.group(0) if m else ""))
             report = text(markdown(rng, self.child_tokens)) if self.child_tokens else text(realuse.pieces("报告：" + realuse.chinese(rng, 200), rng))
             return Reply(report, delay=self.child_delay, gap=self.child_gap)
-        if REPORT in said.encode():
+        if REPORT in said.encode() or AGENT_ENDED.search(said):
             tags.append(("report", 0))
             return Reply(text(["看到", "回报了。"]))
         m = PAD.search(said)
@@ -431,8 +437,8 @@ class Talk:
                 path, k = self.next_big()
                 need = (target - tokens) * 4
                 lines = max(1, min(2000, need // 110 + 1))
-                args = {"file_path": path} if lines >= 2000 else {"file_path": path, "offset": 1, "limit": lines}
-                return Reply(calls([(f"p{k}", "read", args)]), finish="tool_calls")
+                args = {"path": path} if lines >= 2000 else {"path": path, "offset": 1, "limit": lines}
+                return Reply(calls([(f"p{k}", "view", args)]), finish="tool_calls")
             tags.append(("padded", target))
             return Reply(text(["垫好了", f"，{tokens} 个 token。"]))
         m = WALK.search(said)
@@ -441,10 +447,10 @@ class Talk:
             if tokens < target:
                 path, k = self.next_big()
                 if self.tiny and steps % (self.tiny + 1) != 0:
-                    return Reply(calls([(f"w{k}", "read", {"file_path": os.path.join(self.project, "tiny.txt")})]),
+                    return Reply(calls([(f"w{k}", "view", {"path": os.path.join(self.project, "tiny.txt")})]),
                                  finish="tool_calls")
                 lines = max(1, min(2000, self.grow * 4 // 110))
-                return Reply(calls([(f"w{k}", "read", {"file_path": path, "offset": 1, "limit": lines})]), finish="tool_calls")
+                return Reply(calls([(f"w{k}", "view", {"path": path, "offset": 1, "limit": lines})]), finish="tool_calls")
             tags.append(("walked", target))
             return Reply(text(["走到了", f"，{tokens} 个 token。"]))
         m = STREAM.search(said)
@@ -456,9 +462,11 @@ class Talk:
         if m:
             k = int(m.group(1))
             if steps == 0:
-                orders = [(f"s{self.window}_{i}", "subagent",
-                           {"description": f"子任务{self.window}-{i}",
-                            "prompt": f"子任务{self.window}-{i}：读一读项目里的日志，找出和 {rng.choice(realuse.WORDS)} 有关的行，写一份报告。"})
+                orders = [(f"s{self.window}_{i}", "shell",
+                           {"command": fake_model.tool_command(
+                               "agent", "--description", f"子任务{self.window}-{i}",
+                               f"子任务{self.window}-{i}：读一读项目里的日志，找出和 {rng.choice(realuse.WORDS)} 有关的行，写一份报告。"),
+                            "description": f"子任务{self.window}-{i}", "run_in_background": True})
                           for i in range(k)]
                 return Reply(calls(orders), finish="tool_calls")
             tags.append(("spawned", k))

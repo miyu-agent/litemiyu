@@ -144,8 +144,14 @@ fn row(
 pub(super) fn efforts(paths: &Paths, reference: Option<String>) -> (String, Vec<String>) {
     let doc = setup::config(paths).ok().flatten().unwrap_or_default();
     let reference = reference.or_else(|| default_chat(&doc)).unwrap_or_default();
-    let levels = setup::resolve(paths, &doc, &reference)
-        .map(|m| models::facts(&paths.cache, &m).levels)
-        .unwrap_or_default();
-    (reference, levels)
+    match setup::resolve(paths, &doc, &reference) {
+        Ok(m) => {
+            let resolved = match !m.provider.is_empty() && !m.name.is_empty() {
+                true => format!("{}/{}", m.provider, m.name),
+                false => reference,
+            };
+            (resolved, models::facts(&paths.cache, &m).levels)
+        }
+        Err(_) => (reference, Vec::new()),
+    }
 }

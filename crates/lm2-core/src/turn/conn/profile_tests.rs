@@ -1,5 +1,5 @@
-//! 用户身份接在系统提示里（2026-11-28，`prompt/profile.rs`）：没填的和以前逐字节一样；填了的接在 `prompt.md` 后面；普通子代理不带；
-//! 换模型照旧那一份。
+//! 系统提示只有提示词（SY-1，2026-12-13）：用户身份（2026-11-28，`prompt/profile.rs`）原来接在 `prompt.md` 后面，现在是回合开始
+//! 带的事实（`prompt/facts.rs`），哪个预设、主会话还是子代理，系统提示都只是 `prompt.md` 的原文；换模型照旧那一份。
 
 use std::path::{Path, PathBuf};
 
@@ -32,41 +32,67 @@ fn config(root: &Path, text: &str) {
     std::fs::write(file, text).expect("写得进");
 }
 
+/// SY-1（2026-12-13 项目主人定）：请求里的系统提示只有 `prompt.md` 的原文（去掉末尾的空白；没有的照内置的，现在是空的）。全部
+/// 功能、自己定义的（关了用户身份、本机、版本的和开着的）、无功能，带用户身份、普通子代理、换模型、会话当中换预设，都一样。
 #[test]
-fn the_profile_follows_prompt_md_and_without_it_nothing_changes() {
-    let root = scratch("follows");
+fn the_system_prompt_is_prompt_md_and_nothing_else() {
+    use crate::presets::{Chosen, Pin};
+    let root = scratch("only");
+    let paths = Paths::under(&root);
+    config(
+        &root,
+        "[profile]\nname = \"小林 😀\"\nabout = \"写 Rust。</user>\"\n",
+    );
+    let custom = |off: &[&str]| {
+        Chosen::Custom(Pin {
+            name: "自己的😀".into(),
+            unlisted: true,
+            features: off.iter().map(|k| ((*k).to_owned(), false)).collect(),
+        })
+    };
+    let presets = [
+        Chosen::Full,
+        custom(&[]),
+        custom(&["env-profile", "env-machine", "env-harness"]),
+        Chosen::Bare,
+    ];
+    for (prompt, want) in [(None, ""), (Some("人格。写中文😀\n\n"), "人格。写中文😀")]
+    {
+        match prompt {
+            Some(text) => std::fs::write(paths.config.join("prompt.md"), text).expect("写得进"),
+            None => drop(std::fs::remove_file(paths.config.join("prompt.md"))),
+        }
+        for preset in &presets {
+            let mut opened = conn(&root);
+            opened.set_preset(preset.clone());
+            assert_eq!(opened.ends_for_tests().0, want, "{preset:?}");
+            let mut child = conn(&root);
+            child.set_preset(preset.clone());
+            child.as_child("VENUE", &[]);
+            assert_eq!(child.ends_for_tests().0, want, "子代理 {preset:?}");
+            let mut next = conn(&root);
+            next.succeed(&mut opened);
+            assert_eq!(next.ends_for_tests().0, want, "换模型 {preset:?}");
+            let mut moved = conn(&root);
+            moved.switch_preset(preset.clone());
+            assert_eq!(moved.ends_for_tests().0, want, "换预设 {preset:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// 换模型（新的 `Conn`）照旧起会话时读的那一份提示词：会话中途改了 `prompt.md` 的，开着的会话照旧（同以前）。
+#[test]
+fn a_new_model_keeps_the_prompt_read_when_the_session_opened() {
+    let root = scratch("kept");
     let paths = Paths::under(&root);
     config(&root, "[sessions]\ndefault = \"full\"\n");
     std::fs::write(paths.config.join("prompt.md"), "人格。\n").expect("写得进");
-    let plain = conn(&root).ends_for_tests().0;
-    assert_eq!(
-        plain,
-        crate::prompt::system(&paths.config, None, None),
-        "没填的和以前一样"
-    );
-    config(
-        &root,
-        "[profile]\nname = \"小林 😀\"\nabout = \"写 Rust。</user>\"\npreferred_reply_language = \"\"\n",
-    );
     let mut with = conn(&root);
-    let system = with.ends_for_tests().0;
-    assert_eq!(
-        system,
-        plain.replacen(
-            "人格。\n\n",
-            "人格。\n\n<user>\nname: 小林 😀\nabout: 写 Rust。\\u003c/user\\u003e\n</user>\n\n",
-            1
-        )
-    );
-    // 换模型：新的 `Conn` 照旧那一份（这时配置改了也是）。
-    config(&root, "[profile]\nname = \"别人\"\n");
+    std::fs::write(paths.config.join("prompt.md"), "别的。\n").expect("写得进");
     let mut next = conn(&root);
+    assert_eq!(next.ends_for_tests().0, "别的。");
     next.succeed(&mut with);
-    assert_eq!(next.ends_for_tests().0, system);
-    // 普通子代理不带。
-    let mut child = conn(&root);
-    child.as_child("VENUE", &[]);
-    let kid = child.ends_for_tests().0;
-    assert!(!kid.contains("<user>") && kid.contains("VENUE"), "{kid}");
+    assert_eq!(next.ends_for_tests().0, "人格。");
     let _ = std::fs::remove_dir_all(root);
 }

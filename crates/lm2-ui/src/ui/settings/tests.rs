@@ -406,6 +406,7 @@ fn the_mcp_page_lists_a_server_with_its_switch_and_state() {
     assert!(text.contains("1/1"), "{text}");
 }
 
+mod effort;
 mod mouse;
 mod presets;
 mod slow_disk;

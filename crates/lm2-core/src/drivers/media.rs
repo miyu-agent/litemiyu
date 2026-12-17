@@ -154,8 +154,9 @@ pub fn base64(media: &Media<'_>, image: &Image, out: &mut dyn Write) -> io::Resu
     let mut file: Box<dyn Read> = match held {
         Some(bytes) => Box::new(io::Cursor::new(bytes)),
         None => {
-            // 长度照记着的数过的那一遍不一定核对过（OpenAI Chat 照每条记着的长度先报）：写以前再核对一遍，没变过的不再读。
-            check(&path, &hex)?;
+            // 长度照记着的数过的那一遍不一定核对过（OpenAI Chat 照每条记着的长度先报）：写以前再核对一遍，没变过的不再读。数过以后
+            // 才没了的记下来（`drivers/gone.rs`），这一次请求照旧报错，再数一遍时换成说明（`turn/request.rs` 照它重来一次）。
+            check(&path, &hex).inspect_err(|e| super::gone::remember_if_unreadable(&path, e))?;
             Box::new(File::open(&path)?)
         }
     };
@@ -185,16 +186,28 @@ pub fn base64(media: &Media<'_>, image: &Image, out: &mut dyn Write) -> io::Resu
 thread_local! {
     /// 这一次编请求时这个会话里图的转述（`turn/sight.rs`，[`with_described`]）：看不了图的模型照它把图换成转述。
     static DESCRIBED: std::cell::RefCell<Option<Described>> = const { std::cell::RefCell::new(None) };
+    /// 这一次编请求时转述的路上发现 blob 不在了的图（`turn/sight.rs`，[`with_described`]）：看不了图的模型照它说文件已经不在。
+    static MISSING: std::cell::RefCell<Option<Missing>> = const { std::cell::RefCell::new(None) };
 }
 
 /// 一个会话里图的转述：blob → 转述原文（替看不了图的模型看过的，`turn/sight.rs`）。
 pub type Described = std::sync::Arc<std::collections::BTreeMap<String, String>>;
 
-/// 编请求的这一段（`turn/body.rs` 的先数长度、写出去）照 `described` 换图：有转述的图写成带标签的转述（[`omitted`]）。
-pub(crate) fn with_described<T>(described: Option<Described>, f: impl FnOnce() -> T) -> T {
+/// 一个会话里转述时发现 blob 不在了的图（`turn/sight.rs`）。
+pub type Missing = std::sync::Arc<std::collections::BTreeSet<String>>;
+
+/// 编请求的这一段（`turn/body.rs` 的先数长度、写出去）照 `described` 换图：有转述的图写成带标签的转述，`missing` 里的写成文件
+/// 已经不在的那一句（[`omitted`]）。
+pub(crate) fn with_described<T>(
+    described: Option<Described>,
+    missing: Option<Missing>,
+    f: impl FnOnce() -> T,
+) -> T {
     let before = DESCRIBED.with(|d| d.replace(described));
+    let gone_before = MISSING.with(|d| d.replace(missing));
     let out = f();
     DESCRIBED.with(|d| d.replace(before));
+    MISSING.with(|d| d.replace(gone_before));
     out
 }
 
@@ -215,6 +228,13 @@ impl std::fmt::Display for Unreadable {
 }
 
 impl std::error::Error for Unreadable {}
+
+impl Unreadable {
+    /// 报的错（`turn/request.rs` 的 `Failure` 里的那一句）是它。
+    pub fn said(detail: &str) -> bool {
+        detail.starts_with("编码要用的 blob sha256:") && detail.ends_with(" 取不出来")
+    }
+}
 
 /// 发之前核对一个 blob（同旧程序 `Blobs::check`）：打开它（跟着链接，同旧程序 `File::open`），读出来的内容的哈希要和名字 `hex`
 /// 对得上；核对过、长短和修改时刻都没变的不再读。交回多少个字节。没有的、对不上的不改、不删，报 [`Unreadable`]。先报长度（只数
@@ -273,15 +293,35 @@ pub fn check(path: &Path, hex: &str) -> io::Result<u64> {
     Ok(total)
 }
 
+/// blob 不在了的图换成的一句（FL-7）：带名字、路径的写上它们（同 [`omitted`] 的写法）。
+pub(crate) fn missing_note(image: &Image) -> String {
+    match (&image.name, &image.path) {
+        (Some(name), Some(path)) => driver_text!("image-missing-path.txt")
+            .replace("{name}", name)
+            .replace("{path}", path),
+        (Some(name), None) => driver_text!("image-missing-named.txt").replace("{name}", name),
+        _ => driver_text!("image-missing.txt").to_owned(),
+    }
+}
+
 /// 模型看不了图时这张图换成的一句（同旧程序 `DriverTexts::image_omitted`）：带名字、路径的写上它们。有转述的（`models.vision`
 /// 替它看过，[`with_described`]）换成带标签的转述（同旧程序 `Media::unseen`、`DriverTexts::image_described`）：开头（带名字的
-/// 用带名字的那一份）、转述原文（末尾没有换行的补一个）、收尾。
+/// 用带名字的那一份）、转述原文（末尾没有换行的补一个）、收尾。没有转述、转述时发现 blob 不在了的（FL-7）换成文件已经不在的
+/// 那一句（`missing_note`）。
 pub fn omitted(image: &Image) -> String {
     let described = DESCRIBED.with(|d| {
         d.borrow()
             .as_ref()
             .and_then(|all| all.get(&image.blob).cloned())
     });
+    let missing = MISSING.with(|d| {
+        d.borrow()
+            .as_ref()
+            .is_some_and(|all| all.contains(&image.blob))
+    });
+    if described.is_none() && missing {
+        return missing_note(image);
+    }
     if let Some(text) = described {
         let mut out = match &image.name {
             Some(name) => driver_text!("image-description-open-named.txt").replace("{name}", name),
@@ -392,6 +432,7 @@ pub fn put_blob(blobs: &Path, bytes: &[u8]) -> io::Result<String> {
     file.sync_all()?;
     drop(file);
     fs::rename(&tmp, &path)?;
+    super::gone::forget(&path);
     Ok(hex)
 }
 

@@ -166,11 +166,13 @@ fn failed(segment: &Segment, tally: &Tally) -> bool {
     tally.command_title.is_some() && tally.lone && tally.errors > 0 && !segment.steps.is_empty()
 }
 
-/// 这一段的编辑、写入一共加了几行、删了几行（照参数排出来的差异）。
+/// 这一段的编辑、写入一共加了几行、删了几行（照参数排出来的差异）；外层 `shell` 里经命令改的文件（内层的编辑那几步）也算
+/// （CT-7a3）。
 fn changed(segment: &Segment, ctx: &Ctx) -> (usize, usize) {
     segment
         .steps
         .iter()
+        .flat_map(|step| std::iter::once(step).chain(step.inner.iter()))
         // 出错、被拒的编辑没改成：不算加减的行数。
         .filter(|step| !step.failed())
         .filter_map(|step| match &step.kind {

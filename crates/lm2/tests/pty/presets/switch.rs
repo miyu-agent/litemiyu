@@ -3,9 +3,13 @@
 // 取消）；回答进行中按的等这一轮说完再换；换了以后请求照新预设的工具、注入的环境信息，重开、撤回照旧是换过的；子代理、MCP 服务
 // 照新的。
 
-/// 两个自己定义的预设：「只读😀」只开 `read`、不注入时间；`kids` 开 `read` 和 `subagent`。
-const SWITCH: &str = "[presets.\"只读😀\"]\nunlisted = \"off\"\n\n[presets.\"只读😀\".features]\nread = true\nenv-time = false\n\n\
-                      [presets.kids]\nunlisted = \"off\"\n\n[presets.kids.features]\nread = true\nsubagent = true\n";
+/// 两个自己定义的预设：「只读😀」只开 `view`、不注入时间；`kids` 开 `shell`、`view` 和 `subagent`。CT-3：原来是「只读😀」只开
+/// `read`，`kids` 开 `read` 和 `subagent`；`read` 不再是交给模型的工具，换成 `view`；子代理经 shell 里的命令派，`kids` 要开 `shell`。
+const SWITCH: &str = "[presets.\"只读😀\"]\nunlisted = \"off\"\n\n[presets.\"只读😀\".features]\nview = true\nenv-time = false\n\n\
+                      [presets.kids]\nunlisted = \"off\"\n\n[presets.kids.features]\nshell = true\nview = true\nsubagent = true\n";
+
+/// 全部功能交给模型的工具（CT-3：只有原生的三件）。
+const FULL: [&str; 3] = ["schedule_wakeup", "shell", "view"];
 
 /// 带着 `said` 的请求里最后一个（压缩的摘要请求在说那一句以前）。
 fn last_request(server: &Served, said: &str) -> Option<serde_json::Value> {
@@ -82,7 +86,7 @@ fn a_spoken_session_switches_presets_on_the_spot_and_keeps_them_when_reopened() 
     let session = Session::launch(Some(&config), &[], &[]);
     session.wait_for("❯", "输入框");
     let first = say(&session, &server, "第一句😀", "在。");
-    assert!(names(&first).len() >= 11, "全部功能：{:?}", names(&first));
+    assert_eq!(names(&first), FULL, "全部功能");
     // `s`：只换这个会话。会话短，没有可压缩的内容：不问，当场换。
     let screen = open_list(&session);
     assert!(
@@ -97,7 +101,7 @@ fn a_spoken_session_switches_presets_on_the_spot_and_keeps_them_when_reopened() 
     assert!(!written(&session).contains("default"), "默认预设没改");
     assert!(session.screen().contains("第一句😀"), "还是这个会话");
     let second = say(&session, &server, "第二句", "在。");
-    assert_eq!(names(&second), ["read"], "下一个请求照新预设的工具");
+    assert_eq!(names(&second), ["view"], "下一个请求照新预设的工具");
     let said = message_with(&second, "第二句");
     assert!(
         said.contains("<env ") && !said.contains("time="),
@@ -150,7 +154,7 @@ fn undoing_the_turn_after_a_switch_keeps_the_switched_preset() {
     session.type_text("s");
     session.wait_for("预设已换成「只读😀」", "换了");
     let second = say(&session, &server, "换了以后😀", "在。");
-    assert_eq!(names(&second), ["read"]);
+    assert_eq!(names(&second), ["view"]);
     // 撤回换了以后的那一轮：预设不跟着撤（同换模型，不在哪一轮里）。那一句放回输入框，再发一次。
     session.type_text("/undo");
     session.press_enter();
@@ -168,7 +172,7 @@ fn undoing_the_turn_after_a_switch_keeps_the_switched_preset() {
             })
     });
     let again = last_request(&server, "换了以后😀").expect("又发了");
-    assert_eq!(names(&again), ["read"], "撤回以后还是换过的");
+    assert_eq!(names(&again), ["view"], "撤回以后还是换过的");
     session.wait_for("预设 只读😀", "侧边栏");
     session.type_text("/exit");
     session.wait_for("/exit", "打的字");
@@ -177,7 +181,7 @@ fn undoing_the_turn_after_a_switch_keeps_the_switched_preset() {
     let reopened = session.another(&["-c"]);
     reopened.wait_for("预设 只读😀", "重开以后照旧");
     let third = say(&reopened, &server, "重开以后", "在。");
-    assert_eq!(names(&third), ["read"]);
+    assert_eq!(names(&third), ["view"]);
 }
 
 /// 说一句够长的话（七万个字粘进来，同 `commands.rs` 的压缩测试），这个会话就有可压缩的内容了。
@@ -245,11 +249,11 @@ fn with_something_to_compact_it_asks_first_and_each_answer_does_what_it_says() {
         .filter_map(|body| serde_json::from_slice(body).ok())
         .collect();
     assert!(
-        summary.iter().any(|r| names(r).len() >= 11),
+        summary.iter().any(|r| names(r) == FULL),
         "摘要请求照换以前的预设"
     );
     let after = say(&session, &server, "压完以后", "在。");
-    assert_eq!(names(&after), ["read"]);
+    assert_eq!(names(&after), ["view"]);
     // 「确认」：当场换，不压。
     say_long(&session, &server, "又一大段");
     open_list(&session);
@@ -265,7 +269,7 @@ fn with_something_to_compact_it_asks_first_and_each_answer_does_what_it_says() {
         "s 不动默认"
     );
     let last = say(&session, &server, "确认以后", "在。");
-    assert!(names(&last).len() >= 11);
+    assert_eq!(names(&last), FULL);
 }
 
 #[test]
@@ -294,7 +298,7 @@ fn a_compaction_that_fails_leaves_the_preset_as_it_was() {
     session.wait_for("预设 全部功能", "侧边栏照旧");
     assert!(!written(&session).contains("default"), "默认预设也没改");
     let after = say(&session, &server, "没换成", "在。");
-    assert!(names(&after).len() >= 11, "{:?}", names(&after));
+    assert_eq!(names(&after), FULL);
 }
 
 #[test]
@@ -328,67 +332,9 @@ fn a_switch_pressed_while_answering_waits_for_the_answer() {
     );
     assert!(said < noted, "旁白在回答后面：\n{screen}");
     let slow = last_request(&server, "慢一点😀").expect("到过");
-    assert!(names(&slow).len() >= 11, "在路上的那一次照原来的");
+    assert_eq!(names(&slow), FULL, "在路上的那一次照原来的");
     let next = say(&session, &server, "说完以后", "在。");
-    assert_eq!(names(&next), ["read"]);
-}
-
-/// 子代理的请求（系统提示末尾接着子代理的那一段）照收到的先后记下来（[`for_kids`]）。
-static KID_BODIES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// 照请求现回（几个会话的请求谁先到不一定）：子代理说一句；主会话被叫醒的说「看到回报了」，拿到派出去的结果说「派出去了」，
-/// 让它派的那一句调 `subagent`，别的说「在。」。
-fn for_kids(body: &str) -> String {
-    if body.contains("You are a subagent, started by another session") {
-        KID_BODIES
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(body.to_string());
-        return says(&["child: done"]);
-    }
-    if body.contains("<subagent-report") {
-        says(&["看到回报了。"])
-    } else if body.contains(r#""role":"tool""#) {
-        says(&["派出去了。"])
-    } else if body.contains("派一个") {
-        crate::replies::calls(
-            "subagent",
-            r#"{"description":"Look 😀","prompt":"Read the readme."}"#,
-        )
-    } else {
-        says(&["在。"])
-    }
-}
-
-#[test]
-fn a_subagent_sent_after_a_switch_follows_the_new_preset() {
-    let base_url = crate::support::served_by(for_kids);
-    let config = config(&base_url, SWITCH);
-    let session = Session::launch(Some(&config), &[], &[]);
-    session.wait_for("❯", "输入框");
-    session.type_text("第一句");
-    session.press_enter();
-    session.wait_done("在。", "这一轮收了尾");
-    open_list(&session);
-    pick(&session, 2);
-    session.type_text("s");
-    session.wait_for("预设已换成「kids」", "换了");
-    session.type_text("派一个");
-    session.press_enter();
-    // 等主会话被回报叫醒说完，不等「后台任务完成 · Look 😀」那一行（AF-2，2026-12-07 帮手一百四十六）：子代理和主会话各发各的
-    // 请求，谁先回来不一定。机器忙时子代理赶在主会话拿到派出去的结果、说完「派出去了」以前报回来，那一行就记成这一轮时间线里的
-    // 一步，这一轮收尾时收进时间线收起的那一行，只在屏幕上露一下。被回报叫醒说的这一句两种先后都会画、画了不收。
-    session.wait_done("看到回报了。", "子代理报回来了，主会话被回报叫醒");
-    let bodies = KID_BODIES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    let kid: serde_json::Value = serde_json::from_str(bodies.first().expect("子代理请求过")).expect("是 JSON");
-    let tools = names(&kid);
-    assert!(
-        tools.contains(&"read".to_string()) && !tools.contains(&"shell".to_string()),
-        "子代理照派它时父会话的预设：{tools:?}"
-    );
+    assert_eq!(names(&next), ["view"]);
 }
 
 /// 配一个 MCP 服务（`bench/fake_mcp.sh`，有一件工具 `echo`），接在假供应商和 `SWITCH` 后面；`quiet` 这个预设关掉它。
@@ -403,12 +349,53 @@ fn with_mcp(base_url: &str) -> String {
     )
 }
 
+/// 有 MCP 服务的那几句（CT-3：MCP 服务的工具经命令 `litemiyu tool held.echo` 用，不在请求的工具里）：说「服务…」的那一句先经
+/// 命令调一次 `echo`；看到结果的，调得通的说「调到了。」，这个会话没有这条命令的说「没有它。」；别的说「在。」。
+fn held(body: &str) -> lm2_testkit::Reply {
+    let v: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let last = v["messages"]
+        .as_array()
+        .and_then(|m| m.last())
+        .cloned()
+        .unwrap_or_default();
+    let answer = if last["role"] == "tool" {
+        match last["content"].to_string().contains("this session has no command") {
+            true => says(&["没有它。"]),
+            false => says(&["调到了。"]),
+        }
+    } else if last.to_string().contains("服务") {
+        crate::replies::runs("held.echo", r#"{"text":"hi😀"}"#)
+    } else {
+        says(&["在。"])
+    };
+    crate::cli::stream(answer)
+}
+
+/// 同 [`say`]，服务器是 [`held`] 那一份。
+fn say_held(session: &Session, server: &crate::cli::Served, said: &str, answer: &str) -> serde_json::Value {
+    let before = (server.talks().len(), dones(session));
+    session.type_text(said);
+    session.press_enter();
+    session.wait_until("这一轮收了尾", |s| {
+        server.talks().len() > before.0
+            && dones(s) > before.1
+            && s.columns(0, 100).contains(answer)
+    });
+    server
+        .talks()
+        .iter()
+        .rev()
+        .find(|b| b.contains(said))
+        .and_then(|b| serde_json::from_str(b).ok())
+        .expect("带着它的请求到了")
+}
+
 #[test]
 fn an_mcp_server_the_new_preset_turns_off_stops_and_comes_back_with_it() {
-    let server = served(vec![says(&["在。"]); 10]);
+    let server = crate::cli::serve_by(held);
     let session = Session::launch(Some(&with_mcp(&server.base_url)), &[], &[]);
     session.wait_for("❯", "输入框");
-    say(&session, &server, "第一句", "在。");
+    say_held(&session, &server, "第一句", "在。");
     let pid = session.pid().expect("窗口有进程号");
     let running = || {
         crate::support::process::descendants(pid)
@@ -416,23 +403,25 @@ fn an_mcp_server_the_new_preset_turns_off_stops_and_comes_back_with_it() {
             .any(|(_, line)| line.contains("fake_mcp.sh"))
     };
     session.wait_until("MCP 服务起来了", |_| running());
-    let with = say(&session, &server, "服务在", "在。");
-    assert!(names(&with).iter().any(|n| n.contains("echo")), "{:?}", names(&with));
-    // 换成关了它的预设：当场停掉，请求里没有它的工具。
+    // CT-3：MCP 服务的工具不在请求的工具里，经命令调；原来照请求的工具里有没有 `echo` 看。
+    let with = say_held(&session, &server, "服务在", "调到了。");
+    assert_eq!(names(&with), FULL);
+    // 换成关了它的预设：当场停掉，经命令调不到它。
     open_list(&session);
     pick(&session, 3);
     session.type_text("s");
     session.wait_for("预设已换成「quiet」", "换了");
     session.wait_until("MCP 服务停了", |_| !running());
-    let without = say(&session, &server, "服务停了", "在。");
-    assert!(!names(&without).iter().any(|n| n.contains("echo")), "{:?}", names(&without));
+    let without = say_held(&session, &server, "服务停了", "没有它。");
+    assert_eq!(names(&without), FULL);
     // 换回全部功能：它又回来了。
     open_list(&session);
     pick(&session, 0);
     session.type_text("s");
     session.wait_for("预设已换成「全部功能」", "换回来了");
-    let back = say(&session, &server, "服务回来", "在。");
-    assert!(names(&back).iter().any(|n| n.contains("echo")), "{:?}", names(&back));
+    let back = say_held(&session, &server, "服务回来", "调到了。");
+    assert_eq!(names(&back), FULL);
+    assert!(running(), "调过以后服务在跑");
 }
 
 /// 侧边栏的「缓存断裂」（2026-11-30 帮手一百零五，已知没修的第六条，核对）：换了预设、系统提示和工具真的变了的，下一个请求

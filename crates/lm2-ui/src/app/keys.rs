@@ -82,11 +82,6 @@ impl App {
             self.history_key(key);
             return Action::None;
         }
-        // 确认和提问的抽屉开着时按键先归它（`tui.md`「确认和提问的抽屉」第 4 条）；后台面板、`/model`、会话列表、帮助这些
-        // 框开着时也先归抽屉（同 miyu-tui `app/keys.rs`）。
-        if self.drawer_key(key) {
-            return Action::None;
-        }
         // 后台面板开着时按键先归它（`jobs.rs`）。
         if self.boxes.panel == Some(super::Panel::Jobs) {
             self.jobs_key(key);

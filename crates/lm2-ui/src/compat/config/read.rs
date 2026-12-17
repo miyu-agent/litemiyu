@@ -75,6 +75,7 @@ pub fn value_of(kind: Kind, value: &toml::Value) -> Option<Value> {
             | Kind::Reference
             | Kind::Text { .. }
             | Kind::Lines { .. }
+            | Kind::Header
             | Kind::Duration { .. },
             toml::Value::Str(text),
         ) => Some(Value::Text(text.clone().into())),

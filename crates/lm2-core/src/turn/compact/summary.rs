@@ -68,6 +68,8 @@ pub(in crate::turn) fn summarize(
     let mut usage = Usage::default();
     let start = s.log().checkpoint(s.len()).map_or(0, |c| c.upto);
     let (mut cut, mut tries, mut isolated) = (None::<usize>, 0u32, false);
+    // 思考块的签名对不上被拒的（Anthropic，CT-7a1）：一个思考块都不带再来一次，只再来一次。
+    let mut alone = false;
     loop {
         progress(Progress::Written(0));
         let got = again(cancel, &mut |_, _| {}, &mut || {
@@ -78,6 +80,9 @@ pub(in crate::turn) fn summarize(
                     cut,
                     first_is_reply(s, cut, upto).then(|| literal(TRUNCATED)),
                 );
+            }
+            if alone {
+                body.drop_thinking();
             }
             send(conn, &To::session(s), &mut body, cancel, &mut |piece| {
                 if let Piece::Text(t) = piece {
@@ -101,6 +106,14 @@ pub(in crate::turn) fn summarize(
                     }
                     None => return Err(f),
                 }
+            }
+            Err(f)
+                if !alone
+                    && conn.driver == crate::drivers::Driver::Anthropic
+                    && crate::drivers::anthropic::unbound(&f.detail) =>
+            {
+                alone = true;
+                continue;
             }
             Err(f) => return Err(f),
         };

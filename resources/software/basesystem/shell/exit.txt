@@ -1,1 +1,1 @@
-Exit code {code}
+Exit status {code}

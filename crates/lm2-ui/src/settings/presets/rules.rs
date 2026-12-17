@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 use lm2_core::setup::Paths;
 
 use crate::compat::config::{Value, Values};
-use crate::compat::mcp::configured;
-use crate::compat::presets::{self, BARE, DEFAULT, FULL, Listed, PresetPin};
+use crate::compat::presets::{self, BARE, DEFAULT, FULL, Listed, Pin};
 use crate::compat::settings::presets as edits;
 use crate::compat::settings::{Edit, Snapshot};
 use crate::settings::texts::{Texts, fill};
+use lm2_core::mcp::configured;
 
 use super::{FACTS, Feature, MEMORY, MISSING, Tree};
 
@@ -92,7 +92,7 @@ impl Why {
 /// 现在有的五样：编号、给人看的名字。
 #[derive(Debug, Default)]
 pub(crate) struct Known {
-    tools: Vec<(String, String)>,
+    pub(crate) tools: Vec<(String, String)>,
     mcp: Vec<(String, String)>,
     skills: Vec<(String, String)>,
     facts: Vec<(String, String)>,
@@ -108,13 +108,29 @@ pub(crate) fn usable(snapshot: &Snapshot) -> Result<(), Why> {
     }
 }
 
-/// 现在有的内置工具（连给人看的名字，照 `language`）、配置里的 MCP 服务、在 `paths` 下找得到的技能、环境信息的几项、记忆。
+/// 现在有的内置工具（连给人看的名字，照 `language`；随程序装的 `bundled` 接在后面，CT-10）、配置里的 MCP 服务、在 `paths` 下
+/// 找得到的技能、环境信息的几项、记忆。
 #[optimize(size)]
-pub(crate) fn known(snapshot: &Snapshot, texts: &Texts, language: &str, paths: &Paths) -> Known {
+pub(crate) fn known(
+    snapshot: &Snapshot,
+    texts: &Texts,
+    language: &str,
+    paths: &Paths,
+    bundled: &[String],
+) -> Known {
     let human = crate::human::Human::load(language);
     let tools = edits::TOOLS
         .iter()
-        .map(|tool| ((*tool).to_string(), human.tool_name(tool)))
+        .copied()
+        .chain(bundled.iter().map(String::as_str))
+        .map(|tool| {
+            let shown = match tool {
+                "view" => texts.presets.view.clone(),
+                lm2_core::presets::WEB => texts.presets.web.clone(),
+                _ => human.tool_name(tool),
+            };
+            (tool.to_string(), shown)
+        })
         .collect();
     let (servers, _) = configured(&snapshot.text);
     let mcp = servers
@@ -152,7 +168,7 @@ pub(crate) fn known(snapshot: &Snapshot, texts: &Texts, language: &str, paths: &
 
 /// 叫 `name` 的那一张：自己定义的照配置；自带的两个只在只看（`view`）时有（[`built_in`]）。没有的是 `None`。
 #[optimize(size)]
-pub(crate) fn pin(listed: &Listed, name: &str, view: bool) -> Option<PresetPin> {
+pub(crate) fn pin(listed: &Listed, name: &str, view: bool) -> Option<Pin> {
     if view && let Some(pin) = built_in(name) {
         return Some(pin);
     }
@@ -161,7 +177,7 @@ pub(crate) fn pin(listed: &Listed, name: &str, view: bool) -> Option<PresetPin> 
 
 /// 能编辑（改名、开关）的那一张：自带的两个不能（[`Why::BuiltInEdit`]），没有的是 [`Why::Unknown`]。
 #[optimize(size)]
-pub(crate) fn editable<'a>(listed: &'a Listed, name: &str) -> Result<&'a PresetPin, Why> {
+pub(crate) fn editable<'a>(listed: &'a Listed, name: &str) -> Result<&'a Pin, Why> {
     if name == FULL || name == BARE {
         return Err(Why::BuiltInEdit);
     }
@@ -175,7 +191,7 @@ pub(crate) fn editable<'a>(listed: &'a Listed, name: &str) -> Result<&'a PresetP
 /// 窗里功能那一块：内置工具、MCP 服务、技能、注入环境信息、记忆各一组，最后是名单里写了、现在已经没有的（有才列）。`values` 是配置
 /// 的最终值：MCP 页、技能页的全局开关关着的标 `global_off`。
 #[optimize(size)]
-pub(crate) fn tree(known: &Known, pin: &PresetPin, values: &Values) -> Tree {
+pub(crate) fn tree(known: &Known, pin: &Pin, values: &Values) -> Tree {
     let global = crate::compat::skills::switches::of(values);
     let mut tree = Tree {
         features: Vec::new(),
@@ -202,17 +218,18 @@ pub(crate) fn tree(known: &Known, pin: &PresetPin, values: &Values) -> Tree {
                 name: name.to_string(),
                 shown: shown.clone(),
                 group,
-                on: pin.on(id),
+                on: edits::on(pin, id),
                 global_off: matches!(group, 1 | 2)
                     && !crate::compat::skills::switches::on(&global, id),
                 missing: false,
             });
         }
     }
+    // `shell` 不列，名单里写了也不算「已经没有的」（[`edits::SHELL`]）。
     let gone: Vec<&String> = pin
         .features
         .keys()
-        .filter(|id| !listed.contains(id.as_str()))
+        .filter(|id| !listed.contains(id.as_str()) && id.as_str() != edits::SHELL)
         .collect();
     if !gone.is_empty() {
         tree.groups.push(MISSING);
@@ -221,7 +238,7 @@ pub(crate) fn tree(known: &Known, pin: &PresetPin, values: &Values) -> Tree {
             name: id.clone(),
             shown: String::new(),
             group: MISSING,
-            on: pin.on(id),
+            on: edits::on(pin, id),
             global_off: false,
             missing: true,
         }));
@@ -248,7 +265,8 @@ pub(crate) fn name_problem(listed: &Listed, name: &str, except: Option<&str>) ->
 }
 
 /// 新建：填的名字 `typed`（去掉两头的空白）合格的，交回名字和要写的几项。`base` 是以自带的哪一个为底：没有底的、以全部功能为底的
-/// 全开，以无功能为底的全关。
+/// 全开，以无功能为底的全关。不管哪一种都明着写 `shell = true`（[`edits::SHELL`]：设置页不给它的
+/// 开关，CT-3）。
 #[optimize(size)]
 pub(crate) fn created(
     listed: &Listed,
@@ -259,14 +277,14 @@ pub(crate) fn created(
     if let Some(why) = name_problem(listed, name, None) {
         return Err(why);
     }
-    let pin = PresetPin {
+    let pin = Pin {
         name: name.to_string(),
         unlisted: match base {
             Some(BARE) => false,
             Some(_) => true,
             None => NEW_PRESET_UNLISTED,
         },
-        features: BTreeMap::new(),
+        features: BTreeMap::from([(edits::SHELL.to_string(), true)]),
     };
     Ok((name.to_string(), edits::written(&pin)))
 }
@@ -284,7 +302,7 @@ pub(crate) fn renamed(listed: &Listed, old: &str, typed: &str) -> Result<(String
     }
     let pin = editable(listed, old)?;
     let mut out = edits::removed(pin, "");
-    out.extend(edits::written(&PresetPin {
+    out.extend(edits::written(&Pin {
         name: name.to_string(),
         ..pin.clone()
     }));
@@ -321,15 +339,19 @@ pub(crate) fn toggled(name: &str, feature: &Feature) -> Vec<Edit> {
     } else if feature.group == MEMORY {
         edits::memory_edits(name, !feature.on)
     } else {
-        vec![Edit::Set(key, Value::Bool(!feature.on))]
+        // 改过名的（`apply_patch` 原来是 `edit`，CT-3b）：旧的键一起去掉。
+        let old = edits::old_key(&feature.id).map(|old| Edit::Unset(edits::feature_key(name, old)));
+        std::iter::once(Edit::Set(key, Value::Bool(!feature.on)))
+            .chain(old)
+            .collect()
     }
 }
 
 /// 全开全关（`Ctrl+A`）：`tree` 里现在有的各项有没开的就全开，都开着才全关。工具、MCP 服务、技能照 `unlisted`（全开写 `"on"`、
 /// 全关写 `"off"`），同时去掉 `pin` 里它们单独写的键；「注入环境信息」那一组、「记忆」不跟 `unlisted`：全开去掉它们写的键，全关
-/// 每一项写 `false`。已经没有的那几项不管。
+/// 每一项写 `false`。已经没有的那几项不管。`shell` 不管全开全关都明着写开着（[`edits::SHELL`]，CT-3）。
 #[optimize(size)]
-pub(crate) fn toggled_all(name: &str, pin: &PresetPin, tree: &Tree) -> Vec<Edit> {
+pub(crate) fn toggled_all(name: &str, pin: &Pin, tree: &Tree) -> Vec<Edit> {
     let present: Vec<&Feature> = tree.features.iter().filter(|f| !f.missing).collect();
     let open = present.iter().any(|feature| !feature.on);
     let value = if open { "on" } else { "off" };
@@ -337,6 +359,10 @@ pub(crate) fn toggled_all(name: &str, pin: &PresetPin, tree: &Tree) -> Vec<Edit>
         edits::unlisted_key(name),
         Value::Text(value.into()),
     )];
+    out.push(Edit::Set(
+        edits::feature_key(name, edits::SHELL),
+        Value::Bool(true),
+    ));
     for feature in &present {
         let key = edits::feature_key(name, &feature.id);
         if feature.group == MEMORY {
@@ -345,6 +371,10 @@ pub(crate) fn toggled_all(name: &str, pin: &PresetPin, tree: &Tree) -> Vec<Edit>
             out.push(Edit::Set(key, Value::Bool(false)));
         } else if pin.features.contains_key(&feature.id) {
             out.push(Edit::Unset(key));
+            // 改过名的（`apply_patch` 原来是 `edit`，CT-3b）：旧的键一起去掉。
+            if let Some(old) = edits::old_key(&feature.id) {
+                out.push(Edit::Unset(edits::feature_key(name, old)));
+            }
         }
     }
     out
@@ -353,7 +383,7 @@ pub(crate) fn toggled_all(name: &str, pin: &PresetPin, tree: &Tree) -> Vec<Edit>
 /// 自带的两个照预设的名单写成的那一张（只看的窗用，2026-11-30）：全部功能的全开；无功能的全关，注入环境信息那一组、记忆也都关
 /// （同 `lm2_core::presets::Chosen::Bare`）。
 #[optimize(size)]
-fn built_in(name: &str) -> Option<PresetPin> {
+fn built_in(name: &str) -> Option<Pin> {
     let (unlisted, features) = match name {
         FULL => (true, BTreeMap::new()),
         BARE => (
@@ -366,7 +396,7 @@ fn built_in(name: &str) -> Option<PresetPin> {
         ),
         _ => return None,
     };
-    Some(PresetPin {
+    Some(Pin {
         name: name.to_string(),
         unlisted,
         features,

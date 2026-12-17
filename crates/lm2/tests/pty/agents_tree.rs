@@ -4,7 +4,7 @@
 //! 孙辈那一行在队长下面、点得进去；切回主会话收回去；切进孙辈以后父辈、父辈的兄弟都还在；在它那一行按 `x` 停得掉（引擎照
 //! 派它的那一张表停）。数据目录、家目录都在临时目录里，模型是本机的假服务器。
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, runs, says, spawns};
 use crate::support::{Session, served_by};
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -32,10 +32,7 @@ fn reply(body: &str) -> String {
         } else if tool {
             says(&["队长派出去了。"])
         } else {
-            calls(
-                "subagent",
-                r#"{"description":"订餐😀","prompt":"Order food."}"#,
-            )
+            spawns(r#"{"description":"订餐😀","prompt":"Order food."}"#)
         };
     }
     if report {
@@ -43,10 +40,9 @@ fn reply(body: &str) -> String {
     } else if tool {
         says(&["主会话派出去了。"])
     } else {
-        calls(
-            "subagent",
-            &format!(r#"{{"description":"团建队长","prompt":"{LEADER}"}}"#),
-        )
+        spawns(&format!(
+            r#"{{"description":"团建队长","prompt":"{LEADER}"}}"#
+        ))
     }
 }
 
@@ -144,13 +140,18 @@ fn woken(body: &str) -> String {
     if body.contains(CHILD) {
         return match reports {
             0 if tool => says(&["队长派出去了。"]),
+            // 队长在前台派（CT-3）：后台跑的 `tool agent` 要是赶在队长说完以后才连上通道，队长会先报上去（假模型当场答，这个
+            // 先后不定）。前台派的没有那条后台命令占编号，小跑是 `j2.1`。
             0 => calls(
-                "subagent",
-                r#"{"description":"小跑😀","prompt":"Run once."}"#,
+                "shell",
+                &crate::replies::agent_front(
+                    r#"{"description":"小跑😀","prompt":"Run once."}"#,
+                    "Send a runner",
+                ),
             ),
-            1 if !body.contains(AGAIN) => calls(
+            1 if !body.contains(AGAIN) => runs(
                 "send_message",
-                &format!(r#"{{"to":"j1.1","message":"{AGAIN} 再做一次。"}}"#),
+                &format!(r#"{{"to":"j2.1","message":"{AGAIN} 再做一次。"}}"#),
             ),
             1 => says(&["队长等第二次。"]),
             _ => says(&["队长收到第二次。"]),
@@ -161,10 +162,9 @@ fn woken(body: &str) -> String {
     } else if tool {
         says(&["主会话派出去了。"])
     } else {
-        calls(
-            "subagent",
-            &format!(r#"{{"description":"团建队长","prompt":"{LEADER}"}}"#),
-        )
+        spawns(&format!(
+            r#"{{"description":"团建队长","prompt":"{LEADER}"}}"#
+        ))
     }
 }
 

@@ -51,7 +51,6 @@ impl App {
         let notice = self.typing.notice.as_ref().and_then(|n| n.until);
         let others = notice
             .into_iter()
-            .chain(self.drawer_deadline())
             .chain(self.jobs_deadline())
             .chain(self.agents_deadline())
             // 会话一时读不了：到点再试（`unread.rs`）。

@@ -22,6 +22,7 @@ mod agents;
 mod batch;
 mod budget;
 mod busy;
+mod longest;
 mod manage;
 mod past;
 pub(crate) mod place;
@@ -29,15 +30,19 @@ mod pulse;
 pub(crate) mod render;
 pub(crate) mod run;
 mod sink;
+mod spawned;
 #[cfg(test)]
 mod tests;
 
 use crate::mpsc;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use crate::store::Log;
+/// 子代理的回报那一块（测试用：经命令等到的和原生交给模型的是同一块，CT-1c）。
+#[cfg(test)]
+pub(crate) use agents::block as agent_block;
 pub use agents::{AgentLink, Peek, Report, latest, peek, used};
 #[cfg(feature = "migrate")]
 pub(crate) use agents::{message_line, report_line};
@@ -139,6 +144,8 @@ struct State {
     reporting: usize,
     /// 停下了：不再收新的。
     closed: bool,
+    /// 给这个会话留过言、还没等到回复的子代理的编号（CT-3，[`Jobs::agent_asked`]）：子代理那一轮结束时照它报 `waiting`。
+    asked: Vec<String>,
 }
 
 /// 一个会话的后台任务表。
@@ -153,9 +160,6 @@ pub struct Jobs {
     /// 日志只在内存里的会话（应急模式，阶段 3 的 P14）：输出也放在内存里，照编号（[`place::Place`]）。平常的没有。
     memory: Option<Mutex<Vec<(String, place::Held)>>>,
     state: Mutex<State>,
-    /// 有一条记了结束（命令退出、被停，子代理报回来了）：在 `jobs output` 带 `wait` 等着的（[`Jobs::wait_end`]）当场醒（2026-11-28
-    /// 帮手六十九）。和 [`Jobs::state`] 那把锁配着用。
-    settled: Condvar,
     notify: Mutex<Option<Notify>>,
     /// 会话的「还有事在运行」（[`crate::store::Busy`]，SA-1b）：没报完的子代理有几个照表记进去。会话外面造的表没有。
     busy: Mutex<Option<Arc<crate::store::Busy>>>,
@@ -202,7 +206,6 @@ impl Jobs {
             config,
             memory,
             state: Mutex::new(State::default()),
-            settled: Condvar::new(),
             notify: Mutex::new(None),
             busy: Mutex::new(None),
         });
@@ -228,25 +231,6 @@ impl Jobs {
 
     fn state(&self) -> MutexGuard<'_, State> {
         locked(&self.state)
-    }
-
-    /// 后台命令最多跑多久：配置里的 `jobs.max_running`（`30m`、`2h`、秒数），写得不对、超出范围的照出厂的。
-    pub fn longest(&self) -> Duration {
-        let Some(file) = &self.config else {
-            return LONGEST;
-        };
-        let text = std::fs::read_to_string(file).unwrap_or_default();
-        let doc = crate::toml::parse(text.trim_start_matches('\u{feff}')).ok();
-        let written = doc.as_ref().and_then(|d| d.get(&["jobs", "max_running"]));
-        let seconds = match written {
-            Some(crate::toml::Value::Str(s)) => render::seconds(s),
-            Some(crate::toml::Value::Int(n)) => u64::try_from(*n).ok(),
-            _ => None,
-        };
-        match seconds {
-            Some(s) if (LONGEST_RANGE.0..=LONGEST_RANGE.1).contains(&s) => Duration::from_secs(s),
-            _ => LONGEST,
-        }
     }
 
     /// 领下一个编号：头一回照日志里用过的最大编号往下数。
@@ -392,8 +376,10 @@ impl Jobs {
 
     /// 等它的那条线程报它结束了（自己退出、被停）：记下、拼回报、交出去。表里没有、已经报过的不报。
     fn ended(&self, job: &str, how: &run::Ended) {
-        let (title, call, hidden) = {
+        let (title, call, hidden, wakes) = {
             let mut state = self.state();
+            // 全部输出只是派出一个子代理的那一句的，结束不叫醒（CT-9j，`spawned.rs`）。
+            let wakes = how.why.wakes() && !spawned::only_spawned(&state.entries, how);
             let Some(entry) = state.entries.iter_mut().find(|e| e.id == job) else {
                 return;
             };
@@ -402,16 +388,15 @@ impl Jobs {
             }
             entry.ended = Some((how.why.reason(), how.took));
             entry.control = None;
-            let found = (entry.title.clone(), entry.call.clone(), entry.hidden);
+            let found = (entry.title.clone(), entry.call.clone(), entry.hidden, wakes);
             state.reporting += 1;
             found
         };
-        self.settled.notify_all();
-        let record = render::report(job, &title, how, hidden);
+        let record = render::report(job, &title, how, hidden, wakes);
         let notice = Notice {
             seq: 0,
             job: job.to_owned(),
-            wakes: how.why.wakes(),
+            wakes,
             what: What::Ended {
                 reason: how.why.reason(),
                 exit: how.exit,
@@ -427,9 +412,6 @@ impl Jobs {
     fn handed(&self) {
         let mut state = self.state();
         state.reporting = state.reporting.saturating_sub(1);
-        drop(state);
-        // 等着的（`jobs output` 的 `wait`）要等回报落了盘才回：不然回报晚于下一次请求，答完了又被它叫醒多开一轮。
-        self.settled.notify_all();
     }
 
     /// 监视的命令攒好了一批：还在跑的才收；最近一小时记满了的停下（`too_chatty`，叫醒她）；一轮在跑的挂起来。

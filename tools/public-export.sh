@@ -35,8 +35,9 @@ PUBLIC=(
   README.md
   README.en.md
   CONTRIBUTING.md       # 参与开发的规矩（README「参与开发」链到它）
+  AGENTS.md             # 给在这个仓库里工作的 AI 的一句话：指着 CONTRIBUTING.md（2026-12-17 项目主人加的）
   install.sh            # 一键安装脚本：README 里的安装命令取的就是公开仓库 main 上的这一份
-  assets                # 随安装带上、不编进程序的东西（技能 web，WS-2）：release.yml 经 xtask dist 放进发行包
+  assets                # 随安装带上、不编进程序的东西（随程序装的工具 web，CT-10）：release.yml 经 xtask dist 放进发行包
   bench                 # 量尺、排函数录轨迹用的假服务器和剧本、冒烟（ci.yml 跑 bench/smoke.py）
   crates
   docs/README.md        # 用户文档的入口
@@ -48,8 +49,8 @@ PUBLIC=(
   resources
   tools/gate.py         # 门禁（ci.yml 跑它）和它读的三份名单
   tools/install-test.sh # 门禁第 10 条跑它（安装脚本的测试）
-  tools/skill-web-test.sh   # 门禁第 12 条跑它（技能 web 的脚本的测试）和它的夹具
-  tools/skill-web-test
+  tools/web-tool-test.sh    # 门禁第 12 条跑它（随程序装的工具 web 的测试）和它的夹具
+  tools/web-tool-test
   tools/deps.txt
   tools/pending.txt
   tools/resources.sha256
@@ -83,7 +84,7 @@ REQUIRED=(
   README.en.md
   tools/gate.py
   tools/install-test.sh
-  tools/skill-web-test.sh
+  tools/web-tool-test.sh
   .github/workflows/ci.yml
   .github/workflows/release.yml
 )
@@ -187,7 +188,10 @@ RULES = [
 KEY_SAMPLES = (r"crates/lm2-core/src/(secrets|probe|rescue)/tests\.rs"
                r"|crates/lm2-ui/src/settings/((models|import|opening)/tests|probe/tests/mod)\.rs"
                r"|crates/lm2-ui/src/unbracketed/tests\.rs"
-               r"|crates/lm2/tests/pty/(import|rescue|opening|opening_paste|settings_narrow)\.rs")
+               r"|crates/lm2/tests/pty/(import|rescue|opening|opening_paste|settings_narrow)\.rs"
+               # 2026-12-17 加（发 2026.12.2 时核对过）：自定义请求头的测试拿一串编出来的假 key 当值，
+               # 核对报错里不带出这个值。
+               r"|crates/lm2-core/src/models/headers/tests/(request|written)\.rs")
 
 # 例外：正当保留的样例。每条写明哪条规则、哪个文件（正则，对整个相对路径）、为什么。
 # 加例外之前先看能不能把那一处改成样例名单里的写法；例外只按文件放行，同一个文件里新出现的也会被放过，所以要少。

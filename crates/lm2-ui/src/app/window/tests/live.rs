@@ -297,73 +297,71 @@ fn read_backs_arriving_after_a_new_turn_still_match() {
 }
 
 /// 接在 `events` 后面的一轮：调一次工具，工具回来以后、回答以前来了一条「没开着」的 `peer.idle`（一轮进行中的回报，第二十二趟
-/// A4），再回答十几段。交回这一轮的事件。
-// 关着，等阶段 3（「空了告诉我」那一套，P 线的会话间消息）：新日志里还没有 `peer.idle` 这一种记录，造不出一轮进行中的回报。
+/// A4），再回答十几段。交回这一轮的行（照新日志写：回报是带 `peer`、`reason` 的 user 记录，`lm2_core::record::peer_idle`）。
+// 关着，同下面那条测试（等阶段 3 收尾时定）：只有它用。
 #[cfg(any())]
 fn with_report(events: &[Event]) -> Vec<Event> {
     let mut seq = events.last().map_or(0, |e| e.seq.get());
     let n = 998;
     let said = next(&mut seq);
-    let started = next(&mut seq);
     let call = next(&mut seq);
-    let called = next(&mut seq);
     let result = next(&mut seq);
     let idle = next(&mut seq);
     let seen = seq;
     let reply = next(&mut seq);
-    let called_again = next(&mut seq);
     let ended = next(&mut seq);
     let text = (0..14)
         .map(|k| format!("回报以后回答的第 {k} 段：链接顺序照依赖倒过来排，静态库放在用它的后面。"))
         .collect::<Vec<_>>()
         .join("\\n\\n");
-    let lines = [
-        format!(
-            r#"{{"seq":{said},"at":"{}","kind":"message.user","by":{{"kind":"person"}},"cause":"cmd-{n}","body":{{"blocks":[{{"type":"text","text":"盯住另一个窗口，再接着查链接错误。"}}]}}}}"#,
-            at(said)
+    vec![
+        line(
+            said,
+            format!(
+                r#"{{"k":"user","text":"盯住另一个窗口，再接着查链接错误。","at":{}}}"#,
+                at(said)
+            ),
         ),
-        format!(
-            r#"{{"seq":{started},"at":"{}","kind":"turn.started","turn":{started},"by":{{"kind":"kernel"}},"cause":"cmd-{n}","body":{{"trigger":{said},"cwd":"/tmp"}}}}"#,
-            at(started)
+        line(
+            call,
+            format!(
+                r#"{{"k":"assistant","calls":[{{"id":"call_{call}_1","name":"echo","args":"{{\"n\":{n}}}"}}],"usage":{{"input":116,"output":10,"cache_read":56,"cache_write":0}},"model":"fake/m1","seen":{said},"first":300,"ms":2000,"spans":[[2,300,1900]],"at":{}}}"#,
+                at(call)
+            ),
         ),
-        format!(
-            r#"{{"seq":{call},"at":"{}","kind":"message.assistant","turn":{started},"by":{{"kind":"model","endpoint":"fake","model":"m1"}},"cause":"cmd-{n}","body":{{"blocks":[{{"type":"tool_call","call_id":"call_{call}_1","name":"echo","args":"{{\"n\":{n}}}"}}],"seen":{started}}}}}"#,
-            at(call)
+        line(
+            result,
+            format!(
+                r#"{{"k":"tool","id":"call_{call}_1","name":"echo","ok":true,"output":"echo {n}","at":{}}}"#,
+                at(result)
+            ),
         ),
-        format!(
-            r#"{{"seq":{called},"at":"{}","kind":"model.called","turn":{started},"by":{{"kind":"kernel"}},"cause":"cmd-{n}","body":{{"seen":{started},"endpoint":"fake","model":"m1","messages":1,"usage":{{"uncached":60,"cache_read":56,"cache_write":0,"output":10}},"first_token_ms":300,"duration_ms":2000,"blocks":[{{"start_ms":300,"end_ms":1900}}],"result":"ok"}}}}"#,
-            at(called)
+        line(
+            idle,
+            format!(
+                r#"{{"k":"user","text":"会话 01a1d25d 没有打开。","peer":"01a1d25d-b0db-733a-a362-186ba5869999","reason":"closed","at":{}}}"#,
+                at(idle)
+            ),
         ),
-        format!(
-            r#"{{"seq":{result},"at":"{}","kind":"tool.result","turn":{started},"by":{{"kind":"tool","call_id":"call_{call}_1"}},"cause":"cmd-{n}","body":{{"call_id":"call_{call}_1","status":"ok","blocks":[{{"type":"text","text":"echo {n}"}}]}}}}"#,
-            at(result)
+        line(
+            reply,
+            format!(
+                r#"{{"k":"assistant","text":"{text}","usage":{{"input":207,"output":10,"cache_read":147,"cache_write":0}},"model":"fake/m1","seen":{seen},"first":200,"ms":3000,"spans":[[1,200,2900]],"at":{}}}"#,
+                at(reply)
+            ),
         ),
-        format!(
-            r#"{{"seq":{idle},"at":"{}","kind":"peer.idle","by":{{"kind":"kernel"}},"cause":"cmd-{n}","body":{{"session":"01a1d25d-b0db-733a-a362-186ba5869999","reason":"closed"}}}}"#,
-            at(idle)
+        line(
+            ended,
+            format!(r#"{{"k":"end","reason":"completed","at":{}}}"#, at(ended)),
         ),
-        format!(
-            r#"{{"seq":{reply},"at":"{}","kind":"message.assistant","turn":{started},"by":{{"kind":"model","endpoint":"fake","model":"m1"}},"cause":"cmd-{n}","body":{{"blocks":[{{"type":"text","text":"{text}"}}],"seen":{seen}}}}}"#,
-            at(reply)
-        ),
-        format!(
-            r#"{{"seq":{called_again},"at":"{}","kind":"model.called","turn":{started},"by":{{"kind":"kernel"}},"cause":"cmd-{n}","body":{{"seen":{seen},"endpoint":"fake","model":"m1","messages":3,"usage":{{"uncached":60,"cache_read":147,"cache_write":0,"output":10}},"first_token_ms":200,"duration_ms":3000,"blocks":[{{"start_ms":200,"end_ms":2900}}],"result":"ok"}}}}"#,
-            at(called_again)
-        ),
-        format!(
-            r#"{{"seq":{ended},"at":"{}","kind":"turn.ended","turn":{started},"by":{{"kind":"kernel"}},"cause":"cmd-{n}","body":{{"reason":"completed"}}}}"#,
-            at(ended)
-        ),
-    ];
-    lines
-        .iter()
-        .map(|line| crate::json::from_str(line).expect("事件的写法"))
-        .collect()
+    ]
 }
 
 /// A4 的钉住（`Transcript::pin_last`）在会放掉再读回的长会话里：回报进了时间线的那一段钉住、翻到顶时照旧常驻，别的段照常
 /// 放掉（钉住不让占用跟着会话长）；翻回底、点开那一段，回报那一步还在，和全留的逐格一样。
-// 关着，等阶段 3：要上面的 `with_report`（新日志里还没有 `peer.idle`）。
+// 关着：前两条断言（回报是时间线里的一步、不单独一行）照新日志过了；「回报那一段钉住了」和翻到顶「钉住的那一段照旧常驻」
+// 不过：帮手六十五起界面不再钉住整段，回报照旁白、读回放回原处（`asides.rs` 测的就是这个），这两条断言等阶段 3 收尾时定了
+// 怎么改再打开。
 #[cfg(any())]
 #[test]
 fn a_report_inside_a_turn_stays_while_the_rest_is_let_go() {
@@ -429,7 +427,7 @@ fn a_report_inside_a_turn_stays_while_the_rest_is_let_go() {
         let view = &ui.app.screen.view;
         view.rows
             .iter()
-            .filter_map(|row| match row.target {
+            .filter_map(|row| match row.target() {
                 Some(t @ Target::Segment(_)) => Some(t),
                 _ => None,
             })

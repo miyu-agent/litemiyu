@@ -3,7 +3,7 @@
 
     python3 -I tools/gate.py            全部
     python3 -I tools/gate.py --quick    只查不用编译的几样（行数、禁用的宏、resources 的指纹、冷的模块按大小编、安装脚本、
-                                        技能 web 的脚本）
+                                        工具 web）
 
 查的东西：
 1. 格式：`cargo fmt --all --check`。
@@ -30,9 +30,9 @@
 11. 冷的模块按大小编（2026-12-04 帮手一百三十九，研究见帮手一百四十一的报告 3.2）：[`COLD`] 里的模块（`x.rs` 和 `x/` 下面的全部
    文件，单独的测试文件、文件末尾的测试模块和 `COLD_SKIP` 里标上就超过 500 行的不算）每一个带函数体的 `fn` 前面要有 `#[optimize(size)]`，少了的报出来；
    `--mark-cold` 照这条规矩补上。rustc 的这个属性只能标在函数上（标在 `mod` 上编不过，钉的这一版实测），所以逐个函数标。
-12. 技能 `web` 的两个 sh 脚本（2026-12-07 帮手一百五十三，WS-1；WS-2 起在 `assets/skills/web/`，不编进程序、随安装带上）：
-   `tools/skill-web-test.sh` 用假的 curl 照录下来的回答，在找得到的
-   每一种 sh 里把搜索、读网页、换下一家、都不通、特殊的字、参数不对走一遍（不联网，几秒；`--quick` 也跑）。
+12. 工具 `web` 的 sh 脚本（2026-12-07 帮手一百五十三，WS-1 起是技能 `web` 的两个脚本；CT-10 起合成一件工具 `assets/tools/web`，
+   不编进程序、随安装放在程序旁边的 `tools/`）：`tools/web-tool-test.sh` 用假的 curl 照录下来的回答，在找得到的每一种 sh 里
+   把搜索、读网页、换下一家、都不通、特殊的字、参数不对、说明、子命令的分发走一遍（不联网，几秒；`--quick` 也跑）。
 
 端到端测试（`crates/lm2/tests/pty`）在忙的机器上偶尔有一两条整套跑时红、单跑绿（2026-11-27 帮手四十六）。两个开关帮合并的人分辨，
 默认都不开，不开时和原来一样：
@@ -219,7 +219,7 @@ def check_files():
 
 
 def resource_hashes():
-    """`resources/`（编进程序的）和 `assets/`（不编进程序、随安装带上的，WS-2 起有技能 `web`）下面每个文件的指纹。"""
+    """`resources/`（编进程序的）和 `assets/`（不编进程序、随安装带上的，CT-10 起有工具 `web`）下面每个文件的指纹。"""
     out = {}
     for top in ("resources", "assets"):
         for d, _dirs, files in os.walk(os.path.join(ROOT, top)):
@@ -278,15 +278,15 @@ def check_install():
     return [line for line in lines if not line.startswith("  过 ")] or [f"tools/install-test.sh 退出码 {out.returncode}"]
 
 
-def check_skill_web():
-    """第 12 条：技能 `web`（`assets/skills/web/`）的脚本的测试 `tools/skill-web-test.sh`：不联网，几秒。"""
-    out = subprocess.run(["bash", os.path.join(ROOT, "tools", "skill-web-test.sh")], cwd=ROOT, capture_output=True,
+def check_web_tool():
+    """第 12 条：工具 `web`（`assets/tools/web`）的测试 `tools/web-tool-test.sh`：不联网，几秒。"""
+    out = subprocess.run(["bash", os.path.join(ROOT, "tools", "web-tool-test.sh")], cwd=ROOT, capture_output=True,
                          text=True, errors="replace")
     lines = out.stdout.splitlines() + out.stderr.splitlines()
     if out.returncode == 0:
-        print("  " + (lines[-1] if lines else "技能 web 的脚本：过"))
+        print("  " + (lines[-1] if lines else "工具 web：过"))
         return []
-    return [line for line in lines if not line.startswith("  过 ")] or [f"tools/skill-web-test.sh 退出码 {out.returncode}"]
+    return [line for line in lines if not line.startswith("  过 ")] or [f"tools/web-tool-test.sh 退出码 {out.returncode}"]
 
 
 def pending():
@@ -379,7 +379,7 @@ def main():
     failed = []
     for name, problems in (("行数和禁用的宏", check_files()), ("给模型看的字", check_resources(args.bless_resources)),
                            ("冷的模块按大小编", check_cold(args.mark_cold)), ("安装脚本", check_install()),
-                           ("技能 web 的脚本", check_skill_web())):
+                           ("工具 web", check_web_tool())):
         for p in problems:
             print(f"  {p}")
         if problems:

@@ -97,6 +97,6 @@ impl Seen<'_> {
     /// 花了多少，写好的（`$0.42 + ¥1.30`）：连同子代理（[`Talk::spent`]）。没有数（模型没价格）的是 `None`，底栏、`/status`
     /// 都不写那一格。
     pub fn spent(&self) -> Option<String> {
-        crate::meter::money::amounts(&self.talk.spent(), &self.config.layout.currencies)
+        lm2_core::price::money::amounts(&self.talk.spent())
     }
 }

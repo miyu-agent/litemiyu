@@ -1,31 +1,10 @@
-//! 预设的名字和列表（旧 `lm-engine/src/presets.rs`、`lm-kernel/src/policy/preset.rs` 的 `PresetPin`）：预设是阶段 3 的功能
-//! （P7），界面的命令列表、`/new <预设名>`、侧边栏照它写名字。这里只留界面读的：自带的两个名字、默认预设那一项的键、列出
-//! 配置里写的预设。读法照旧：`[presets.<名字>]` 的 `unlisted`（`"on"` 是不列出的工具也开）和 `features.<名字>`（开关）。
-
-use std::collections::BTreeMap;
+//! 预设的名字和列表：界面的命令列表、`/new <预设名>`、侧边栏照它写名字。名字、写法、读配置都用内核那一份（`lm2_core::presets`，
+//! CL-2 起：原来这里另读一遍，名单里改过名的旧键不换成新键，和内核用的不一样）；这里只留界面要的 [`Listed`] 和它的几个问法。
 
 use lm2_core::setup::Paths;
 use lm2_core::toml;
 
-/// 全部功能（自带）。
-pub const FULL: &str = "full";
-/// 无功能（自带）。
-pub const BARE: &str = "bare";
-/// 默认预设的键。
-pub const DEFAULT: &str = "sessions.default";
-/// 预设名最长几个字（旧 `lm-engine/src/presets.rs` 的 `NAME_CHARS`）。
-pub const NAME_CHARS: usize = 32;
-
-/// 一个自己定义的预设（旧内核 `policy/preset.rs` 的 `PresetPin`）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PresetPin {
-    /// 名字。
-    pub name: String,
-    /// 没列出的功能也开。
-    pub unlisted: bool,
-    /// 列出来的功能：编号到开关。
-    pub features: BTreeMap<String, bool>,
-}
+pub use lm2_core::presets::{BARE, DEFAULT, FULL, NAME_CHARS, Pin, valid_name};
 
 /// 配置里的预设（旧的 `Listed`）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,7 +12,7 @@ pub struct Listed {
     /// 默认预设的名字（没写的是 `full`）。
     pub default: String,
     /// 自己定义的，照名字排。
-    pub custom: Vec<PresetPin>,
+    pub custom: Vec<Pin>,
 }
 
 impl Listed {
@@ -67,19 +46,6 @@ impl Listed {
     }
 }
 
-/// 预设名写得对：不空、不太长、不以 `-` 开头、没有点和空白、不是自带的两个。
-#[optimize(size)]
-pub fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.chars().count() <= NAME_CHARS
-        && !name.starts_with('-')
-        && !name
-            .chars()
-            .any(|c| c == '.' || c.is_whitespace() || c.is_control())
-        && name != FULL
-        && name != BARE
-}
-
 /// 照这一刻的 `config.toml` 列预设；读不了、写坏了的当没写（同旧的）。
 #[optimize(size)]
 pub fn read(paths: &Paths) -> Listed {
@@ -87,7 +53,7 @@ pub fn read(paths: &Paths) -> Listed {
     listed(text.trim_start_matches('\u{feff}'))
 }
 
-/// 照配置的原文列预设。
+/// 照配置的原文列预设（内核的 `lm2_core::presets::listed`）；写坏了的当没写。
 #[optimize(size)]
 pub fn listed(text: &str) -> Listed {
     let Ok(doc) = toml::parse(text) else {
@@ -96,47 +62,7 @@ pub fn listed(text: &str) -> Listed {
             custom: Vec::new(),
         };
     };
-    let default = doc
-        .str(&["sessions", "default"])
-        .unwrap_or(FULL)
-        .to_string();
-    let mut found: BTreeMap<String, (Option<bool>, BTreeMap<String, bool>)> = BTreeMap::new();
-    for (path, value) in &doc.entries {
-        match (path.as_slice(), value) {
-            ([presets, name, unlisted], toml::Value::Str(text))
-                if presets == "presets" && unlisted == "unlisted" =>
-            {
-                // 同旧程序（`ON_OFF`）：只认 `on`、`off`；别的值这一项当没写，整份预设不算。
-                let on = match text.as_str() {
-                    "on" => Some(true),
-                    "off" => Some(false),
-                    _ => None,
-                };
-                found.entry(name.clone()).or_default().0 = on;
-            }
-            ([presets, name, features, feature], toml::Value::Bool(on))
-                if presets == "presets" && features == "features" =>
-            {
-                found
-                    .entry(name.clone())
-                    .or_default()
-                    .1
-                    .insert(feature.clone(), *on);
-            }
-            _ => {}
-        }
-    }
-    let custom = found
-        .into_iter()
-        .filter(|(name, _)| valid_name(name))
-        .filter_map(|(name, (unlisted, features))| {
-            Some(PresetPin {
-                name,
-                unlisted: unlisted?,
-                features,
-            })
-        })
-        .collect();
+    let (default, custom) = lm2_core::presets::listed(&doc);
     Listed { default, custom }
 }
 
@@ -153,6 +79,27 @@ mod tests {
         assert_eq!(found.custom[0].features.get("shell"), Some(&true));
         assert_eq!(found.effective_default(), "x");
         assert_eq!(listed("[broken").effective_default(), FULL);
+    }
+
+    /// P1（CL-2）：界面列的预设和内核实际用的一样：名单里改过名的旧键（`edit`、`skill-web`、`env-memory`）照内核换成新键
+    /// （`lm2_core::presets::renamed`）。
+    #[test]
+    fn presets_are_listed_as_the_core_uses_them() {
+        let text = "[sessions]\ndefault = \"旧😀\"\n\n[presets.\"旧😀\"]\nunlisted = \"on\"\nfeatures.edit = false\nfeatures.skill-web = false\nfeatures.env-memory = false\nfeatures.view = true\n";
+        let shown = listed(text);
+        let doc = lm2_core::toml::parse(text).expect("读得懂");
+        let (default, used) = lm2_core::presets::listed(&doc);
+        assert_eq!(shown.default, default);
+        let shown: Vec<_> = shown
+            .custom
+            .iter()
+            .map(|pin| (&pin.name, pin.unlisted, &pin.features))
+            .collect();
+        let used: Vec<_> = used
+            .iter()
+            .map(|pin| (&pin.name, pin.unlisted, &pin.features))
+            .collect();
+        assert_eq!(shown, used, "界面列的和内核用的不一样");
     }
 
     #[test]

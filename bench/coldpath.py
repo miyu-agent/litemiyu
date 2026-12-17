@@ -15,9 +15,10 @@
 - `model`：`/model` 开模型列表，关掉；
 - `sessions`：`/sessions` 开会话列表，关掉；
 - `files`：`/files` 开改过的文件那一页（这个会话里没改过文件，是空的那一页），关掉；
-- `ask`：让假模型调一次 `ask_user`（`bench/fake_ask.py`），抽屉弹出来，按 1 作答，等她接着说完。
+- `patch`：让假模型经命令 `litemiyu tool apply_patch` 改一次文件、再用 `view` 看一次，等她接着说完（`bench/fake_patch.py`；2026-12-14
+  CT-3d 换掉原来在抽屉里答一次 `ask_user` 的 `ask`，CT-3 删了提问）。
 
-假模型的回答照 `fake_model.py`，`ask` 那一步另认的一句话照 `fake_ask.py`。不连外网。
+假模型的回答照 `fake_model.py`，`patch` 那一步另认的一句话照 `fake_patch.py`。不连外网。
 """
 
 import argparse
@@ -28,7 +29,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import fake_ask  # noqa: E402
+import fake_patch  # noqa: E402
 import pty_run  # noqa: E402
 import realuse  # noqa: E402
 import redlines  # noqa: E402
@@ -36,7 +37,7 @@ import vt  # noqa: E402
 
 ROOT = os.path.expanduser("~/.cache/litemiyu-try/runs")
 DOWN, ESC = b"\x1b[B", b"\x1b"
-fake_ask.install()
+fake_patch.install()
 
 
 class Term:
@@ -61,7 +62,7 @@ class Term:
             if ok(self.text()):
                 return
             self.pump(0.2)
-        raise SystemExit(f"没等到{what}：\n{self.text()[-1500:]}")
+        raise SystemExit(f"没等到{what}：\n{self.text()}")
 
     def command(self, name):
         os.write(self.fd, name.encode())
@@ -97,11 +98,15 @@ def step_overlay(name, mark=None):
     return run
 
 
-def step_ask(term):
-    term.command(fake_ask.ASK)
-    term.wait(lambda s: fake_ask.QUESTION in s, "提问的抽屉")
-    term.press(b"1", 0.5)
-    term.wait(lambda s: "这是本机假服务器的回答。" in s, "答了以后模型接着说")
+def step_patch(term):
+    # 三次请求（命令、`view`、说一句）都回完、最后那句画出来，补丁真的写成了（工作目录是 `redlines.start` 的 `work`）。两次工具
+    # 调用在界面上收成一行，屏幕上更早的那句回答可能已经翻上去了，所以不照屏幕上的工具名、回答的句数认。
+    served = fake_patch.fake_model.served()
+    term.command(fake_patch.SAY)
+    term.wait(lambda s: fake_patch.fake_model.served() >= served + 3 and "这是本机假服务器的回答。" in s, "改完、看完以后模型接着说")
+    with open(os.path.join(term.root, "work", fake_patch.FILE), encoding="utf-8") as f:
+        if f.read() != fake_patch.RESULT:
+            raise SystemExit("补丁没照样写成")
 
 
 def step_none(term):
@@ -121,7 +126,7 @@ STEPS = {
     "model": step_overlay("/model"),
     "sessions": step_overlay("/sessions"),
     "files": step_overlay("/files"),
-    "ask": step_ask,
+    "patch": step_patch,
 }
 
 
@@ -138,6 +143,7 @@ def one(binary, step):
         try:
             prog = realuse.target_pid(pid, os.path.basename(binary))
             term = Term(fd)
+            term.root = root
             term.pump(1.0)
             before, f0 = realuse.memory(prog, binary)["parts_kb"], faults(prog)
             STEPS[step](term)

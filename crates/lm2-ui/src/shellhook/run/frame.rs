@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
 use super::super::paint;
-use super::{DRAWER_SETTLE, INTERRUPTED, In, Run, sized};
+use super::{INTERRUPTED, In, Run, sized};
 use crate::app::inline::Shown;
 use crate::core::Update;
 use crate::incoming::Incoming;
@@ -107,14 +107,6 @@ impl Run {
             self.results.push(said.clone());
         } else if self.app.panel_inline().is_some() {
             self.app.panel_key_inline(key);
-        } else if self.app.asking_inline() {
-            // 抽屉还没画出来（刚开、没满那一小会儿）的时候按的键不算：人还没看到问的是什么。
-            if self
-                .asked
-                .is_some_and(|since| since.elapsed() >= DRAWER_SETTLE)
-            {
-                self.app.drawer_key_inline(key);
-            }
         } else if key.code == KeyCode::Enter && key.modifiers.is_empty() {
             self.app.interject_inline();
         } else if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::CONTROL {
@@ -222,18 +214,10 @@ impl Run {
         self.painted = Instant::now();
     }
 
-    /// 活动区最下面的那一块：前面空一行；抽屉开着（开满了那一小会儿）的是抽屉，没开着、在回答的是排着的插话和输入那几行。
+    /// 活动区最下面的那一块：前面空一行；斜杠命令开的面板，或者在回答时排着的插话和输入那几行。
     /// 另交回光标停在这一块的第几行、第几列。什么都不用画的是空的。
     #[optimize(size)]
     pub(super) fn below(&mut self, width: u16, height: u16) -> (Vec<String>, paint::Caret) {
-        let shown = self
-            .asked
-            .is_some_and(|since| since.elapsed() >= DRAWER_SETTLE);
-        if shown && let Some((mut drawn, at)) = self.app.drawer_inline(width, (height / 2).max(5)) {
-            let mut lines = vec![String::new()];
-            lines.extend(paint::rendered(&mut drawn));
-            return (lines, at.map(|(row, column)| (row + 1, column)));
-        }
         // 斜杠命令开的面板：画在这里等人选。
         if self.app.panel_inline() == Some(Shown::Picked) {
             let Some(mut drawn) = self.app.panel_block_inline(width, (height / 2).max(8)) else {
@@ -243,8 +227,7 @@ impl Run {
             lines.extend(paint::rendered(&mut drawn));
             return (lines, None);
         }
-        // 抽屉刚开、还没画出来：输入那几行也不画（按键这时归抽屉）。
-        if self.app.asking_inline() || !self.app.answering_inline() {
+        if !self.app.answering_inline() {
             return (Vec::new(), None);
         }
         let (rows, (row, column)) = self.app.input_inline(self.mark.0, width);

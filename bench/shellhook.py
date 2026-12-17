@@ -7,8 +7,9 @@ shell 集成平时没有常驻的进程：说一句时脚本起 `shellhook say`�
 印回答），答完两个都退出（等后台命令、循环时后台的那个留下来，新主干还没有这两样：P2、P6）。所以量的是这几样：
 
 - 起来闲着：在新的终端里打 `/model`，后台的进程开好选择框、等按键（还没开会话、没发请求），闲 2 秒，量它的 RSS；
-- 说一句以后闲着：说「你好」，假模型回完那一句话、接着问一个问题（`ask_user`），后台的进程印完回答、开着提问的抽屉等人答
-  （连过 HTTPS、流式收过回答、排过 Markdown），闲 2 秒，量它的 RSS；
+- 说一句以后闲着：说「你好」，假模型回完那一句话、接着跑一条前台命令（`sleep`，[`HOLD`]），后台的进程印完回答、等着命令跑完
+  （连过 HTTPS、流式收过回答、排过 Markdown），闲 2 秒，量它的 RSS（2026-12-14 CT-3d：原来是接着问一个问题、开着提问的抽屉
+  等人答，CT-3 删了 `ask_user`）；
 - 说一句「你好」：后台的进程从起来到退出的最高点（`VmHWM`，退出前最后读到的一次）和前台那个进程的 RSS。
 
 量法同 `redlines.py` 的第 2 条：程序照给的路径原地起（套 `systemd-run --scope`，不许换出），数据目录、家目录、工作目录在
@@ -32,20 +33,20 @@ import redlines  # noqa: E402
 
 ROOT = os.path.expanduser("~/.cache/litemiyu-try/runs")
 
-# 说这句话的：假模型照常回 `fake_model.ANSWER`，接着问一个问题（后台的进程开着抽屉等人答，量「说一句以后闲着」）。
+# 说这句话的：假模型照常回 `fake_model.ANSWER`，接着跑一条前台命令 [`HOLD`]（后台的进程印完回答、等着命令跑完，量「说一句以后
+# 闲着」；命令跑完，假模型照原样再回一句，这一轮了结）。名字沿用原来问问题那一种的。
 ASKED = "你好"
-QUESTION = {"questions": [{"question": "要接着做吗？", "header": "接着",
-                           "options": [{"label": "要"}, {"label": "不要"}]}]}
+HOLD = {"command": "sleep 8", "description": "等一会儿"}
 _plain = fake_model._stream  # noqa: SLF001（借假模型的写法，只在这一种话上另回）
 
 
 def _stream(request=b""):
-    """[`ASKED`] 那一种：先说 `fake_model.ANSWER`，再调 `ask_user`；问答完了的（最后一条是工具结果）和别的照假模型原样回。"""
+    """[`ASKED`] 那一种：先说 `fake_model.ANSWER`，再调 `shell` 跑 [`HOLD`]；命令跑完的（最后一条是工具结果）和别的照假模型原样回。"""
     if not ASK[0] or not fake_model._last_said(request, ASKED):  # noqa: SLF001
         return _plain(request)
     events = [{"choices": [{"index": 0, "delta": {"role": "assistant", "content": piece}, "finish_reason": None}]}
               for piece in fake_model.ANSWER]
-    events += fake_model._call("ask_user", QUESTION)  # noqa: SLF001
+    events += fake_model._call("shell", HOLD)  # noqa: SLF001
     body = "".join(f"data: {json.dumps(event, ensure_ascii=False)}\n\n" for event in events)
     return (body + "data: [DONE]\n\n").encode()
 
@@ -144,10 +145,10 @@ def one(binary, kind):
                 if fake_model.served() <= served:
                     raise SystemExit("说一句：假模型没收到请求")
                 return {"后台最高（VmHWM）": peak, "前台（RSS）": front_rss}
-            # 闲着、说一句以后：等画好（选择框、提问的抽屉都是圆角框），再闲 2 秒。
+            # 闲着、说一句以后：等画好（选择框是圆角框；说一句以后等回答的最后一句），再闲 2 秒（[`HOLD`] 的命令还在跑）。
             seen = b""
             end = time.monotonic() + 30
-            want = "要接着做吗".encode() if kind == "说一句以后" else "╰".encode()
+            want = fake_model.ANSWER[-1].encode() if kind == "说一句以后" else "╰".encode()
             while want not in seen and time.monotonic() < end:
                 seen += pty_run.pump(fd, 0.1)
             if want not in seen:

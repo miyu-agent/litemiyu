@@ -10,7 +10,7 @@ use std::time::Duration;
 use lm2_testkit::{Piece, Reply};
 
 use crate::cli::{serve, stream, until};
-use crate::replies::{calls, says, says_then_calls};
+use crate::replies::{runs, says, says_then_calls};
 use crate::support::{Options, Session, served_by};
 
 const A: &str = "先读一下 a.txt 🙂";
@@ -85,7 +85,7 @@ fn answer(body: &str) -> String {
             says(&["发过去了。"])
         } else {
             let to = SLOW.get().expect("先记下慢的那个窗口的会话");
-            calls(
+            runs(
                 "send_message",
                 &format!(r#"{{"to":"{to}","message":"别处的话 🙂"}}"#),
             )

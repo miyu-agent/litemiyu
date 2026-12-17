@@ -8,16 +8,8 @@ use super::replies::{calls, says};
 use super::rescue::{Root, given, writable_files};
 use super::support::{Options, Session, served};
 
-/// 应急模式带的工具（`core/engine/setup/rescue.rs` 的 `TOOLS`）。
-const TOOLS: [&str; 7] = [
-    "ask_user",
-    "edit",
-    "jobs",
-    "read",
-    "schedule_wakeup",
-    "shell",
-    "write",
-];
+/// 应急模式交给模型的工具（CT-3：只有原生的几件；看不了图的模型没有 `view`，CT-7c）。
+const TOOLS: [&str; 2] = ["schedule_wakeup", "shell"];
 
 /// 在 `root` 的工作目录里起 `litemiyu --rescue`，窗口 `cols` 列。
 fn launch(root: &Root, env: Vec<(String, OsString)>, cols: u16) -> Session {

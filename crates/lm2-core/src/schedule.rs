@@ -1,8 +1,9 @@
 //! 循环和定时触发（阶段 3 P6，照 litemiyu `02f0b081` 的 `lm-engine/src/schedule*`、内核 `assemble/schedule.rs`）：`/loop` 后面的
 //! 字怎么读（[`parse`]）、`schedule_wakeup` 这件工具（[`tool`]）、到点交进会话的那一句怎么包（[`wrapped`]）。
 //!
-//! 循环的状态和定时器不在这里：它们只在窗口开着时有（LiteMiyu 没有常驻的进程），归全屏界面开着的会话（`lm2-ui` 的
-//! `core/engine/looping.rs`）。工具经 [`Wakeups`] 问它；没有的（`ask`、ACP、子代理）照「此会话用不了」答，同旧程序。
+//! 循环的状态和定时器不在这里：它们只在程序开着时有（LiteMiyu 没有常驻的进程），归全屏界面开着的会话（`lm2-ui` 的
+//! `core/engine/looping.rs`），`ask`、ACP 跑的子代理归 [`crate::agents::wakeup`]（CT-4c）。工具经 [`Wakeups`] 问它；没有的
+//! （`ask`、ACP 的主会话）照「此会话用不了」答，同旧程序。
 //! 给模型看的字在 `resources/software/loop/` 下，原样用。
 
 mod parse;
@@ -16,6 +17,24 @@ pub const WAKEUP_MIN: u64 = 60;
 
 /// 工具的名字。
 pub const NAME: &str = "schedule_wakeup";
+
+/// 换掉「一秒」的环境变量（只给测试用，同 `turn/request/backoff.rs` 的 `LITEMIYU_TEST_RETRY_MS`）：写多少就是一秒算多少毫秒，
+/// 到点继续、循环的间隔不用真等（CT-4c，`tests/pty/agents_scheduled.rs`）。给人、给模型看的时刻照它算出来的写。
+const TEST_SECOND: &str = "LITEMIYU_TEST_WAKEUP_SECOND_MS";
+
+/// 过 `seconds` 秒以后的时刻（毫秒，[`TEST_SECOND`] 换过的照它算）：写不下的照最晚的。
+#[optimize(size)]
+pub fn after(seconds: u64) -> i64 {
+    static SECOND: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let second = *SECOND.get_or_init(|| {
+        std::env::var(TEST_SECOND)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1000)
+    });
+    crate::clock::now_ms()
+        .saturating_add(i64::try_from(seconds.saturating_mul(second)).unwrap_or(i64::MAX))
+}
 
 macro_rules! loop_text {
     ($path:literal) => {

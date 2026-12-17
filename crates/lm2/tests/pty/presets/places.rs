@@ -62,7 +62,7 @@ fn the_preset_is_named_where_it_can_be_seen(cols: u16) {
     session.type_text("头一句");
     session.press_enter();
     session.wait_for("在。", "她回了");
-    assert_eq!(wait_tools(&session, &server, "头一句"), ["read"]);
+    assert_eq!(wait_tools(&session, &server, "头一句"), ["view"]);
     match cols >= 120 {
         // 宽窗口：侧边栏会话那一段写着。
         true => {
@@ -138,7 +138,7 @@ fn clicking_a_row_sets_the_default(cols: u16) {
     session.type_text("点了以后");
     session.press_enter();
     session.wait_for("在。", "她回了");
-    assert_eq!(wait_tools(&session, &server, "点了以后"), ["read"]);
+    assert_eq!(wait_tools(&session, &server, "点了以后"), ["view"]);
     // 会话开了以后点一行：同回车，当场把这个会话换过去、设成默认（2026-11-30 起；原来只改默认），会话还是这一个。
     session.wait_done("在。", "这一轮收了尾");
     session.type_text("/preset");

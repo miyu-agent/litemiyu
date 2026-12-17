@@ -126,7 +126,12 @@ fn an_effort_level_switches_without_a_box_and_an_unknown_one_opens_it() {
         ("/effort 最高😀", &token, None),
         &[],
         |keys, shown| {
-            until("框开了", || shown().contains("继承默认设置"));
+            // 第一行「默认」（提示行里的「Enter 设默认」不算，CT-9c 改了名）。
+            until("框开了", || {
+                shown()
+                    .lines()
+                    .any(|l| l.contains("默认") && !l.contains("设默认"))
+            });
             keys.write_all(b"\x1b").expect("敲得进");
             keys.flush().expect("敲得进");
         },

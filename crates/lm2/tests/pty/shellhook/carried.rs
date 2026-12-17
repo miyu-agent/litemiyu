@@ -11,6 +11,8 @@ use crate::cli::{Home, serve, stream, until};
 use crate::replies::says;
 
 const B: &str = "顺便看看日期，中文结尾";
+/// 带上插的话的那一次请求回的字。
+const HEARD: &str = "听到了插的话 ✅";
 
 /// 一个字都不回，停住不动（插话时撤掉它、带上插的话重发）。
 fn silent() -> Reply {
@@ -25,14 +27,23 @@ fn late(secs: u64, said: &str) -> Reply {
     ])
 }
 
-/// 屏幕上有这一句、不是排着的样子。
+/// 终端现在的样子（照 [`super::Said::lines`] 用 `vt100` 画，宽同 [`say`] 开的伪终端）：这一句在正文里（不在输入行、不是排着的
+/// `↳` 那一行），也没有排着的那一行。看的是现在的屏幕，不是收到过的全部字节（FL-6）：机器忙时回车到得晚，这一句在核心撤掉重发、
+/// 带上它以前确实排着，界面先画一帧 `↳`、下一帧进正文是对的；原来看全部字节，那一帧画过就再也等不到。
 fn in_conversation(shown: &str) -> bool {
-    shown.contains(B) && !shown.contains(&format!("↳ {B}"))
+    let mut terminal = vt100::Parser::new(1000, 120, 0);
+    terminal.process(shown.as_bytes());
+    let screen = terminal.screen().contents();
+    let queued = format!("↳ {B}");
+    !screen.contains(&queued)
+        && screen
+            .lines()
+            .any(|l| l.contains(B) && !l.contains('❯') && !l.contains('↳'))
 }
 
 #[test]
 fn ctrl_enter_does_not_interrupt_for_words_already_sent_带上了的话进正文ctrl_enter不打断() {
-    let server = serve(vec![silent(), late(8, "听到了插的话 ✅")]);
+    let server = serve(vec![silent(), late(8, HEARD)]);
     let home = Home::new(Some(&server.base_url));
     let said = say(
         &home,
@@ -47,13 +58,20 @@ fn ctrl_enter_does_not_interrupt_for_words_already_sent_带上了的话进正文
                 server.talks().get(1).is_some_and(|t| t.contains(B))
             });
             until("进了正文、不再排着", || in_conversation(&shown()));
+            // 是随请求发出时进的正文，不是等模型回了字才挪（那一次请求要停 8 秒才回字；FL-6 改看当前屏幕以后，回了字才挪的
+            // 也等得到，这一句把它分开）。
+            assert!(
+                !shown().contains(HEARD),
+                "模型回字以前就进了正文：{}",
+                shown()
+            );
             // 都已经发出：不打断。
             keys.write_all(b"\x1b[13;5u").expect("敲得进");
             keys.flush().expect("敲得进");
         },
     );
     assert_eq!(said.code, Some(0), "{:?}", said.shown);
-    assert!(said.shown.contains("听到了插的话 ✅"), "{:?}", said.shown);
+    assert!(said.shown.contains(HEARD), "{:?}", said.shown);
     assert!(!said.shown.contains("已中断"), "没有打断：{:?}", said.shown);
     assert_eq!(server.talks().len(), 2, "没有另起一次请求");
 }

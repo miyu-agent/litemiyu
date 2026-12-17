@@ -1,12 +1,14 @@
 //! 给模型看的字：系统提示、会话第一句前面的环境说明。文字从 `resources/core/` 原样取，拼法同 litemiyu 2026.11.2
 //! （照它发出的请求核对过：`bench/realuse.py --dump`）。
 //!
-//! 阶段 3 接上了技能的列表（P10，[`system`] 的 `skills`）、记忆的目录（P13，[`facts`]；项目说明 2026-11-28 去掉了）。系统名照旧程序认
+//! 阶段 3 接上了技能的列表（P10）、记忆的目录（P13；项目说明 2026-11-28 去掉了）。SY-1（2026-12-13）起系统提示只有提示词
+//! （[`system`]），本机、版本、用户身份、技能列表、MCP 服务的说明、子代理的场所说明都是回合开始带的事实（[`facts`]）。系统名照旧程序认
 //! （`prompt/os.rs`：Linux、BSD 照 `os-release` 的 `NAME` 加 `VERSION_ID`，macOS 照系统的版本文件写 `macOS 15`）。
 
 use std::path::Path;
 
 use crate::clock;
+use crate::jobs::render::fill;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 macro_rules! core {
@@ -25,67 +27,46 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// 请求里的工具说明：原样截自 litemiyu 2026.11.2 发出的请求（12 个工具），阶段 1 改成从 `resources/` 现拼。
 pub const TOOLS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/tools-0b.json"));
 
-/// 发给模型的工具说明：`shell` 那一件照这台机器用的 shell 写（同旧程序照 `{shell}` 填，`tools/shell/program.rs`）；有 bash 的就是
-/// [`TOOLS`] 原样，没有的（BSD、只有 busybox 的设备）把那一处的 `bash` 换成 `sh`。
+/// 发给模型的工具说明：[`TOOLS`] 原样（去掉末尾的空白）。`shell` 的说明不写是哪一种 shell（CT-7c，2026-12-14 项目主人定：
+/// 给模型看的说明只客观描述功能；用的是 bash、POSIX sh 还是 Android 的 mksh，回合开始的事实里已经交代）。
 pub fn tools() -> std::borrow::Cow<'static, str> {
-    let tools = TOOLS.trim_end();
-    match crate::tools::shell::program::this().name() {
-        "bash" => std::borrow::Cow::Borrowed(tools),
-        name => std::borrow::Cow::Owned(tools.replacen(
-            "Execute a command with bash and",
-            &format!("Execute a command with {name} and"),
-            1,
-        )),
+    std::borrow::Cow::Borrowed(TOOLS.trim_end())
+}
+
+/// 交给模型的原生工具（CT-3，2026-12-14 项目主人定：「Shell 是手脚，View 是五感，schedule_wakeup 是生命」）。别的工具只经命令
+/// `litemiyu tool <名>` 用（`turn/inner.rs`）。
+pub const NATIVE: [&str; 3] = ["shell", "view", "schedule_wakeup"];
+
+/// 看文件的那一件原生工具：模型什么都看不了的会话不给（[`native`]）。
+pub const VIEW: &str = "view";
+
+/// 工具说明（OpenAI Chat 的数组原文）里只留原生的几件（[`NATIVE`]），先后不变；一件都没有的是 `[]`。`view` 是假的（这个会话的
+/// 模型什么都看不了）不给 `view`。说明都照原文（CT-9h，2026-12-14 项目主人定：`view` 的说明固定是「View a file.」，不再照会话
+/// 能看的种类现场写）。读不懂的照原文。
+pub fn native(all: &str, view: bool) -> std::borrow::Cow<'static, str> {
+    let mut kept: Vec<std::borrow::Cow<'_, str>> = Vec::new();
+    let read = lm2_json::raw::elements(all.as_bytes(), &mut |raw| {
+        let text = std::str::from_utf8(raw).unwrap_or_default();
+        match crate::presets::name_of(text) {
+            Some(VIEW) if !view => {}
+            Some(name) if NATIVE.contains(&name) => kept.push(std::borrow::Cow::Borrowed(text)),
+            _ => {}
+        }
+        Ok(())
+    });
+    match (read, kept.is_empty()) {
+        (Err(_), _) => std::borrow::Cow::Owned(all.to_owned()),
+        (Ok(()), true) => std::borrow::Cow::Borrowed("[]"),
+        (Ok(()), false) => std::borrow::Cow::Owned(format!("[{}]", kept.join(","))),
     }
 }
 
-/// 照模板填字段：每个字段先转义（同旧程序 `template::render`：换进去的字段照 JSON 写成一行，伪造不了标签）。
-fn fill(template: &str, fields: &[(&str, &str)]) -> String {
-    crate::jobs::render::fill(template, fields)
-}
-
-/// 系统提示。`config` 是配置目录：提示词（[`own::current`]，2026-11-30 起只有一份：有 `prompt.md` 的照它，没有的照内置的那一份，
-/// 内置的现在是空的）的原文放在最前面，读不了的、空的什么都不加（阶段 2 块五 T28）。出厂不带人格那一句：旧程序没有 `prompt.md` 时写「You are a helpful software engineer.」，项目主人 2026-11-27 定去掉，
-/// 系统的字只客观说明功能，人格由用户自己在 `prompt.md` 里写。`skills` 是会话头一句话时定下的技能列表
-/// （[`crate::skills::listing`]，`prompt/pin.rs`；一个都没有的没有这一块）。几块照先后，每一块去掉末尾的空白，空的块不留空行，块和
-/// 块之间空一行（同旧程序 `compose.rs` 的 `system`）。`profile` 是用户身份那一块（[`profile::block`]，2026-11-28）：接在
-/// `prompt.md` 后面、技能列表前面（同 Miyu：人设、关于你、再是别的）；没有的什么都不加。
-pub fn system(config: &Path, profile: Option<&str>, skills: Option<&str>) -> String {
-    system_told(config, profile, skills, &crate::presets::Chosen::Full)
-}
-
-/// 同 [`system`]，照预设 `preset` 的「注入环境信息」开关（[`crate::presets::Fact`]，2026-11-28）：关了用户身份的不写那一块，
-/// 关了本机系统、Harness 版本的不写那一行；都开着的和 [`system`] 逐字节一样。「相对路径怎么算」那一句是规则，一直在。
-pub fn system_told(
-    config: &Path,
-    profile: Option<&str>,
-    skills: Option<&str>,
-    preset: &crate::presets::Chosen,
-) -> String {
-    use crate::presets::Fact;
-    let own = own::current(config);
-    let prompt = own.as_str();
-    let mut lines = String::from(core!("local-paths-rule.txt"));
-    if preset.tells(Fact::Machine) {
-        lines.push('\n');
-        lines.push_str(&machine_line(os::os_name()));
-    }
-    if preset.tells(Fact::Harness) {
-        lines.push('\n');
-        lines.push_str(&fill(core!("agent-version.txt"), &[("version", VERSION)]));
-    }
-    let profile = profile.filter(|_| preset.tells(Fact::Profile));
-    [
-        prompt,
-        profile.unwrap_or_default(),
-        skills.unwrap_or_default(),
-        &lines,
-    ]
-    .iter()
-    .map(|block| block.trim_end())
-    .filter(|block| !block.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n")
+/// 系统提示（SY-1，2026-12-13 项目主人定：system 只留提示词）：提示词（[`own::current`]，有 `prompt.md` 的照它，没有的照内置的
+/// 那一份）的原文去掉末尾的空白，读不了的、空的是空的。全部功能、自己定义的、无功能的预设，主会话、子代理都是这一份；LiteMiyu
+/// 自己的字（本机、版本、用户身份、子代理的场所说明、技能列表、MCP 服务的说明）都是用户一侧的事实（[`facts`]）。实测（Miyu 那边
+/// 用真模型画图）：system 里只有人格那一侧的字时效果最好，同样的事实放在用户消息前面不伤。
+pub fn system(config: &Path) -> String {
+    own::current(config).trim_end().to_owned()
 }
 
 /// 说本机的那一行（`machine.txt`）：系统名照原样换进去，不转义（同旧程序 `compose.rs` 的 `with_core_lines`：
@@ -94,21 +75,14 @@ fn machine_line(os: &str) -> String {
     core!("machine.txt").replace("{os}", os)
 }
 
-/// 无功能的预设的系统提示（阶段 3 P7，同旧程序 `bare` 的那一档）：没有技能列表、不写本机那一行。
-pub fn system_bare(config: &Path) -> String {
-    let own = own::current(config);
-    let prompt = own.as_str();
-    let lines = format!(
-        "{}\n{}",
-        core!("local-paths-rule.txt"),
-        fill(core!("agent-version.txt"), &[("version", VERSION)])
-    );
-    [prompt, &lines]
-        .iter()
-        .map(|block| block.trim_end())
-        .filter(|block| !block.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
+/// 这台机器的那一行（[`machine_line`]）。
+fn machine_fact() -> String {
+    machine_line(os::os_name())
+}
+
+/// 版本那一行（`agent-version.txt`）。
+fn version_fact() -> String {
+    fill(core!("agent-version.txt"), &[("version", VERSION)])
 }
 
 /// 环境那一行（`facts/env.txt`）：时间（十分钟一档）、时区、工作目录。会话第一句前面那一段的头一行；shell 集成接着说的时候
@@ -173,9 +147,11 @@ fn told(cwd: &Path, workdir: bool, now: i64, offset: Option<i64>) -> Option<Stri
     ))
 }
 
-/// 会话第一句前面的那一段：时间、工作目录、会话、模型（思考强度照 `default`）、记忆的索引。回合开始时照日志该带哪几块的是
-/// [`facts`]（日志是空的时候和它一样）。
-pub fn preamble(cwd: &Path, session: &str, provider: &str, model: &str, memory: &Path) -> String {
+/// 会话第一句前面的那一段里不读配置、不找技能的几块：本机、版本、时间、工作目录、会话、模型（思考强度照 `default`）、工具使用教学、记忆的索引
+/// （数据目录 `data` 下的全局记忆和 `cwd` 的项目记忆）。
+/// 回合开始时照日志该带哪几块的是 [`facts`]（日志是空的、没有用户身份和技能时和它一样）。
+pub fn preamble(cwd: &Path, session: &str, provider: &str, model: &str, data: &Path) -> String {
+    let host = format!("{}\n{}", machine_fact(), version_fact());
     let env = env_fact(cwd);
     let session = fill(core_text::session(), &[("id", session)]);
     let model = fill(
@@ -186,8 +162,9 @@ pub fn preamble(cwd: &Path, session: &str, provider: &str, model: &str, memory: 
             ("effort", "default"),
         ],
     );
-    let memory = memory::block(memory);
-    format!("{env}\n{session}\n{model}\n{memory}")
+    let memory = memory::blocks(data, cwd);
+    let guide = core_text::GUIDE;
+    format!("{host}\n{env}\n{session}\n{model}\n{guide}{memory}")
 }
 
 /// 模型那一行（`facts/model.txt`）：供应商、模型名、思考强度（没有的写 `default`）。
@@ -202,13 +179,28 @@ pub fn model_fact(provider: &str, model: &str, effort: Option<&str>) -> String {
     )
 }
 
-/// 会话编号、模型那一行的模板（`facts/`）。
+/// 会话编号、模型那一行的模板（`facts/`），本机、版本那两行的开头。
 mod core_text {
+    /// 「工具使用教学」那一块（EG-1，`facts/tool-guide.txt`）：两段，末尾带换行。
+    pub(super) const GUIDE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../resources/core/facts/tool-guide.txt"
+    ));
     pub(super) fn session() -> &'static str {
         core!("facts/session.txt")
     }
     pub(super) fn model() -> &'static str {
         core!("facts/model.txt")
+    }
+    /// 本机那一行、版本那一行的模板里 `{` 前面的那一段（`prompt/facts.rs` 照它认出这两行）。
+    pub(super) fn machine_head() -> &'static str {
+        head(core!("machine.txt"))
+    }
+    pub(super) fn version_head() -> &'static str {
+        head(core!("agent-version.txt"))
+    }
+    fn head(template: &'static str) -> &'static str {
+        template.split('{').next().unwrap_or(template)
     }
 }
 
@@ -222,9 +214,10 @@ mod pin;
 pub mod profile;
 
 pub use facts::{
-    Identity, facts, opened_record, refreshed, refreshed_after, refreshed_from, refreshed_record,
+    Identity, facts, mcp_opened, opened_record, refreshed, refreshed_after, refreshed_from,
+    refreshed_record,
 };
-pub use pin::{pinned, repin};
+pub use pin::forget as forget_skills;
 
 /// 会话定下的技能列表那一条记录（`prompt/pin.rs`；一个都没有的是 `None`）：只给迁移工具（`lm2-migrate`）用，主程序照旧在头一句话时自己记。
 #[cfg(feature = "migrate")]
@@ -236,72 +229,38 @@ pub fn skills_record(listing: Option<&str>) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    /// 列出来的技能那一块（`skills::listing` 写的样子）。
-    const LISTED: &str = "Skills you can use, each with its instructions in the file:\n- skill-creator: Write a new LiteMiyu skill or change one. (/c/skills/skill-creator/SKILL.md)";
-
+    /// 系统提示只有提示词（RP-2 起无功能的是这样，SY-1 起哪个预设都是这样）：有 `prompt.md` 的是它的原文去掉末尾的空白，没有的照
+    /// 内置的那一份（现在是空的），空文件是空的。
     #[test]
-    fn system_prompt_shape() {
+    fn the_system_prompt_is_only_the_prompt() {
         let dir = std::path::PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../target/lm2-test/prompt"
+            "/../../target/lm2-test/prompt-bare"
         ));
-        let text = system(&dir, None, Some(LISTED));
-        // 出厂不带人格那一句（2026-11-27 项目主人定去掉），头一块就是技能列表。
-        assert!(text.starts_with("Skills you can use, each with its instructions in the file:\n- skill-creator: Write a new LiteMiyu skill"));
-        assert!(!text.contains("helpful software engineer"));
-        // 版本照工作区的：换版本号时不用改这里（发版手册「换版本号」一节）。
-        assert!(text.ends_with(concat!(
-            "You run in LiteMiyu ",
-            env!("CARGO_PKG_VERSION"),
-            "."
-        )));
-        // 一个技能都没有的没有那一块，也不留空行。
-        let bare = system(&dir, None, None);
-        assert!(bare.starts_with("Relative paths"), "{bare}");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("建得了");
+        assert_eq!(system(&dir), own::BUILTIN.trim_end());
+        std::fs::write(dir.join(own::FILE), "你是小林。🙂\n\n").expect("写得进");
+        assert_eq!(system(&dir), "你是小林。🙂");
+        std::fs::write(dir.join(own::FILE), "").expect("写得进");
+        assert_eq!(system(&dir), "");
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// 预设关了本机、版本那两行（2026-11-28）：关了的那一行不写，别的逐字节不变；都开着的和 [`system`] 一样。
+    /// 本机、版本那两行（SY-1 起是回合开始带的事实）：版本照工作区的，换版本号时不用改这里（发版手册「换版本号」一节）；
+    /// 「相对路径怎么算」那一句 2026-12-12 删了（RP-1）。
     #[test]
-    fn the_machine_and_version_lines_follow_the_preset() {
-        use crate::presets::{Chosen, Pin};
-        let dir = std::path::PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../target/lm2-test/prompt-told"
-        ));
-        let full = system(&dir, None, Some(LISTED));
-        let pin = |keys: &[&str]| {
-            Chosen::Custom(Pin {
-                name: "x".into(),
-                unlisted: false,
-                features: keys.iter().map(|k| ((*k).to_owned(), false)).collect(),
-            })
-        };
+    fn the_machine_and_version_lines() {
+        assert!(machine_fact().starts_with("The local machine runs "));
         assert_eq!(
-            system_told(&dir, None, Some(LISTED), &pin(&[])),
-            full,
-            "全开一样"
+            version_fact(),
+            concat!("You run in LiteMiyu ", env!("CARGO_PKG_VERSION"), ".")
         );
-        let machine = machine_line(os::os_name());
-        let version = fill(core!("agent-version.txt"), &[("version", VERSION)]);
-        let no_machine = system_told(&dir, None, Some(LISTED), &pin(&["env-machine"]));
-        assert_eq!(no_machine, full.replace(&format!("\n{machine}"), ""));
-        assert!(!no_machine.contains("The local machine runs"));
-        let no_version = system_told(&dir, None, Some(LISTED), &pin(&["env-harness"]));
-        assert_eq!(no_version, full.replace(&format!("\n{version}"), ""));
-        let neither = system_told(&dir, None, None, &pin(&["env-harness", "env-machine"]));
-        assert_eq!(neither, core!("local-paths-rule.txt"), "规则那一句一直在");
-        // 用户身份那一块：开着的照写，关了的不写。
-        let user = "<user>\nname: 小林\n</user>";
-        let with = system_told(&dir, Some(user), Some(LISTED), &pin(&[]));
-        assert_eq!(with, system(&dir, Some(user), Some(LISTED)));
+        assert_eq!(core_text::machine_head(), "The local machine runs ");
+        assert_eq!(core_text::version_head(), "You run in LiteMiyu ");
         assert!(
-            with.starts_with("<user>\nname: 小林\n</user>\n\nSkills"),
-            "{with}"
-        );
-        assert_eq!(
-            system_told(&dir, Some(user), Some(LISTED), &pin(&["env-profile"])),
-            full
+            !machine_fact().contains("Relative paths")
+                && !version_fact().contains("Relative paths")
         );
     }
 
@@ -378,31 +337,5 @@ mod tests {
             machine_line("Ubuntu 24.04"),
             "The local machine runs Ubuntu 24.04."
         );
-    }
-
-    /// 阶段 2 块五 T28：有 `prompt.md` 的把它放在最前面（末尾的空白去掉）；空文件、没有这个文件的都什么都不加、不留空行。
-    #[test]
-    fn prompt_md_goes_first_and_without_it_nothing_is_added() {
-        let dir = std::path::PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../target/lm2-test/prompt-md"
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let shipped = system(&dir, None, Some(LISTED));
-        std::fs::write(dir.join("prompt.md"), "Talk like a pirate.\n\n").unwrap();
-        let own = system(&dir, None, Some(LISTED));
-        assert!(
-            own.starts_with("Talk like a pirate.\n\nSkills you can use"),
-            "{own}"
-        );
-        std::fs::write(dir.join("prompt.md"), "").unwrap();
-        let empty = system(&dir, None, Some(LISTED));
-        assert!(empty.starts_with("Skills you can use"), "{empty}");
-        assert_eq!(shipped, empty, "没有这个文件和空文件一样");
-        assert_eq!(
-            own.strip_prefix("Talk like a pirate.\n\n"),
-            Some(empty.as_str())
-        );
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

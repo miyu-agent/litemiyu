@@ -38,7 +38,6 @@ pub(super) fn asked(ctx: &Ctx, at: i64, muted: &AtomicBool, inbox: &Path) -> boo
     shared.closing = true;
     super::looping::close(&mut shared);
     shared.halt(true);
-    super::asking::wake(&mut shared, false);
     true
 }
 

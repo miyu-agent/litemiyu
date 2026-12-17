@@ -13,6 +13,9 @@ mod continuing;
 mod dispatch;
 pub(crate) mod estimate;
 pub(crate) mod forged;
+pub mod inner;
+#[cfg(test)]
+mod inner_tests;
 mod prepare;
 pub(crate) mod quiet;
 mod refresh;
@@ -46,9 +49,6 @@ use crate::openai;
 use crate::record::{self, Usage};
 use crate::store::Session;
 use crate::tools;
-
-mod gate;
-pub use gate::{Gate, Replied};
 
 /// 回调交出去的事，照先后：每次请求一个 `Request`，接着回答里的一段段（`Reasoning`、`Text`、`Call`、`CallArgs`），说完了一个
 /// `Replied`（出错要再来的是 `Retry`）；回答里调了工具的，每一步一个 `Step`、一个 `StepDone`。
@@ -125,8 +125,27 @@ pub enum Event<'a> {
     CompactPaused {
         failures: Option<u32>,
     },
+    /// 经通道来了一次内层调用（CT-1，[`inner`]）：外层调用的编号（`!` 命令里的是空的）、它自己的编号、哪件工具、参数原文（CT-5）、
+    /// 调用时 shell 所在的目录（CT-9d：参数里的相对路径照它算；命令没交的是 `None`，照会话的工作目录）。
+    Inner {
+        parent: &'a str,
+        id: &'a str,
+        name: &'a str,
+        args: &'a str,
+        cwd: Option<&'a std::path::Path>,
+    },
+    /// 那一次内层调用跑完了（CT-5）：同 [`Event::StepDone`]，另带外层调用的编号（`tool agent` 的是派出去了，报告另到）。
+    #[rustfmt::skip]
+    InnerDone { parent: &'a str, id: &'a str, ok: bool, output: &'a str, said: Option<&'a tools::Said> },
     /// 给人看的一句提示，不是对话（不写进日志）：MCP 服务的工具过了上限没收全（审计 L-6）。
     Notice(&'a tools::Said),
+    /// tools 目录里多了（`added`）、少了一件（CT-4，[`crate::tooldir::tell`]）：名字、在不在项目级。给人看，不写进日志。
+    ToolsChanged {
+        name: &'a str,
+        path: &'a std::path::Path,
+        project: bool,
+        added: bool,
+    },
 }
 
 /// 提前在后台压的两件事（[`Event::Prepare`]）。
@@ -182,21 +201,6 @@ pub fn run(
     cancel: &Cancel,
     on: &mut dyn FnMut(Event<'_>),
 ) -> Outcome {
-    run_gated(s, conn, cwd, user, limits, cancel, on, None)
-}
-
-/// 同 [`run`]，跑一步以前先问一声 `gate`（阶段 3：`ask_user` 要人答、对方 agent 要人确认，[`Gate`]）。
-#[allow(clippy::too_many_arguments)]
-pub fn run_gated(
-    s: &mut Session,
-    conn: &Conn,
-    cwd: &Path,
-    user: Option<&[u8]>,
-    limits: &Limits,
-    cancel: &Cancel,
-    on: &mut dyn FnMut(Event<'_>),
-    gate: Option<&mut dyn Gate>,
-) -> Outcome {
     let mut out = Outcome {
         end: End::Completed,
         failure: None,
@@ -237,15 +241,20 @@ pub fn run_gated(
             End::Completed
         }
     };
-    // 回合开始照会话定下的技能列表写系统提示（阶段 3 的 P10），换 MCP 服务的工具、说明（配置里没有服务的什么都不做）。
-    conn.pin(s.log());
+    // 回合开始换 MCP 服务的工具；服务交的说明和有效历史里的比，变了的记一条事实（[`crate::prompt::mcp_opened`]）。
     conn.refresh_mcp();
+    if !conn.preset().is_bare()
+        && let Some(context) = crate::prompt::mcp_opened(s.log(), &conn.mcp_blocks())
+    {
+        let _ = s.append(&crate::prompt::opened_record(&context));
+    }
+    crate::tooldir::tell(conn, cwd, on);
     // MCP 服务的工具过了上限没收全的，提示一句（审计 L-6）。
     for said in conn.mcp_servers().map(|s| s.untold()).unwrap_or_default() {
         on(Event::Notice(&said));
     }
     conn.settle_learned();
-    steps(&mut out, s, conn, cwd, limits, cancel, on, gate, &stopped);
+    steps(&mut out, s, conn, cwd, limits, cancel, on, &stopped);
     // 别的请求（手动压缩）不带这一轮最后那一次主请求的输出上限。
     conn.set_cap(None);
     if let Some((done, handle)) = timer {
@@ -274,7 +283,6 @@ fn steps(
     limits: &Limits,
     cancel: &Cancel,
     on: &mut dyn FnMut(Event<'_>),
-    mut gate: Option<&mut dyn Gate>,
     stopped: &dyn Fn(&Cancel) -> End,
 ) {
     // 供应商报太长、刚压过要再来的这一次不再自动压（报了用量才知道压完多大）；供应商报太长的只压一回。
@@ -287,6 +295,8 @@ fn steps(
     // 这一轮有过回答了：之后压缩完补的那几行照位置排（`refresh.rs`）。
     let mut replied = false;
     loop {
+        // 经通道排着的调用（后台命令里发起的，CT-1）：每次发请求以前办掉，等模型的时候办不了。
+        inner::serve(s, conn, cwd, &|| cancel.is_cancelled(), on);
         if limits.max_steps.is_some_and(|m| out.requests >= m) {
             out.end = End::MaxSteps;
             break;
@@ -407,6 +417,9 @@ fn steps(
             out.failure = Some(fail("other", format!("写不进会话日志：{e}")));
             break;
         }
+        if short && truncated::empty(reply) {
+            crate::price::bill::note(s, &reply.usage, &conn.label);
+        }
         replied = true;
         on(Event::Replied {
             reply,
@@ -435,11 +448,12 @@ fn steps(
             break;
         }
         for call in &reply.calls {
-            if let Err(f) = step::one(s, conn, cwd, call, gate.as_deref_mut(), cancel, on) {
+            if let Err(f) = step::one(s, conn, cwd, call, cancel, on) {
                 out.end = End::Failed;
                 out.failure = Some(f);
                 break;
             }
+            crate::tooldir::tell(conn, cwd, on);
         }
         if out.end == End::Failed {
             break;

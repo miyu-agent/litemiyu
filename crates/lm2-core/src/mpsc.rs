@@ -127,6 +127,43 @@ impl<T> Sender<T> {
     }
 }
 
+impl<T> Sender<T> {
+    /// 一个不算数的发送端（[`WeakSender`]，CT-1：会话的通道叫醒会话线程用）：它拿着的时候，别的发送端全放下了，收的一头照样
+    /// 报断开。
+    pub fn downgrade(&self) -> WeakSender<T> {
+        WeakSender {
+            shared: Arc::downgrade(&self.shared),
+        }
+    }
+}
+
+/// 不算数的发送端（[`Sender::downgrade`]）：还有算数的发送端、收的一头还在时发得出去，不然把消息交回。
+pub struct WeakSender<T> {
+    shared: std::sync::Weak<Shared<T>>,
+}
+
+impl<T> WeakSender<T> {
+    /// 发一条。
+    ///
+    /// # Errors
+    ///
+    /// 算数的发送端全放下了、收的一头放下了：消息原样交回。
+    pub fn send(&self, value: T) -> Result<(), SendError<T>> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Err(SendError(value));
+        };
+        let mut state = shared.lock();
+        if !state.receiver || state.senders == 0 {
+            drop(state);
+            return Err(SendError(value));
+        }
+        state.queue.push_back(value);
+        drop(state);
+        shared.ready.notify_one();
+        Ok(())
+    }
+}
+
 impl<T> Clone for Sender<T> {
     fn clone(&self) -> Self {
         self.shared.lock().senders += 1;

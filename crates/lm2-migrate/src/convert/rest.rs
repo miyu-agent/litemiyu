@@ -6,9 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use lm2_core::drivers::media::Image;
+use lm2_core::record::Response;
 use lm2_core::record::{self, Compaction};
 use lm2_core::tools::Said;
-use lm2_core::tools::ask_user::Response;
 
 use super::Convert;
 use crate::json;
@@ -269,7 +269,6 @@ impl Convert<'_> {
                             picked,
                             text: json::get_text(a, "text"),
                             notes: json::get_text(a, "notes"),
-                            ..Response::default()
                         });
                     });
                 }

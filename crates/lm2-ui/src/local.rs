@@ -179,6 +179,7 @@ mod tests {
     /// 那个「盘」（3 秒），一共 45 秒；现在只有头一次等（测试里最多等 2 秒），同一处的盘卡着时别的不再等。
     #[test]
     fn a_hung_disk_does_not_hold_up_the_asker() {
+        let _one = super::hung::one_at_a_time();
         let t = std::time::Instant::now();
         for _ in 0..3 {
             for k in 0..5 {

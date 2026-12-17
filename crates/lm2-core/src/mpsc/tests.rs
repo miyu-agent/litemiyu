@@ -272,3 +272,15 @@ fn a_drained_burst_gives_its_room_back() {
     let small = rx.shared.lock().queue.capacity();
     assert!(small > 0 && small <= super::KEEP, "小的留着：{small}");
 }
+
+/// 不算数的发送端（CT-1）：算数的都还在时发得出去；算数的全放下了，收的一头照样报断开，它也发不出去。
+#[test]
+fn a_weak_sender_does_not_keep_the_channel_open() {
+    let (tx, rx) = channel::<u32>();
+    let weak = tx.downgrade();
+    weak.send(1).expect("发得出去");
+    assert_eq!(rx.recv(), Ok(1));
+    drop(tx);
+    assert!(rx.recv().is_err(), "算数的全放下了就断开");
+    assert!(weak.send(2).is_err());
+}

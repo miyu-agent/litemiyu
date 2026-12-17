@@ -8,7 +8,7 @@
 
 ## 选择安装方式
 
-LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件；压缩包里程序的旁边另有一个 `skills/` 文件夹，是和程序一起发布的[联网搜索](skills-mcp.md#联网搜索)技能，程序照自己的位置找到它。压缩包一共五份（下表三份，另有 [Android](#androidtermux) 的两份），解压以后放进自己的目录就能用，不需要管理员权限：
+LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件；压缩包里程序的旁边另有一个 `tools/` 文件夹，里面是和程序一起发布的联网工具 [`web`](tools.md#随程序安装的工具web)，程序照自己的位置找到它。压缩包一共五份（下表三份，另有 [Android](#androidtermux) 的两份），解压以后放进自己的目录就能用，不需要管理员权限：
 
 | 系统 | 压缩包 | 说明 |
 |---|---|---|
@@ -16,7 +16,7 @@ LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件；
 | Linux aarch64 | `litemiyu-<版本>-linux-aarch64.tar.gz` | 同上，例如树莓派 4、5 的 64 位系统和 ARM 服务器 |
 | macOS（Apple 芯片） | `litemiyu-<版本>-macos-aarch64.tar.gz` | 只链接系统自带的库 |
 
-Linux 的两份另外各有三种系统包。系统包里的程序和压缩包里的一字不差，安装在 `/usr/bin/litemiyu`，联网搜索技能在 `/usr/share/litemiyu/skills/web/`，不依赖任何其他的包；安装、升级和卸载都交给系统的包管理器，需要管理员权限：
+Linux 的两份另外各有三种系统包。系统包里的程序和压缩包里的一字不差，安装在 `/usr/bin/litemiyu`，联网工具 `web` 在 `/usr/share/litemiyu/tools/web`，不依赖任何其他的包；安装、升级和卸载都交给系统的包管理器，需要管理员权限：
 
 | 系统包 | 适用的系统 | x86_64 的文件 | aarch64 的文件 |
 |---|---|---|---|
@@ -59,7 +59,7 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 - 给自己一个人安装时，请用普通用户运行。用 root 运行时安装到 `/usr/local`；用 `sudo` 运行时，脚本不在任何家目录里写文件，结尾印出的更新、卸载命令前面会带上 `sudo`。
 - 已经安装过时，再运行一次就是更新到最新版。安装到 `~/.local` 的会保留上一个版本，更早的版本会被删除。
 - `PATH` 里没有 `~/.local/bin` 时，脚本会在 shell 的配置文件里加一段把它加进去，在新打开的终端里生效。不想让脚本修改配置文件的话，加上 `--no-modify-path`。
-- 联网搜索技能跟着程序放在版本目录里（例如 `~/.local/lib/litemiyu/releases/<版本>/skills/web/`），不在家目录的别处放文件；更新、卸载都跟着程序走。用 root 或者 `sudo` 安装的，这台电脑上的所有用户都能用。
+- 联网工具 `web` 跟着程序放在版本目录里（例如 `~/.local/lib/litemiyu/releases/<版本>/tools/web`），不在家目录的别处放文件；更新、卸载都跟着程序走。用 root 或者 `sudo` 安装的，这台电脑上的所有用户都能用。
 - 电脑上已经有用别的方式安装的 LiteMiyu（系统包、npm）时，脚本不会再安装第二份，只说明那一份怎么更新和卸载。
 - 下载发行包安装时（`~/.local` 或者 `/usr/local`）可以指定版本：把命令末尾的 `sh` 换成 `sh -s -- --version <版本>`。
 - 没有预编译包的系统（Intel 芯片的 Mac、BSD、其他架构的 Linux）上，脚本只给出提示，不做任何改动。
@@ -209,7 +209,7 @@ npm install -g litemiyu
 
 `litemiyu` 命令是一个很短的启动脚本。在 Node.js 22.15 或更新的版本上，它会把自己直接换成程序，运行时不会多留一个 Node.js 进程；在更早的版本上，它把程序作为子进程启动。
 
-npm 12 起默认不运行安装脚本，所以安装时会看到一条 `install scripts blocked` 的提示。这时程序照常可以使用，但是没有[联网搜索](skills-mcp.md#联网搜索)技能：这个技能放在 `litemiyu` 这个包里，要由安装脚本填好它所在的路径。想要联网搜索、并且让 `litemiyu` 命令就是程序本身、启动时完全不经过 Node.js，可以在安装时允许它的安装脚本：
+npm 12 起默认不运行安装脚本，所以安装时会看到一条 `install scripts blocked` 的提示。这时程序照常可以使用，但是没有联网工具 [`web`](tools.md#随程序安装的工具web)：程序要由安装脚本放到 `litemiyu` 这个包里，才能在自己旁边找到这件工具。想要 `web`、并且让 `litemiyu` 命令就是程序本身、启动时完全不经过 Node.js，可以在安装时允许它的安装脚本：
 
 ```bash
 npm install -g --allow-scripts=litemiyu litemiyu
@@ -260,13 +260,11 @@ npm install -g --allow-scripts=@miyu-agent/litemiyu @miyu-agent/litemiyu
 
     如果 `~/.local/bin` 不在 `PATH` 里，把 `export PATH="$HOME/.local/bin:$PATH"` 加进 shell 的配置文件即可。
 
-    这样只复制了程序文件，没有[联网搜索](skills-mcp.md#联网搜索)技能。想要它的话，把解开的整个文件夹放在一个固定的地方，命令链接到其中的程序，再把技能里的 `{dir}` 换成它所在的完整路径（安装脚本做的就是这几步）：
+    这样只复制了程序文件，没有联网工具 [`web`](tools.md#随程序安装的工具web)。想要它的话，把解开的整个文件夹放在一个固定的地方，命令链接到其中的程序（安装脚本做的就是这几步）：
 
     ```bash
     mkdir -p ~/.local/lib
     mv "litemiyu-$version-$platform" ~/.local/lib/
-    d="$HOME/.local/lib/litemiyu-$version-$platform/skills/web"
-    sed -i.bak "s|{dir}|$d|g" "$d/SKILL.md" && rm "$d/SKILL.md.bak"
     ln -sf "$HOME/.local/lib/litemiyu-$version-$platform/litemiyu" ~/.local/bin/litemiyu
     ```
 

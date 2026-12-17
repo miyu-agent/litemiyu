@@ -193,10 +193,6 @@ mod tests {
         assert_eq!(zh.get("missing"), "缺少参数");
         assert_eq!(en.get("no-such-key"), "no-such-key");
         assert_eq!(Words::load("fr").code(), "en");
-        assert_eq!(
-            zh.say("not_yet", &[("stage", "3")]),
-            "这项功能还没有接上（阶段 3）"
-        );
     }
 
     /// ZT-1：构建时拆成两份（不压的、压起来的）以后，原文的每一句照样取得到、一字不差；两份不重、不漏；`--help` 的说明在压起来的

@@ -1,7 +1,7 @@
 //! 写法：转义、逗号冒号、数的写法、写出去再读回来。
 
 use super::OneByte;
-use crate::{Reader, Writer, escape};
+use crate::{Reader, Writer, escape, quote, quote_bytes};
 
 fn written(f: &mut dyn FnMut(&mut Writer<'_>) -> std::io::Result<()>) -> String {
     let mut out = Vec::new();
@@ -24,6 +24,23 @@ fn escape_rules() {
     let mut out = Vec::new();
     escape(&mut out, "").unwrap();
     assert!(out.is_empty());
+}
+
+/// 照 `serde_json` 写的那一份（CL-2 起三处共用）：`\b`、`\f` 写短的，带两边的引号；写进字和写进字节的一样。
+#[test]
+fn quote_like_serde_json() {
+    let text = "a\"b\\c\n\r\t\u{0}\u{1}\u{8}\u{c}\u{1b}\u{1f} \u{7f}é😀/\u{2028}中文结尾🙂";
+    let want =
+        "\"a\\\"b\\\\c\\n\\r\\t\\u0000\\u0001\\b\\f\\u001b\\u001f \u{7f}é😀/\u{2028}中文结尾🙂\"";
+    let mut out = String::from("前面");
+    quote(&mut out, text);
+    assert_eq!(out, format!("前面{want}"));
+    let mut bytes = Vec::new();
+    quote_bytes(&mut bytes, text);
+    assert_eq!(String::from_utf8(bytes).unwrap(), want);
+    let mut out = String::new();
+    quote(&mut out, "");
+    assert_eq!(out, "\"\"");
 }
 
 #[test]

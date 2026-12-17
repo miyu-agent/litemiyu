@@ -1,12 +1,13 @@
-//! 参数规整成标准写法（2026-11-27 帮手五十三）：`read`、`write`、`edit` 为了迁就各家模型，认好几种写法（别名 `path`、
+//! 参数规整成标准写法（2026-11-27 帮手五十三）：`view` 和旧日志里的 `read`、`write`、`edit`（CT-3b 删了这三件，旧调用照旧规整，
+//! 界面照它画）为了迁就各家模型，认好几种写法（别名 `path`、
 //! `filePath`、`oldString`、`oldText`、`newString`、`newText`、`replaceAll`；`edit` 顶层写一处的、`edits` 写成一个对象的）。
 //! 认得的写法在这里换成标准的那一种：别名换成标准的字段名，`edit` 顶层写的一处收进 `edits` 数组，`edits` 是一个对象的包成数组；
-//! 几格的名字、别名、种类只照各件工具自己的那一份（`read::WANTS`、`write::WANTS`、`edit::WANTS`、`edit::CHANGE`），不另列。
+//! 几格的名字、别名、种类只照各件工具自己的那一份（`view::WANTS`，删掉的三件在 [`super::removed`]），不另列。
 //!
 //! 照参数格式修正（[`super::json::repair`]）只认标准的位置；别的位置上写成字的布尔、整数（别名下的、顶层写一处的、`edits` 是对象
 //! 里的、`edits` 外面多写的顶层 `replace_all`）在这里照那一格的种类还原，还原的范围同 [`super::json::restore`]。
 //!
-//! 只规整读得懂的：规整以前先照工具的读法（[`super::common::Typed`]，`edit` 照 [`super::edit::args`]）读一遍，读不懂的（缺字段、
+//! 只规整读得懂的：规整以前先照工具的读法（[`super::common::Typed`]，`edit` 照 [`super::removed::edit_readable`]）读一遍，读不懂的（缺字段、
 //! 种类真不对、同一格标准名和别名都写了）原样交回，报错照旧。规整只换写法，改哪几处、哪一格算数和规整以前一样：`edits` 在的时候
 //! 顶层写的那一处本来就不算数，规整时去掉。
 
@@ -16,14 +17,15 @@ use super::json::{self, Node, Val};
 /// 一件工具的几格：顶层的、`edits` 里一处的（只有 `edit` 有）。没有别名、没有别的写法的工具不在这里。
 fn tables(name: &str) -> Option<(&'static [Want], &'static [Want])> {
     match name {
-        "read" => Some((&super::read::WANTS, &[])),
-        "write" => Some((&super::write::WANTS, &[])),
-        "edit" => Some((&super::edit::WANTS, &super::edit::CHANGE)),
+        "read" => Some((&super::removed::READ, &[])),
+        "view" => Some((&super::view::WANTS, &[])),
+        "write" => Some((&super::removed::WRITE, &[])),
+        "edit" => Some((&super::removed::EDIT, &super::removed::CHANGE)),
         _ => None,
     }
 }
 
-/// 顶层写一处时的几格（`edit::WANTS` 里 `edits` 后面那三格的标准名）。
+/// 顶层写一处时的几格（`removed::EDIT` 里 `edits` 后面那三格的标准名）。
 const ONE: [&str; 3] = ["old_string", "new_string", "replace_all"];
 
 // 测试里数参数的原文被整份抄、整份解了几个字节（这里抄树、[`super::Args::parse`] 解几格）：文件工具标准写法的参数一个都不抄
@@ -55,7 +57,7 @@ pub(super) fn canonical(name: &str, node: &Node) -> Option<Node> {
     let text = json::text(&c.v);
     let typed = Typed::of(&text)?;
     let readable = match name {
-        "edit" => super::edit::args(&typed).is_ok(),
+        "edit" => super::removed::edit_readable(&typed),
         _ => typed.read(&typed.root, top).is_ok(),
     };
     if !readable {
@@ -152,7 +154,7 @@ fn node(v: Val) -> Node {
 }
 
 /// `edit`：`edits` 是一个对象的包成数组，每一处的别名换掉，顶层写的那一处不算数、去掉；没有 `edits`、顶层写了一处的收进
-/// `edits` 数组（照 `edit::args`：`old_string`、`new_string` 都是字才算一处）。
+/// `edits` 数组（照旧程序 `edit` 的读法：`old_string`、`new_string` 都是字才算一处）。
 fn gather(root: &mut Node, each: &[Want]) {
     if let Some(edits) = edits_mut(root) {
         if matches!(edits.v, Val::Obj(_)) {

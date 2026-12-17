@@ -107,11 +107,11 @@ fn a_new_preset_made_in_the_opening_becomes_the_default() {
         "第一次运行没有「保留」"
     );
     session.shot("opening-preset-arrive-zh");
-    // 空格看全部功能开了哪些（只看），空格关。
+    // 空格看全部功能开了哪些（只看），空格关。CT-3 起列表里没有 shell（不单独开关），照第一项 `view`（CT-9b 起叫「多模态」）认。
     session.press(b" ");
-    session.wait_for("[*] 执行命令", "只看的预设窗");
+    session.wait_for("[*] 多模态", "只看的预设窗");
     session.press(b" ");
-    session.wait_until("关了", |s| !s.screen().contains("[*] 执行命令"));
+    session.wait_until("关了", |s| !s.screen().contains("[*] 多模态"));
     session.press(DOWN);
     session.press_enter();
     session.wait_for("Enter 保存", "填名字的窗");
@@ -123,7 +123,7 @@ fn a_new_preset_made_in_the_opening_becomes_the_default() {
     session.wait_for("Enter 保存", "再开填名字的窗");
     session.type_text("只读😀");
     session.press_enter();
-    session.wait_for("[*] 执行命令", "建好就开它的窗");
+    session.wait_for("[*] 多模态", "建好就开它的窗");
     session.shot("opening-preset-form-zh");
     session.press(ESC);
     session.wait_for("按 Enter 开始对话", "关窗以后到完成那一屏");

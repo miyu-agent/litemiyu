@@ -232,6 +232,9 @@ impl App {
         if default {
             self.link.core.send(Command::ChatDefault(reference.clone()));
             self.default_asked(None, !same);
+            if self.link.default_chat.as_deref() != Some(reference.as_str()) {
+                self.link.default_effort = None;
+            }
             self.link.default_chat = Some(reference);
         }
     }

@@ -7,7 +7,7 @@
 别的系统上原样交回。端到端测试另有一份同样的（`crates/lm2/tests/pty/support/start.rs` 的 `keep_off_the_clipboard`）。
 
 量尺、对照脚本起程序的地方都经这里：`pty_run.environment`（`pty_run.spawn`、`scene.py`、`acp.py`、`bench/macos/` 的几份）、
-`toolcmp.py` 的 `Ctx.env`、`profiles.py`。新加的起程序的地方要照样经它。
+`profiles.py`。新加的起程序的地方要照样经它。
 """
 
 import os

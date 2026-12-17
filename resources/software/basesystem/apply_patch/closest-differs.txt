@@ -1,0 +1,1 @@
+Lined up with these lines, the hunk first differs at its line {line} (line {file_line} of the file).

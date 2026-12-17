@@ -289,3 +289,48 @@ fn a_reply_rewritten_while_it_streams_is_laid_again() {
         check(&t, (&live, &whole), &cache, (60, None));
     }
 }
+
+/// 红测试（LR-1）：很长的回答流完时，流的时候排好的几块照旧引用，后面接上最后那一截，不再接成一整块（接的时候新旧两份同时在，
+/// 整篇那么大的一份白占一倍）；一行行看和整段排的一格不差。
+#[test]
+fn a_long_finished_reply_keeps_the_blocks_laid_while_it_streamed() {
+    // 别的测试让共用的代数加一时流完那一帧会整段重排（FL-1），定住它。
+    let _held = crate::theme::hold_generation();
+    let doc: String = (0..1400)
+        .map(|k| {
+            format!(
+                "### 第 {k} 节\n\n第 {k} 段：把静态库挪到后面再链接，就不会丢符号😀。\n\n```sh\ncargo build --release # 第 {k} 次\n```\n\n"
+            )
+        })
+        .collect::<String>()
+        + "收尾😀";
+    assert!(doc.len() > 2 * super::STEP);
+    let (live, whole) = (Fixture::new(), Fixture::new());
+    let cache = RefCell::new(RowCache::default());
+    let mut t = Transcript::default();
+    start(&mut t);
+    let reply = t.entries.len() - 1;
+    for piece in chunks(&doc, 21, 4000) {
+        apply(
+            &mut t,
+            vec![Push::Delta {
+                index: 0,
+                text: piece.into(),
+            }],
+        );
+        check(&t, (&live, &whole), &cache, (60, None));
+    }
+    let mut ctx = live.ctx();
+    ctx.width = 60;
+    let streamed = entry_parts(reply, &t.entries[reply], &ctx);
+    apply(&mut t, vec![Push::TurnEnded(EndReason::Completed)]);
+    check(&t, (&live, &whole), &cache, (60, None));
+    let got = entry_parts(reply, &t.entries[reply], &ctx);
+    assert!(got.len() > 1, "流完的长回答是几块，不是接成的一整块");
+    assert!(
+        streamed
+            .iter()
+            .any(|part| std::rc::Rc::ptr_eq(part, &got[0])),
+        "头一块就是流的时候排好的那一块"
+    );
+}

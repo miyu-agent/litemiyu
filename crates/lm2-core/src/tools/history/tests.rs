@@ -118,7 +118,8 @@ fn reads_finds_and_leaves_out_what_does_not_count() {
     let _ = std::fs::remove_dir_all(data);
 }
 
-/// 参数种类不对照旧程序的 serde 报（C-8）：`limit: 1.5` 不把 `lm2-json` 的中文内部说法交给模型；`from: true`、`by: 3` 不当没写。
+/// 参数种类不对的报参数不对（C-8）：`limit: 1.5` 不把 `lm2-json` 的中文内部说法交给模型；`from: true`、`by: 3` 不当没写。CT-18 起
+/// 那一句说哪一格、要什么、给的是什么。
 #[test]
 fn wrong_kinds_of_arguments_are_said_like_the_old_program() {
     let said = |args: &str| match super::wanted(args, 0) {
@@ -127,19 +128,19 @@ fn wrong_kinds_of_arguments_are_said_like_the_old_program() {
     };
     assert_eq!(
         said(r#"{"limit":1.5}"#),
-        "Bad arguments: invalid value: number, expected an integer at line 1 column 13.\n"
+        "Bad arguments: `limit` takes an integer; got the number `1.5`.\n"
     );
     assert_eq!(
         said(r#"{"from":true}"#),
-        "Bad arguments: invalid type: boolean `true`, expected an integer at line 1 column 13.\n"
+        "Bad arguments: `from` takes an integer; got `true`.\n"
     );
     assert_eq!(
         said(r#"{"by":3,"query":"紫色😀"}"#),
-        "Bad arguments: invalid type: integer `3`, expected a string at line 1 column 7.\n"
+        "Bad arguments: `by` takes a string; got the number `3`.\n"
     );
     assert_eq!(
         said(r#"{"limit":"abc"}"#),
-        "Bad arguments: invalid value: string \\u0022abc\\u0022, expected an integer at line 1 column 15.\n"
+        "Bad arguments: `limit` takes an integer; got the string `abc`.\n"
     );
     assert_eq!(
         said(r#"{"query":"紫色😀","limit":" 3 ","from":"2"}"#),

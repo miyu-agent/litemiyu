@@ -1,10 +1,6 @@
 //! 旧引擎交给界面的会话的几样（`lm-engine/src/session/`）：列出来的会话、会话的账、循环这一刻的样子、要附的图片。只留界面读的
 //! 字段；旧的会话编号是带校验的新类型（`SessionId`），这里是字。
 
-// 造这些、读这些的是缝下面的那一侧：1b 接上了说话、跑命令、打断、撤掉一轮，别的（会话列表、账、循环、确认……）等块二到块五、
-// 阶段 3，现在有的没人用。
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -50,9 +46,6 @@ pub struct Meter {
     pub unpriced: u64,
 }
 
-/// 金额的币种里排第一的（旧 `models/catalog.rs` 的 `USD`）。
-const USD: &str = "USD";
-
 impl Meter {
     /// 加上子会话的那一份（思考的 token 不加，同旧的）。
     #[optimize(size)]
@@ -71,16 +64,10 @@ impl Meter {
         self.unpriced += child.unpriced;
     }
 
-    /// 花了多少，美元在前，别的照币种排（旧 `models/price.rs` 的 `ordered`）。
+    /// 花了多少，美元在前，别的照币种排（核心的 [`lm2_core::price::bill::ordered`]，`session_usage` 同一份）。
     #[optimize(size)]
     pub fn spent(&self) -> Vec<(String, f64)> {
-        let mut amounts: Vec<(String, f64)> = self
-            .amounts
-            .iter()
-            .map(|(currency, amount)| (currency.clone(), *amount))
-            .collect();
-        amounts.sort_by(|(a, _), (b, _)| (a != USD, a).cmp(&(b != USD, b)));
-        amounts
+        lm2_core::price::bill::ordered(&self.amounts)
     }
 }
 

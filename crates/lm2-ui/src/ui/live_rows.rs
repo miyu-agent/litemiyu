@@ -11,7 +11,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use super::rows::{Ctx, Laid, Packer, Target};
+use super::rows::{Ctx, Laid, MdPack, Packer, Target};
 use crate::markdown::{self, MdLine, Stream};
 use crate::transcript::Entry;
 
@@ -19,6 +19,10 @@ use crate::transcript::Entry;
 /// 新定下来的行当场装进同一块，不先把整段的行都造出来（4 MB 的回答造出来没装的行约 117 MB，是装好的三倍）。一截里切不开的
 /// 下一截加倍。平常一帧新来的字远不到这么多，照旧一次排完。
 const STEP: usize = 64 * 1024;
+
+/// 流的时候新定下来的一块并进前一块，两块加起来最多这么多行（LR-1）：再大的不再并，已经完成的块照旧引用。并的时候新旧两份
+/// 同时在，不封顶的话最后几次并块要多占整篇那么大的一份；封顶以后块数多出来的只有总行数 ÷ 它那么几块。
+const JOIN_UP_TO: usize = 4096;
 
 /// 一条还在流的回答记着的：排的条件、前一截（原文和带到后一截的）、前一截排好的正文的行。
 #[derive(Debug, Default)]
@@ -72,23 +76,28 @@ pub fn parts(index: usize, entry: &Entry, ctx: &Ctx) -> Vec<Rc<Laid>> {
 }
 
 /// 第 `index` 条回答流完了：`live` 是流的时候记着的（`md_cache.rs` 的 `take_live` 拿出来的）。排的条件和记着的一样的，
-/// 记着的几块接上最后没定下来的那一截，装成一块交回，和整段排（`rows.rs` 的 `md_laid`、不悬停）装出来的每一样都一样；
-/// 没记着的、条件变了的交 `None`，调的一方照旧整段排。
-pub fn settle(index: usize, entry: &Entry, ctx: &Ctx, live: Option<Live>) -> Option<Laid> {
+/// 记着的几块接上最后没定下来的那一截交回；没记着的、条件变了的交 `None`，调的一方照旧整段排。
+///
+/// 不长的（不过 [`STEP`]）接成一块，和整段排（`rows.rs` 的 `md_laid`、不悬停）装出来的每一样都一样；长的（LR-1）记着的几块
+/// 照旧引用、后面接上最后那一截装成的一块，不再接成一整块（接的时候新旧两份同时在，整篇那么大的一份白占一倍），一行行看和
+/// 整段排的一样。
+pub fn settle(index: usize, entry: &Entry, ctx: &Ctx, live: Option<Live>) -> Option<Vec<Rc<Laid>>> {
     let mut live = live.filter(|live| live.key == key(index, entry, ctx))?;
     let text = entry.text.trim_matches('\n');
-    let (head, tail) = advance(&mut live, text, (index, entry), ctx);
-    // 前一截的说明（`Stream`，连同它记着的种子）先放掉，再装定稿的那一块。
-    drop(live.stream);
-    let mut out = head.unwrap_or_else(|| Packer::new(tail.len()));
-    super::rows::md_pack(&mut out, index, tail, ctx, false);
-    let last = out.finish();
-    let mut all: Vec<&Laid> = live.parts.iter().map(|part| &**part).collect();
-    if all.is_empty() {
-        return Some(last);
+    let last = finish(&mut live, text, (index, entry), ctx).finish();
+    if live.parts.is_empty() {
+        return Some(vec![Rc::new(last)]);
     }
+    if text.len() > STEP {
+        let mut parts = live.parts;
+        if !last.is_empty() {
+            parts.push(Rc::new(last));
+        }
+        return Some(parts);
+    }
+    let mut all: Vec<&Laid> = live.parts.iter().map(|part| &**part).collect();
     all.push(&last);
-    Some(Laid::concat(&all))
+    Some(vec![Rc::new(Laid::concat(&all))])
 }
 
 /// 没记着的整段排（`rows.rs` 的 `reply_parts`）：长过 [`STEP`] 的照流式那样一截截排、装进同一块，和一口气整段排的
@@ -98,11 +107,78 @@ pub fn whole(index: usize, entry: &Entry, ctx: &Ctx) -> Option<Laid> {
     if text.len() <= STEP {
         return None;
     }
-    let mut live = Live::default();
-    let (head, tail) = advance(&mut live, text, (index, entry), ctx);
-    let mut out = head.unwrap_or_else(|| Packer::new(tail.len()));
-    super::rows::md_pack(&mut out, index, tail, ctx, false);
-    Some(out.finish())
+    Some(finish(&mut Live::default(), text, (index, entry), ctx).finish())
+}
+
+/// 照记着的前一截把 `text` 排完（流完的那一帧、没记着的很长的一篇），交回接在记着的几块（`live.parts`，记着的不算了的先
+/// 扔掉）后面的那一块。能切开的照 [`advance`] 一截截排；一截里切不开的（连续的长列表这类）不再加倍重排，余下的一口气
+/// 排完，排出来的行一行行装进去（`Stream::finish`），不攒成一整份（LR-1：512 KiB 的连续列表攒出来的行有二十来 MB）。
+fn finish(live: &mut Live, text: &str, (index, entry): (usize, &Entry), ctx: &Ctx) -> Packer {
+    let kit = kit(ctx);
+    let mut head: Option<Packer> = None;
+    let mut stuck = false;
+    loop {
+        let from = live.stream.settled();
+        let mut end = from.saturating_add(STEP).min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        if end == text.len() || stuck {
+            let mut sink = Lines {
+                out: head.unwrap_or_else(|| Packer::new(0)),
+                pack: MdPack::new(index, ctx, false),
+            };
+            let stream = std::mem::take(&mut live.stream);
+            let width = ctx.width;
+            if stream.finish(text, entry.rewrites, width, &kit, &entry.details, &mut sink) {
+                live.parts.clear();
+            }
+            return sink.out;
+        }
+        let got = live.stream.next(
+            &text[..end],
+            entry.rewrites,
+            ctx.width,
+            &kit,
+            &entry.details,
+        );
+        if got.reset {
+            live.parts.clear();
+            head = None;
+        }
+        if !got.head.is_empty() {
+            let out = head.get_or_insert_with(|| Packer::new(got.head.len()));
+            super::rows::md_pack(out, index, got.head, ctx, false);
+        }
+        stuck = live.stream.settled() <= from;
+    }
+}
+
+/// 收尾时排出来一行装一行（[`markdown::Sink`]）。
+struct Lines<'c, 'a> {
+    out: Packer,
+    pack: MdPack<'c, 'a>,
+}
+
+impl markdown::Sink for Lines<'_, '_> {
+    fn line(&mut self, line: MdLine) {
+        self.pack.line(&mut self.out, line);
+    }
+
+    fn restart(&mut self) {
+        self.out = Packer::new(0);
+    }
+}
+
+/// 排 Markdown 用的几样（照这一帧的配置）。
+fn kit<'c>(ctx: &'c Ctx) -> markdown::Kit<'c> {
+    markdown::Kit {
+        languages: ctx.config.languages(),
+        scripts: ctx.config.scripts(),
+        labels: &ctx.config.text().markdown,
+        tab: ctx.config.layout.tab,
+        addresses: ctx.addresses,
+    }
 }
 
 /// 照记着的前一截排 `text`：交回这一帧新定下来的行（装好的一块，没有的是 `None`）和后面没定的那一截的行；记着的不算了的
@@ -113,13 +189,7 @@ fn advance(
     (index, entry): (usize, &Entry),
     ctx: &Ctx,
 ) -> (Option<Packer>, Vec<MdLine>) {
-    let kit = markdown::Kit {
-        languages: ctx.config.languages(),
-        scripts: ctx.config.scripts(),
-        labels: &ctx.config.text().markdown,
-        tab: ctx.config.layout.tab,
-        addresses: ctx.addresses,
-    };
+    let kit = kit(ctx);
     let mut head: Option<Packer> = None;
     let mut step = STEP;
     loop {
@@ -157,11 +227,13 @@ fn rows(index: usize, lines: Vec<MdLine>, ctx: &Ctx) -> Rc<Laid> {
     Rc::new(super::rows::md_laid(index, lines, ctx, false))
 }
 
-/// 新定下来的一块接到后面：不比前一块小的并进前一块，块数只有对数那么多，每一行一共只多复制对数那么多次。
+/// 新定下来的一块接到后面：不比前一块小的并进前一块（两块加起来不过 [`JOIN_UP_TO`] 行），块数只有对数那么多（加上总行数
+/// ÷ [`JOIN_UP_TO`]），每一行一共只多复制对数那么多次。
 fn push(parts: &mut Vec<Rc<Laid>>, rows: Rc<Laid>) {
     parts.push(rows);
     while let [.., before, last] = parts.as_slice()
         && last.len() >= before.len()
+        && before.len() + last.len() <= JOIN_UP_TO
     {
         let joined = Rc::new(Laid::join(before, last));
         parts.truncate(parts.len() - 2);
@@ -201,3 +273,7 @@ mod settle_tests;
 #[cfg(test)]
 #[path = "live_rows/whole_tests.rs"]
 mod whole_tests;
+
+#[cfg(test)]
+#[path = "live_rows/long_tests.rs"]
+mod long_tests;

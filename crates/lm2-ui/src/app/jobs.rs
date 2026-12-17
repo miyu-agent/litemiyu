@@ -83,10 +83,6 @@ impl App {
                     }
                 }
             }
-            Update::ChildBehind => {
-                let text = self.config.text().jobs.fell_behind.clone();
-                self.hint(text, false);
-            }
             Update::JobOutput { job, text, cleared } => {
                 // 输出删掉了的照实写那一句（2026-11-28 帮手八十五）。
                 let gone = (*cleared).then(|| self.config.text().jobs.output_cleared.clone());
@@ -200,6 +196,10 @@ impl App {
                     texts.agent_note.replace("{elapsed}", &elapsed),
                 )
             }
+            // 留了言、等父会话回复（CT-3）。
+            "waiting" => (MarkTone::Quiet, texts.agent_waiting_note.clone()),
+            // 定了下一次醒来、到点自己接着做（CT-4c）。
+            "scheduled" => (MarkTone::Quiet, texts.agent_scheduled_note.clone()),
             reason => (
                 MarkTone::Quiet,
                 texts
@@ -257,13 +257,7 @@ impl App {
         if let Some(job) = self.talk.jobs.agent_mut(session) {
             job.activity.push(push, &self.link.human);
         }
-        let who = self
-            .talk
-            .jobs
-            .agent(session)
-            .map_or_else(|| session.to_string(), |job| job.title.clone());
-        let who = self.config.text().drawer.agent.replace("{name}", &who);
-        self.asking_push_from(session, Some(who), push);
+        self.asking_push_from(session, true, push);
     }
 
     /// 开后台面板：选中第一条，什么都不展开。

@@ -10,7 +10,9 @@
 
 > <sub>本文档由 Anthropic 的 Claude Fable 5.2 生成。</sub>
 
-LiteMiyu 是从 [Miyu](https://github.com/miyu-agent/miyu) 提炼出来的终端 Agent Harness（智能体框架），在轻量化这方面做到了极致，并且没有牺牲使用体验。整个软件只有一个约 5 MB 的静态程序，没有任何依赖，放进 `PATH` 就能使用；启动后占用不到 1 MB 内存，正常干活时约 2 MB，3 毫秒就能启动。子代理、跨会话通讯、Loop、定时触发、Skills、MCP、记忆等基本功能开箱即用。所有代码由世界前沿 AI 编写。
+LiteMiyu 是一个终端 Agent Harness（智能体框架）。它交给 AI 的原生工具只有 `shell`、`view`、定时触发三件，子代理、跨会话通讯、联网、MCP 等其余功能都做成 shell 里的命令，AI 用到时自己查找；往工具目录里放一个可执行文件就装上了一件新工具，AI 也可以自己编写工具，增删工具不会打断提示词缓存。
+
+LiteMiyu 在轻量化这方面做到了极致，并且没有牺牲使用体验。整个软件只有一个约 5 MB 的静态程序，没有任何依赖，放进 `PATH` 就能使用；启动后占用不到 1 MB 内存，正常干活时约 2 MB，3 毫秒就能启动。子代理、跨会话通讯、Loop、定时触发、Skills、MCP、记忆等基本功能开箱即用。所有代码由世界前沿 AI 编写。
 
 电脑出了问题、别的 Agent 都启动不了的时候，LiteMiyu 还可以用应急模式启动，帮你把电脑修好。
 
@@ -77,17 +79,6 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 | 其他 Linux、macOS | 到[发行版页面](https://github.com/miyu-agent/litemiyu/releases/latest)下载压缩包，解压后把 `litemiyu` 放进 `PATH` |
 
 每种方法的完整步骤、校验、升级和卸载请阅读[安装](docs/zh/guide/install.md)。
-
-## 参与开发
-
-### 关于 AI
-
-AI 生成的提交必须标记使用的 AI 模型和 Harness，并且满足以下任意一个条件：
-
-- 由世界最前沿的 AI 编写。例如 2026 年 12 月这个时间点是 Opus、Fable、Sol、Astra、Neon。满足该条件时可提交任何内容。
-- 是针对某一真实发生的问题进行的排查。满足该条件时任何 AI 模型都可以提交 Issue，不允许提交 PR。
-
-不满足要求的 AI 提交将被直接关闭。
 
 ## 许可证
 

@@ -292,3 +292,37 @@ fn edit_text(text: &str, edits: &[Edit]) -> Result<(String, Vec<String>), SetErr
 
 /// 不撞 `taken` 的名字：`wanted`，撞了接 `-2`、`-3`……接上以后不合写法（太长）的没有（旧 `free_name`）。
 pub use lm2_core::secrets::free_name;
+
+#[cfg(test)]
+mod headers_tests {
+    use super::{Edit, ITEMS, Value, edit_text, read};
+
+    /// 施工 PH-1：手写的 `providers.<id>.headers` 设置页不画，设置页改这一家别的项时，那一行一个字节不变、照旧算数。
+    #[test]
+    fn saving_from_the_settings_page_keeps_written_headers() {
+        let headers =
+            "headers = [\"X-Model: {model}\", \"X-Token: Bearer {secret:relay}\"]  # 中转要的\n";
+        let text = format!(
+            "[providers.relay]\nname = \"中转\"\nbase_url = \"http://127.0.0.1:9/v1\"\n{headers}\n[models]\nchat = \"relay/m1\"\n"
+        );
+        let (edited, changed) = edit_text(
+            &text,
+            &[
+                Edit::Set("providers.relay.name".into(), Value::Text("中转二".into())),
+                Edit::Set(
+                    "providers.relay.base_url".into(),
+                    Value::Text("http://127.0.0.1:10/v1".into()),
+                ),
+                Edit::Set("providers.relay.local".into(), Value::Bool(true)),
+            ],
+        )
+        .expect("改得了");
+        assert_eq!(changed.len(), 3, "{edited}");
+        assert!(edited.contains(headers), "{edited}");
+        let written = read::parse(ITEMS, &edited).expect("读得懂");
+        assert!(
+            written.contains_key("providers.relay.headers"),
+            "{written:?}"
+        );
+    }
+}

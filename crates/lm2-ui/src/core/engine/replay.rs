@@ -38,14 +38,16 @@ pub(crate) struct Replay {
     light: bool,
     /// 打开旧会话时一路算的账（`meter.rs`）：读回、列你说的话时没有。
     pub tally: Option<super::meter::Tally>,
+    /// 账照每一条记的模型取价（SU-1，[`super::meter::Tally::add_record`]）：没有的照在用的价。
+    pub prices: Option<lm2_core::price::bill::Prices>,
     /// 问了、还没答的（阶段 3）。
     asks: asking::Asks,
-    /// 会话还在等人答（切回留在后台、还在跑的会话）：补完了还没答的照旧推「问了」，界面打开抽屉。
-    pub waiting: bool,
     /// 调 `shell` 的几步参数里的 `description`（派出去的后台任务的标题，阶段 3 P2）：读到它的结果就放掉。
     described: Vec<(String, String)>,
     /// 读到的最近一次的预设（日志头一行带的、会话当中换的，2026-11-30）：换成的和它一样的不写旁白。
     preset: Option<lm2_core::presets::Chosen>,
+    /// 最近一条人用 `!` 打的命令的序号：那一块后面接着写的内层调用（没有外层编号的，CT-1d）挂到它下面。
+    shell: Option<u64>,
 }
 
 impl Replay {
@@ -55,11 +57,6 @@ impl Replay {
             light,
             ..Replay::default()
         }
-    }
-
-    /// 读完以后还在进行的那一轮：打开旧会话时它已经停了（没收尾就关了窗口），照打断收尾。
-    pub fn running(&self) -> bool {
-        self.running.is_some()
     }
 
     /// 读第 `line` 行（从 0 数，序号是它加一）的记录，推送接在 `out` 后面。记录交给这里：大段的字（你说的话、粘贴的块、回答、
@@ -105,6 +102,7 @@ impl Replay {
             }
             Kind::Unrevert => out.push(Push::Unreverted(turns_of(rec))),
             Kind::Compact => self.compacted(seq, rec, out),
+            Kind::Spent => self.charge(rec),
             Kind::Withdraw => {
                 let seqs: Vec<u64> = rec.skip.iter().map(|&(from, _)| from as u64 + 1).collect();
                 self.unheard.retain(|s| !seqs.contains(s));
@@ -129,7 +127,34 @@ impl Replay {
                 let name = rec.preset.as_ref().map(|p| p.name().to_owned());
                 out.push(Push::PresetSet(name.unwrap_or_default()));
             }
-            Kind::Ask | Kind::Answer | Kind::Loop | Kind::Preset | Kind::Other => {}
+            // 经通道办的内层调用（CT-1d）：同看着办的时候，外层那一步（`!` 命令的那一块）下面写一行。
+            Kind::Inner if !self.light => {
+                let shell = self.shell.filter(|_| rec.parent.is_empty());
+                out.push(super::relay::inner_push(
+                    &rec.parent,
+                    shell,
+                    (&rec.id, &rec.name, &rec.args),
+                    &rec.cwd,
+                ));
+                // 跑完的那一份（CT-5）：同原生的工具结果。
+                if let Push::ToolResult {
+                    status, text, said, ..
+                } = tool_result(rec)
+                {
+                    out.push(Push::InnerDone {
+                        call: rec.parent.clone(),
+                        shell,
+                        id: rec.id.clone(),
+                        status,
+                        text,
+                        said,
+                    });
+                }
+                // `litemiyu tool agent` 派出去的子代理（CT-3）：同原生派的，跟在这一条后面「派出去了」（子代理状态行、切回来的
+                // 读秒照它）。
+                jobs::started(rec, (&mut self.described, self.before), out);
+            }
+            Kind::Ask | Kind::Answer | Kind::Loop | Kind::Preset | Kind::Inner | Kind::Other => {}
         }
         if rec.at.is_some() {
             self.before = rec.at;
@@ -140,12 +165,6 @@ impl Replay {
     pub fn finish(&mut self, close: bool, out: &mut Vec<Push>) {
         if close && self.running.take().is_some() {
             out.push(Push::TurnEnded(EndReason::Interrupted));
-        }
-        let left = self.asks.left();
-        let waiting = self.waiting;
-        for (at, asked) in left.into_iter().filter(|_| waiting) {
-            self.tick(at, out);
-            out.push(asked);
         }
         out.push(Push::Clock(None));
     }
@@ -257,6 +276,7 @@ impl Replay {
         out.push(Push::ShellAsked(seq));
         out.push(Push::TurnStarted(seq, Some(seq)));
         self.running = Some(seq);
+        self.shell = Some(seq);
         out.push(Push::ShellRan(ShellRan {
             message: seq,
             exit: shell.exit,
@@ -278,11 +298,16 @@ impl Replay {
         self.running = Some(turn);
     }
 
+    /// 花了钱的一条（回答、`spent`）算进账。
+    fn charge(&mut self, rec: &Record) {
+        if let Some(tally) = &mut self.tally {
+            tally.add_record(rec, self.prices.as_mut());
+        }
+    }
+
     fn answer(&mut self, seq: u64, rec: &mut Record, out: &mut Vec<Push>) {
         self.start(seq, out);
-        if let Some(tally) = &mut self.tally {
-            tally.add(&rec.usage);
-        }
+        self.charge(rec);
         let timing = rec.timing.clone().unwrap_or_default();
         let seen = rec.timing.as_ref().map_or(seq - 1, |t| t.seen);
         self.unheard.retain(|&s| s > seen);
@@ -304,14 +329,20 @@ impl Replay {
                 found.map_or((written, written), |s| (at(s.1), at(s.2)))
             };
             let mut index = 0u64;
+            // 思考那一块同现场在下一块开始时收（下一块的 `BlockStart` 收起开着的块，`transcript/blocks.rs` 的
+            // `close_open_blocks`）；后面没有块的照最后一段思考到的时刻收。原来都照最后一段收，重开以后思考短了那一截（2026-12-16
+            // 帮手一百五十八，实测终端现场「已思考 · 0.7s」、重开 0.4s）。
+            let more = !rec.text.is_empty() || !rec.calls.is_empty();
             let mut block = |key: u64, kind: Block, text: String, out: &mut Vec<Push>| {
                 let (from, to) = span(key);
                 self.tick(from, out);
                 out.push(Push::Heard(seen));
                 out.push(Push::BlockStart { index, block: kind });
                 out.push(Push::Delta { index, text });
-                self.tick(to, out);
-                out.push(Push::BlockEnd(index));
+                if key != 0 || !more {
+                    self.tick(to, out);
+                    out.push(Push::BlockEnd(index));
+                }
                 index += 1;
             };
             if !rec.reasoning.is_empty() {

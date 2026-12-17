@@ -6,28 +6,25 @@
 //! 代理。fork 的子会话日志开头接着父会话的那一截（`Log::base`），跳过不算。只读、不拿锁，在一条短命的线程里读完交一次，开会话
 //! 不等它。
 //!
-//! 和旧程序不一样的：金额照主会话这时的价格算（子代理用的是同一个模型，阶段 3 P1；中途换过模型的照现在的价算），旧程序照每一次
-//! 请求当时的价；子代理的压缩摘要请求不进日志，不算（主会话的也是这样）。
+//! 金额（SU-1）：每一条照它记的模型当时的价（原来照主会话这时的价），子代理的 `spent`（压缩的摘要请求这些）照辅助请求算进去；
+//! 找子会话、读它们的日志照核心的 [`lm2_core::price::bill::agents`]，`session_usage` 照同一份算。
 
 use std::path::Path;
 use std::sync::Arc;
 
-use lm2_core::record::read::{Kind, Record};
-use lm2_core::store::{self, Log};
+use lm2_core::price::bill::{self, Prices};
+use lm2_core::store::Log;
 
 use super::super::meter::Tally;
 use super::super::{Deliver, Update};
 
-/// 子会话最多找多少个（防日志里写坏的编号绕圈；真的会话远到不了）。
-const MOST: usize = 10_000;
-
 /// 起一条短命的线程算 `session`（日志 `log`）以前派的子代理用掉的，算出来有的交 [`Update::EarlierAgents`]。`priced` 是主会话的账
-/// （照它的价格算金额）。起不了线程的不交。
+/// 和照每一条的模型取价的 [`Prices`]。起不了线程的不交。
 pub(super) fn tell(
     deliver: &Deliver,
     data: &Path,
     (session, log): (&str, &Arc<Log>),
-    priced: Tally,
+    priced: (Tally, Prices),
 ) {
     let (deliver, data, log, session) = (
         Arc::clone(deliver),
@@ -39,7 +36,8 @@ pub(super) fn tell(
         .name("earlier".into())
         .stack_size(128 * 1024)
         .spawn(move || {
-            if let Some(meter) = earlier(&data, &log, priced) {
+            let (tally, prices) = priced;
+            if let Some(meter) = earlier(&data, &log, tally, Some(prices)) {
                 let _ = deliver(Update::EarlierAgents {
                     session,
                     meter: Box::new(meter),
@@ -49,70 +47,31 @@ pub(super) fn tell(
     if spawned.is_err() {}
 }
 
-/// 照主会话的日志 `log` 找到它派过的子代理（连孙代理），把它们日志里每一次回答的用量加起来；一个都没派过的是 `None`。
+/// 照主会话的日志 `log` 找到它派过的子代理（连孙代理），把它们日志里花了钱的每一条加起来（给了 `prices` 的照每一条记的模型取价，
+/// 没给的照 `priced` 的价）；一个都没派过的是 `None`。
 pub(super) fn earlier(
     data: &Path,
     log: &Log,
     priced: Tally,
+    mut prices: Option<Prices>,
 ) -> Option<crate::compat::session::Meter> {
     let mut tally = priced.emptied();
-    let mut queue = kids(log, 0, &mut tally, false);
-    let mut seen: Vec<String> = Vec::new();
-    while let Some(id) = queue.pop() {
-        if seen.len() >= MOST || seen.contains(&id) {
-            continue;
-        }
-        let Ok(child) = store::peek(data, &id) else {
-            continue;
-        };
-        seen.push(id);
-        queue.extend(kids(&child, child.base(), &mut tally, true));
-    }
-    (!seen.is_empty()).then(|| tally.meter())
+    let found = bill::agents(data, log, &mut |rec| {
+        tally.add_record(rec, prices.as_mut());
+    });
+    found.then(|| tally.meter())
 }
 
-/// 日志 `log` 从第 `from` 行起派的子代理的会话编号；`count` 的另把每一次回答的用量加进 `tally`。
-fn kids(log: &Log, from: usize, tally: &mut Tally, count: bool) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut buf = Vec::new();
-    for i in from..log.len() {
-        if log.read(i, &mut buf).is_err() {
-            continue;
-        }
-        let assistant = buf.starts_with(br#"{"k":"assistant""#);
-        let tool = buf.starts_with(br#"{"k":"tool""#);
-        if !(tool || (count && assistant)) {
-            continue;
-        }
-        let Ok(rec) = Record::parse(&buf, true) else {
-            continue;
-        };
-        match rec.kind {
-            Kind::Assistant => tally.add(&rec.usage),
-            Kind::Tool => {
-                let started = rec.said.iter().filter(|s| s.key == "agent/started");
-                found.extend(started.flat_map(|s| {
-                    s.fields
-                        .iter()
-                        .filter(|(k, _)| k == "session")
-                        .map(|(_, v)| v.clone())
-                }));
-            }
-            _ => {}
-        }
-        if buf.capacity() > 256 * 1024 {
-            buf = Vec::new();
-        }
-    }
-    found
-}
+#[cfg(test)]
+#[path = "same_bill.rs"]
+mod same_bill;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use lm2_core::openai::Reply;
     use lm2_core::record::{self, Usage};
-    use lm2_core::store::Lineage;
+    use lm2_core::store::{self, Lineage};
 
     fn answer(input: u64) -> Vec<u8> {
         let reply = Reply {
@@ -156,7 +115,7 @@ mod tests {
             .expect("写得进");
         parent.append(&answer(1000)).expect("写得进");
         assert!(
-            earlier(&data, parent.log(), Tally::default()).is_none(),
+            earlier(&data, parent.log(), Tally::default(), None).is_none(),
             "没派过"
         );
         parent.append(&started("k0000001")).expect("写得进");
@@ -178,7 +137,7 @@ mod tests {
         let fork =
             store::create_child(&data, ("f0000001", w, "p/m"), lineage(Some(2))).expect("建得了");
         fork.append(&answer(4)).expect("写得进");
-        let meter = earlier(&data, parent.log(), Tally::default()).expect("派过");
+        let meter = earlier(&data, parent.log(), Tally::default(), None).expect("派过");
         assert_eq!(meter.total.input(), 234, "{meter:?}");
         assert_eq!(meter.total.output, 30);
         drop((parent, kid, grand, fork));

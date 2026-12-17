@@ -6,20 +6,24 @@ use super::{Draft, InputBox, Piece};
 impl InputBox {
     /// 撤销成了：撤掉的那句放回输入框（框里空着才放），全选着，回车就重发；照输入历史里发出去时的样子放（「正文」第 6 条，
     /// Miyu 终端 `input/recall.rs`）。
-    /// `images` 是那句话带的图片块（正文里记着的）：输入历史里找不到、或者找到的那一份图片文件已经不在了的（暂存的截图
-    /// 上一次退出时删了），照它们把图片块接回来，指着会话里留着的那一份。
+    /// `images` 是那句话带的块（正文里记着的图片块、粘贴块、文件块）：输入历史里找不到、或者找到的那一份图片文件已经不在了的
+    /// （暂存的截图上一次退出时删了），照它们把块接回来，图片指着会话里留着的那一份。
     pub fn put_back(&mut self, said: &str, images: &[Piece]) {
         if !self.editor.is_empty() {
             return;
         }
-        let sent = self.past_rfind(0..self.history.len(), |s| s.draft.expand() == said);
+        // 正文里那句写的是块上的字（`draft.text`），也认发出去的全文（RI-2：原来只比全文，带块的那句找不到）。
+        let sent = self.past_rfind(0..self.history.len(), |s| {
+            s.draft.text == said || s.draft.expand() == said
+        });
         match sent.map(|(_, s)| s.into_owned().draft).filter(intact) {
             Some(draft) => self.editor.set_draft(draft),
             None if images.is_empty() => self.editor.set(said),
             None => self.editor.set_draft(Draft::from_pasted(said, images)),
         }
         self.editor.select_all();
-        self.put_back = Some(said.to_string());
+        // 记全文：恢复时照全文比（[`InputBox::take_back`]），块换回原文以后才和输入框里的一样。
+        self.put_back = Some(self.editor.draft().expand());
     }
 
     /// 恢复了：撤销时放回来的那句还没动过的，收回去，免得回车再发一遍（`tui.md`「正文」第 6 条）。

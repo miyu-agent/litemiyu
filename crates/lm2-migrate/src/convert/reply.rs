@@ -271,6 +271,8 @@ impl Convert<'_> {
                 .and_then(json::u64_of)
                 .unwrap_or(0),
             spans,
+            // 旧程序的回答不记指纹（CT-7a1）：思考块的签名绑着旧程序的系统提示和工具，接着说时当成未知、不回传。
+            ..Timing::default()
         };
         self.write_reply(pending, timing)
     }

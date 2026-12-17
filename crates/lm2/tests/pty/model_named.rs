@@ -123,7 +123,12 @@ fn an_effort_level_switches_at_once_and_an_unknown_one_opens_the_box() {
         written(s).contains("effort = \"high\"")
     });
     command(&session, "/effort 最高😀");
-    session.wait_for("继承默认设置", "对不上的开框");
+    // 第一行「默认」（提示行里的「Enter 设默认」不算，CT-9c 改了名）。
+    session.wait_until("对不上的开框", |s| {
+        s.screen()
+            .lines()
+            .any(|l| l.contains("默认") && !l.contains("设默认"))
+    });
     session.press(b"\x1b");
     session.wait_until("框关了", |s| !s.screen().contains("─ 思考程度"));
 }

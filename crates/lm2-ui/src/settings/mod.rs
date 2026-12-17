@@ -158,6 +158,9 @@ pub struct Settings {
     /// 配置里有 MCP 服务（写错了的也算）：主菜单照它列不列 MCP（Miyu `entries`：有服务才列）。读配置、换了配置的样子时算
     /// （[`extras::any_server`]），`layout` 每一帧调，不读盘也不每次解析。
     mcp: bool,
+    /// 随程序装的工具（CT-10，[`lm2_core::tooldir::bundled_dir`] 里有的几件的名字）：主菜单照它列不列工具页，预设的窗照它在
+    /// 内置工具那一组后面加上。打开时找一次（测试另给）。
+    pub bundled: Vec<String>,
     /// 这一帧点得到的地方（画的时候记，`mouse.rs`）。
     pub hits: Hits,
     /// 这一帧窗口太小、只画了一句「窗口太小」（`ui/settings`）：这时不收会改状态的键（清单己 3，2026-11-28 帮手八十三）。
@@ -198,8 +201,12 @@ impl Settings {
         let snapshot = service.read().map_err(|error| error.to_string())?;
         let texts = Texts::load(language)?;
         let mcp = extras::any_server(&snapshot.text);
+        let bundled = lm2_core::tooldir::bundled_dir()
+            .map(|dir| lm2_core::tooldir::bundled_names(&dir))
+            .unwrap_or_default();
         let mut settings = Settings {
             mcp,
+            bundled,
             service,
             writer,
             write_failed: None,
@@ -268,6 +275,7 @@ impl Settings {
             EXTRAS
                 .iter()
                 .filter(|&&extra| extra != Extra::Mcp || self.mcp)
+                .filter(|&&extra| extra != Extra::Tools || !self.bundled.is_empty())
                 .map(|&extra| Entry::Extra(extra)),
         );
         layout

@@ -4,7 +4,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use lm2_core::record;
 use lm2_ui::json::Value;
 
 use super::super::Server;
@@ -49,29 +48,28 @@ impl Server {
 }
 
 impl Owner {
-    /// 开会话时的重放：带 `replay` 载入的只重放最近一段（交回回答里 `_meta.litemiyu.history` 那一格），别的照整份重放
-    /// （`session/resume` 只读账）。交回读到的每次回答的用量。
+    /// 开会话时的重放：带 `replay` 载入的只重放最近一段（交回回答里 `_meta.litemiyu.history` 那一格），别的载入的整份重放，
+    /// 新建的、接上的（`session/resume`）不重放。
     pub(in crate::cli::acp) fn first_replay(
         &mut self,
         how: How,
         want: Option<Want>,
-    ) -> (Vec<record::Usage>, Option<Value>) {
-        if let Some(want) = want.filter(|_| how == How::Load) {
-            let mut used = Vec::new();
-            let history = self.latest(want, Some(&mut used));
-            return (used, Some(history));
+    ) -> Option<Value> {
+        if how != How::Load {
+            return None;
+        }
+        if let Some(want) = want {
+            return Some(self.latest(want));
         }
         let ctx = Arc::clone(&self.ctx);
-        let log = self.session.log();
-        let used = replay(
+        replay(
             &ctx.rpc,
             &self.id,
             &self.cwd,
             &ctx.human,
-            log,
-            how == How::Load,
+            self.session.log(),
         );
-        (used, None)
+        None
     }
 
     /// 已经开在这条连接上的又载入一次（`replayed`）：带 `replay` 的只重放最近一段；不带的整份重放，从此现场更新不再带轮号、
@@ -85,7 +83,7 @@ impl Owner {
             return None;
         }
         if let Some(want) = want {
-            return Some(self.latest(want, None));
+            return Some(self.latest(want));
         }
         self.paged = false;
         self.ctx.rpc.set_pages(&self.id, None);
@@ -96,7 +94,6 @@ impl Owner {
             &self.cwd,
             &ctx.human,
             self.session.log(),
-            true,
         );
         None
     }
@@ -105,23 +102,19 @@ impl Owner {
     pub(in crate::cli::acp) fn rewoken(&mut self) {
         self.conn.refresh_mcp();
         if self.paged {
-            let pages = Pages::build(self.session.log(), true, None);
+            let pages = Pages::build(self.session.log(), true);
             self.ctx.rpc.set_pages(&self.id, Some(pages));
         }
     }
 
-    /// 带 `replay` 载入（PG-1）：每轮起点小表没建的照日志建（`used` 有的顺手记下每次回答的用量），以后现场更新带轮号，重放
-    /// 最近一段；交回回答里 `_meta.litemiyu.history` 那一格。
-    pub(in crate::cli::acp) fn latest(
-        &mut self,
-        want: Want,
-        used: Option<&mut Vec<record::Usage>>,
-    ) -> Value {
+    /// 带 `replay` 载入（PG-1）：每轮起点小表没建的照日志建，以后现场更新带轮号，重放最近一段；交回回答里
+    /// `_meta.litemiyu.history` 那一格。
+    pub(in crate::cli::acp) fn latest(&mut self, want: Want) -> Value {
         let ctx = Arc::clone(&self.ctx);
         let pages = match ctx.rpc.pages(&self.id) {
             Some(pages) => pages,
             None => {
-                let pages = Pages::build(self.session.log(), true, used);
+                let pages = Pages::build(self.session.log(), true);
                 ctx.rpc.set_pages(&self.id, Some(Arc::clone(&pages)));
                 pages
             }
@@ -140,7 +133,7 @@ impl Owner {
         let pages = match ctx.rpc.pages(&self.id) {
             Some(pages) => pages,
             None => {
-                let pages = Pages::build(self.session.log(), self.paged, None);
+                let pages = Pages::build(self.session.log(), self.paged);
                 ctx.rpc.set_pages(&self.id, Some(Arc::clone(&pages)));
                 pages
             }

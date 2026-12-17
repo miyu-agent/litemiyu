@@ -38,8 +38,20 @@ fn idle_sessions_rest_and_wake_from_their_log() {
         let made = editor.answer(id);
         assert!(made["result"]["sessionId"].is_string(), "{made}");
     }
-    let (more_threads, more_fds) = counts(pid);
     // 原来每个对话一条会话线程、一把锁、一份日志：多 40 条线程、80 个以上的描述符。现在最多醒着 8 个。
+    // 新开的那一个由它自己的会话线程回 `session/new`，主线程随后才让最久没用的那一个歇下、放掉它的线程和文件：编辑器收到回答
+    // 的那一刻可能还多一个会话的份（FL-9：机器很忙时见过 9 个醒着，线程 +8、描述符 +32，半秒后落回 8 个）。同
+    // `three_conversations_take_turns_and_each_rests_in_between`，等它落回上限以内，落不回的才算没放。
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let (more_threads, more_fds) = loop {
+        let (more_threads, more_fds) = counts(pid);
+        if (more_threads <= threads + 10 && more_fds <= fds + 30)
+            || std::time::Instant::now() >= deadline
+        {
+            break (more_threads, more_fds);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
     assert!(
         more_threads <= threads + 10,
         "线程 {threads} → {more_threads}"

@@ -138,7 +138,7 @@ fn zombies_of(pid: u32) -> usize {
         .count()
 }
 
-/// 假模型（`served_by`，照请求回）：起标题这类旁路回标题；第一个会话问一道题，答了说「好，用紫色。」；第二个会话（「看看工具」）
+/// 假模型（`served_by`，照请求回）：起标题这类旁路回标题；第一个会话说「好，用紫色。」；第二个会话（「看看工具」）
 /// 跑一次 0.4 秒的命令，拿到结果说「读到了 hello。」。
 fn herdr_model(body: &str) -> String {
     if !body.contains("\"tools\"") {
@@ -151,19 +151,16 @@ fn herdr_model(body: &str) -> String {
             r#"{"command":"sleep 0.4; echo hello","description":"Read"}"#,
         ),
         (true, true) => says(&["读到了 hello。"]),
-        (false, false) => calls(
-            "ask_user",
-            r#"{"questions":[{"question":"用哪种颜色？","options":[{"label":"紫色"},{"label":"绿色😀"}]}]}"#,
-        ),
-        (false, true) => says(&["好，用紫色。"]),
+        // CT-3 起模型没有 `ask_user`，要问人就在回答里问：第一个会话直接说一句。
+        (false, _) => says(&["好，用紫色。"]),
     }
 }
 
 #[test]
 fn states_and_the_resume_command_are_reported_to_herdr() {
     let fake = Fake::new();
-    // 本机的假模型（[`herdr_model`]）：第一个会话里问一道题（开提问的抽屉），第二个会话里调一次工具（跑 0.4 秒）。以前借的是
-    // 对方 agent 要的确认（2026-12-05 去掉了，RM-1）。
+    // 本机的假模型（[`herdr_model`]）：第一个会话里说一句，第二个会话里调一次工具（跑 0.4 秒）。第一个会话原来问一道题、报
+    // 「等你回复」（blocked），CT-3 起模型没有 `ask_user`，不再有这个状态。
     let options = fake.options(&fake.dir.join("herdr"));
     let base_url = crate::support::served_by(herdr_model);
     let session = Session::start_with(&base_url, &[], &options);
@@ -190,29 +187,23 @@ fn states_and_the_resume_command_are_reported_to_herdr() {
     #[cfg(target_os = "linux")]
     assert_eq!(herdr_threads(session.pid().expect("有进程号")), 1);
 
-    // 说一句话，引出一次提问：等你回复，带着会话编号和恢复命令。
+    // 说一句话：说完回到空闲，带着会话编号和恢复命令。
     session.type_text("问我");
     session.press_enter();
-    session.wait_for("用哪种颜色？", "提问的抽屉");
-    let calls_now = fake.wait("等你回复", |calls| {
-        calls
-            .last()
-            .is_some_and(|c| after(c, "--state") == Some("blocked"))
+    session.wait_for("好，用紫色。", "模型说完");
+    let calls_now = fake.wait("说完的空闲", |calls| {
+        calls.last().is_some_and(|c| {
+            after(c, "--state") == Some("idle") && after(c, "--agent-session-id").is_some()
+        })
     });
-    let blocked = calls_now.last().expect("有");
-    let one = after(blocked, "--agent-session-id")
+    let idle = calls_now.last().expect("有");
+    let one = after(idle, "--agent-session-id")
         .expect("登记了会话")
         .to_string();
     assert!(
-        blocked.ends_with(&format!("--agent-session-id {one} -- litemiyu -s {one}")),
-        "{blocked}"
+        idle.ends_with(&format!("--agent-session-id {one} -- litemiyu -s {one}")),
+        "{idle}"
     );
-    // 答了：说完回到空闲。
-    session.type_text("1");
-    session.wait_for("好，用紫色。", "答了以后模型接着说");
-    fake.wait("说完的空闲", |calls| {
-        last_is(calls, "idle", Some(&one))
-    });
 
     // `/new`：先退还（清掉旧的恢复命令），再照空闲取回，不带会话。
     session.type_text("/new");

@@ -35,6 +35,10 @@ thread_local! {
 pub(super) fn key(args: &Value) -> u64 {
     let mut h = DefaultHasher::new();
     args["content"].as_str().hash(&mut h);
+    // `apply_patch` 拆出来的一个文件（CT-5）：差异照这两格排。
+    args[crate::transcript::inner::HUNKS].as_str().hash(&mut h);
+    args[crate::transcript::inner::OP].as_str().hash(&mut h);
+    args[crate::transcript::inner::GONE].as_u64().hash(&mut h);
     for piece in args["edits"].as_array().into_iter().flatten() {
         piece["old_string"].as_str().hash(&mut h);
         piece["new_string"].as_str().hash(&mut h);

@@ -17,7 +17,7 @@ This package does not contain the program itself. It depends on one small packag
 
 The program in each of them is the same file as the one in the archive on the [GitHub Release](https://github.com/miyu-agent/litemiyu/releases) of the same version. Windows and Intel Macs are not supported.
 
-This package also carries LiteMiyu's web search skill in `share/litemiyu/skills/web/`. The program finds it next to itself once the installation script has run (it fills in the skill's path). If your npm does not run installation scripts, LiteMiyu works without that skill; to get it, allow the script:
+This package also carries LiteMiyu's bundled `web` tool in `share/litemiyu/tools/web`, which searches the web and reads web pages. The program finds it next to itself once the installation script has run. If your npm does not run installation scripts, LiteMiyu works without that tool; to get it, allow the script:
 
 ```bash
 npm install -g --allow-scripts=litemiyu litemiyu

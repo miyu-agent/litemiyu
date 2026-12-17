@@ -7,7 +7,7 @@
 
 use std::io::BufRead;
 
-use lm2_json::{Reader, Token};
+use lm2_json::{Reader, Token, quote_bytes as quote};
 
 /// 一个 JSON 值。数字留着原样的字面（[`J::canonical`] 才换写法）；对象照收到的先后，同名的键都留着（取的时候照后一个）。
 #[derive(Clone, Debug, PartialEq)]
@@ -297,39 +297,6 @@ fn read(r: &mut Reader<'_>) -> Result<J, String> {
             Some(Open::Obj(fields, key)) => fields.push((key.take().unwrap_or_default(), done)),
         }
     }
-}
-
-/// 照 serde_json 的规矩写一段带引号的字：`"`、`\`、`\b`、`\t`、`\n`、`\f`、`\r` 写短的，别的控制字符写 `\u00xx`，别的原样。
-#[optimize(size)]
-pub fn quote(out: &mut Vec<u8>, text: &str) {
-    out.push(b'"');
-    let bytes = text.as_bytes();
-    let mut start = 0;
-    for (i, &b) in bytes.iter().enumerate() {
-        let short: &[u8] = match b {
-            b'"' => b"\\\"",
-            b'\\' => b"\\\\",
-            0x08 => b"\\b",
-            b'\t' => b"\\t",
-            b'\n' => b"\\n",
-            0x0c => b"\\f",
-            b'\r' => b"\\r",
-            0..=0x1f => b"",
-            _ => continue,
-        };
-        out.extend_from_slice(&bytes[start..i]);
-        if short.is_empty() {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            out.extend_from_slice(b"\\u00");
-            out.push(HEX[(b >> 4) as usize]);
-            out.push(HEX[(b & 15) as usize]);
-        } else {
-            out.extend_from_slice(short);
-        }
-        start = i + 1;
-    }
-    out.extend_from_slice(&bytes[start..]);
-    out.push(b'"');
 }
 
 /// 一个数字的字面照 serde_json 读、再写出来的样子：不带小数点和指数的、放得下 `u64`（正的）或 `i64`（负的）的照整数写；

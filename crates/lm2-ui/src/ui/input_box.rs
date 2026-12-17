@@ -7,10 +7,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use super::{Areas, drawer};
+use super::Areas;
 use crate::app::{Screen, Seen};
 use crate::config::Config;
-use crate::drawer::Drawer;
 use crate::input::{InputBox, VisualLine};
 use crate::theme;
 
@@ -66,44 +65,15 @@ fn named(seen: &Seen) -> Option<String> {
         })
 }
 
-/// 输入框：抽屉开着时框里画抽屉，别的时候画输入的字。画的时候能改的：输入框、开着的抽屉自己滚到哪，上一帧画面（抽屉
-/// 每一行是第几项、光标）（蓝图 `app.md` 第三节）。
+/// 输入框：画输入的字。画的时候能改的：输入框、光标（蓝图 `app.md` 第三节）。原来提问的抽屉开着时框里画抽屉，2026-12-14 随
+/// `ask_user` 删了（CT-3b）。
 pub(super) fn draw_box(
     frame: &mut Frame,
     areas: Areas,
     (config, facts): (&Config, Facts),
     input: &mut InputBox,
-    drawer: Option<&mut Drawer>,
     screen: &mut Screen,
 ) {
-    if let Some(d) = drawer {
-        // 往下滑着的：下边那条线滑出去了，不画（「确认和提问的抽屉」第 4a 条）。
-        let borders = if areas.slid > 0 {
-            ratatui::widgets::Borders::TOP
-                | ratatui::widgets::Borders::LEFT
-                | ratatui::widgets::Borders::RIGHT
-        } else {
-            ratatui::widgets::Borders::ALL
-        };
-        frame.render_widget(
-            Block::bordered()
-                .borders(borders)
-                .border_set(crate::sheet::read(|s| s.frame.input.set()))
-                .border_style(theme::dim()),
-            areas.frame,
-        );
-        screen.drawer_rows = drawer::draw(
-            frame,
-            (areas.text, areas.slid.saturating_sub(1)),
-            d,
-            &config.text().drawer,
-            &config.layout.drawer_preview,
-            config.layout.vim,
-            &mut screen.caret,
-        );
-        return;
-    }
-    screen.drawer_rows.clear();
     draw_input(frame, areas, input, config, &facts);
     // 焦点不在这里也停到插入点，只是不显示（蓝图「每一帧」）。
     if let Some(pos) = input.cursor_position() {

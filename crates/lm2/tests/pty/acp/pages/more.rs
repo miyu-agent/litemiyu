@@ -97,6 +97,11 @@ fn cursors_keep_working_as_the_session_grows_and_go_stale_after_a_clear_or_an_un
     );
     let first = loop {
         let value = editor.read();
+        // 这一句没出字就收了（出错的回答）：当场报出来，不空等。
+        assert!(
+            value.get("method").is_some() || value["id"] != asked,
+            "这一句没出字就收了：{value}"
+        );
         let update = &value["params"]["update"];
         if value["method"] == "session/update" && update["sessionUpdate"] == "agent_message_chunk" {
             break update.clone();

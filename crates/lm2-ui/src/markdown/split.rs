@@ -20,7 +20,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag};
 
-use super::{Kit, MdLine, Renderer, blocks, dollars};
+use super::{Kit, MdLine, Renderer, Sink, blocks, dollars};
 
 /// 交给 pulldown-cmark 的选项。
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -136,29 +136,16 @@ pub fn render_tail(
     seed: Option<&Seed>,
 ) -> Tail {
     let expanded = crate::tabs::expand(tail, kit.tab);
-    let start = seed.and_then(|s| s.fence);
-    let mut fence = start;
-    let mut marks = Marks::of(&expanded, &mut fence);
-    // 围栏照前一截接着认（同整段排时 `dollars` 走到这里的认法）。
-    let text = dollars::dollars_from(&expanded, start);
     let mut r = Renderer::new(width, kit, flipped);
-    let seeded = usize::from(seed.is_some());
-    if let Some(seed) = seed {
-        r.out.push(seed.last.clone());
-        r.details_seen = seed.details_seen;
-        r.style_seq = seed.style_seq;
-    }
-    // 切在代码块中间的：前面补上开头那一行围栏（`pre` 个字节），解析出来的位置减掉它。
-    let resume = seed.and_then(|s| s.code.as_ref());
-    r.resume = resume.map(|c| c.state);
-    let pre = resume.map_or(0, |c| c.fence.len());
-    let text = match resume {
-        Some(c) => std::borrow::Cow::Owned(format!("{}{text}", c.fence)),
-        None => text,
-    };
+    let Run {
+        start,
+        mut marks,
+        text,
+        pre,
+        watch,
+    } = run(&mut r, &expanded, seed);
+    let seeded = r.spill.seeded;
     let text = &*text;
-    let mut watch = Watch::new(seeded);
-    r.drive(text, Some(&mut watch));
     marks.definition = !watch.defs.is_empty();
     let spot = code_spot(&r, &watch, text, seeded).or(watch.cut);
     let mut lines = r.finish();
@@ -197,6 +184,73 @@ pub fn render_tail(
     Tail { lines, marks, cut }
 }
 
+/// 同 [`render_tail`]，不找切口：排出来的行不攒着，定下来一行就交给 `sink` 一行（长篇定稿、整段重排时，LR-1）。交给 `sink`
+/// 的行接起来和 [`render_tail`] 交回的 `lines` 一样；交回这一截的 [`Marks`]（连同照解析出来的定义）。
+pub fn render_rest(
+    tail: &str,
+    width: u16,
+    kit: &Kit,
+    flipped: &[usize],
+    seed: Option<&Seed>,
+    sink: &mut dyn Sink,
+) -> Marks {
+    let expanded = crate::tabs::expand(tail, kit.tab);
+    let mut r = Renderer::new(width, kit, flipped);
+    r.spill.sink = Some(sink);
+    let Run {
+        mut marks, watch, ..
+    } = run(&mut r, &expanded, seed);
+    marks.definition = !watch.defs.is_empty();
+    drop(r.finish());
+    marks
+}
+
+/// [`render_tail`]、[`render_rest`] 共用的那一段：认几样写法、接上前一截带过来的，把展开制表符以后的这一截交给
+/// pulldown-cmark 排进 `r`。
+struct Run<'t> {
+    /// 这一截开头时 `dollars.rs` 认的围栏。
+    start: dollars::Fence,
+    /// 这一截有哪几样（定义还没算）。
+    marks: Marks,
+    /// 交给解析的字（切在代码块中间的，前面补了开头那一行围栏）。
+    text: std::borrow::Cow<'t, str>,
+    /// 补的那一行围栏有几个字节。
+    pre: usize,
+    watch: Watch,
+}
+
+fn run<'t>(r: &mut Renderer, expanded: &'t str, seed: Option<&Seed>) -> Run<'t> {
+    let start = seed.and_then(|s| s.fence);
+    let mut fence = start;
+    let marks = Marks::of(expanded, &mut fence);
+    // 围栏照前一截接着认（同整段排时 `dollars` 走到这里的认法）。
+    let text = dollars::dollars_from(expanded, start);
+    let seeded = usize::from(seed.is_some());
+    r.spill.seeded = seeded;
+    if let Some(seed) = seed {
+        r.out.push(seed.last.clone());
+        r.details_seen = seed.details_seen;
+        r.style_seq = seed.style_seq;
+    }
+    // 切在代码块中间的：前面补上开头那一行围栏（`pre` 个字节），解析出来的位置减掉它。
+    let resume = seed.and_then(|s| s.code.as_ref());
+    r.resume = resume.map(|c| c.state);
+    let pre = resume.map_or(0, |c| c.fence.len());
+    let text = match resume {
+        Some(c) => std::borrow::Cow::Owned(format!("{}{text}", c.fence)),
+        None => text,
+    };
+    let mut watch = Watch::new(seeded);
+    r.drive(&text, Some(&mut watch));
+    Run {
+        start,
+        marks,
+        text,
+        pre,
+        watch,
+    }
+}
+
 /// 第 `n` 个换行后面那一行从第几个字节起；`n` 是 0 的是开头。
 fn line_start(text: &str, n: usize) -> Option<usize> {
     if n == 0 {
@@ -224,6 +278,7 @@ impl<'a> Renderer<'a> {
             resuming: None,
             code_ends: Vec::new(),
             out: Vec::new(),
+            spill: super::sink::Spill::default(),
             containers: Vec::new(),
             lists: Vec::new(),
             styles: Vec::new(),
@@ -437,3 +492,7 @@ pub use stream::Stream;
 #[cfg(test)]
 #[path = "tests/split.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/sink.rs"]
+mod sink_tests;

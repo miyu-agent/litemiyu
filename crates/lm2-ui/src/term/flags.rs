@@ -1,4 +1,4 @@
-//! 几个按位的标记（修饰键、键的状态），照 crossterm 用的 `bitflags` 的那几样写法：`|`、`-`、`contains`、`intersects`……
+//! 几个按位的标记（修饰键、键的状态），照 crossterm 用的 `bitflags` 的那几样写法：`|`、`-`、`contains`、`insert`……
 //! 不为它另加依赖。
 
 /// 造一个按位标记的类型：`flags!(名字 { 常量 = 位; … })`。
@@ -8,8 +8,6 @@ macro_rules! flags {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Hash)]
         pub struct $name(u8);
 
-        // 一套写法每种标记都给全，不是每种都用到每一样。
-        #[allow(dead_code)]
         impl $name {
             $($(#[$doc])* pub const $flag: Self = Self($bits);)*
 
@@ -18,24 +16,9 @@ macro_rules! flags {
                 Self(0)
             }
 
-            /// 按位的值。
-            pub const fn bits(self) -> u8 {
-                self.0
-            }
-
-            /// 一样都没有。
-            pub const fn is_empty(self) -> bool {
-                self.0 == 0
-            }
-
             /// `other` 的每一样都有。
             pub const fn contains(self, other: Self) -> bool {
                 self.0 & other.0 == other.0
-            }
-
-            /// `other` 里有一样有。
-            pub const fn intersects(self, other: Self) -> bool {
-                self.0 & other.0 != 0
             }
 
             /// 加上 `other`。

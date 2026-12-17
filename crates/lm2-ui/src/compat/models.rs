@@ -128,6 +128,7 @@ pub mod facts {
     ) -> Facts {
         let mut facts = written(values, provider, model);
         let Some(info) = info else {
+            usual_levels(&mut facts, values, provider, model, None);
             return facts;
         };
         let catalog = |source: &Source| *source == Source::Default;
@@ -165,7 +166,33 @@ pub mod facts {
             npm: info.npm.clone(),
             interleaved: info.interleaved.clone(),
         };
+        usual_levels(&mut facts, values, provider, model, info.npm.as_deref());
         facts
+    }
+
+    /// 配置写了默认的思考强度、没写有哪几档、目录也没给的，档位照接口的常见几档（CT-9k，同核心
+    /// [`lm2_core::models::facts`]），来源记成驱动的默认。
+    #[optimize(size)]
+    fn usual_levels(
+        facts: &mut Facts,
+        values: &Values,
+        provider: &str,
+        model: &str,
+        npm: Option<&str>,
+    ) {
+        if facts.reasoning.value.is_some() || facts.effort.source != (Source::Config {}) {
+            return;
+        }
+        let written = match values.get(&fill("providers.<id>.driver", &[provider])) {
+            Some(Value::Text(name)) => lm2_core::drivers::Driver::parse(name),
+            _ => None,
+        };
+        facts.reasoning = Fact {
+            value: Some(lm2_core::models::levels::common_of(
+                provider, model, written, npm,
+            )),
+            source: Source::Default,
+        };
     }
 
     #[optimize(size)]

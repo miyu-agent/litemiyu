@@ -33,13 +33,12 @@ class Litemiyu < Formula
     end
   end
 
-  # 压缩包里的技能 skills/web/（WS-2b）放进 pkgshare（Cellar/litemiyu/<版本>/share/litemiyu/skills/web/）：程序照自己的真实位置
-  # （Cellar/litemiyu/<版本>/bin）旁边的 ../share/litemiyu/skills 认它。前缀不固定，SKILL.md 里的 {dir} 装的时候换成这里的路径。
+  # 压缩包里随程序装的工具 tools/web（CT-10）放进 pkgshare（Cellar/litemiyu/<版本>/share/litemiyu/tools/web，执行权限照原样）：
+  # 程序照自己的真实位置（Cellar/litemiyu/<版本>/bin）旁边的 ../share/litemiyu/tools 认它。
   def install
     bin.install "litemiyu"
     prefix.install "THIRD-PARTY-LICENSES.txt"
-    pkgshare.install "skills"
-    inreplace pkgshare/"skills/web/SKILL.md", "{dir}", (pkgshare/"skills/web").to_s
+    pkgshare.install "tools"
   end
 
   test do

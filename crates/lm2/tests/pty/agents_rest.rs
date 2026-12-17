@@ -33,7 +33,7 @@ fn spawn_call(n: usize) -> String {
                 "index": 0,
                 "id": format!("call_{n}"),
                 "type": "function",
-                "function": { "name": "subagent", "arguments": arguments }
+                "function": { "name": "shell", "arguments": crate::replies::agent_shell(&arguments) }
             }]
         }, "finish_reason": null }]
     });

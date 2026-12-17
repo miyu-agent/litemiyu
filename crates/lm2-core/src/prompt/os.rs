@@ -1,4 +1,4 @@
-//! 本机是什么系统：系统提示里 `The local machine runs {os}.` 那一行的 `{os}`。照 litemiyu `lm-engine/src/store/os.rs` 逐分支搬
+//! 本机是什么系统：回合开始带的 `The local machine runs {os}.` 那一行的 `{os}`。照 litemiyu `lm-engine/src/store/os.rs` 逐分支搬
 //! （2026-11-27 帮手三十九），头一次要时认一次，之后照它：
 //!
 //! - Linux、FreeBSD（13 起有）：`/etc/os-release`，没有的读 `/usr/lib/os-release`，写 `NAME` 加 `VERSION_ID`（`Ubuntu 24.04`；

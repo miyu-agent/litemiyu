@@ -9,13 +9,13 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::support::stacks::{anon_rw_kb, batch};
-use crate::support::{Session, served_by};
+use crate::support::stacks::{QUIET_LIBC, anon_rw_kb, batch};
+use crate::support::{Options, Session, served_by};
 
 /// 派多少个。
 const MANY: usize = 20;
 /// 派完、都报完以后，没有文件名的可读写映射最多比派以前多多少 kB：原来每歇下一个多 516 kB 上下（20 个约 10 MB），修好以后
-/// 只剩分配器的起伏（实测 400～850 kB）。
+/// 只剩分配器的起伏（起程序时带上 [`QUIET_LIBC`]，机器占满时实测 132～516 kB）。
 const ROOM_KB: u64 = 4096;
 /// 主会话的请求里最多带过几份回报。
 static REPORTS: AtomicUsize = AtomicUsize::new(0);
@@ -27,7 +27,11 @@ fn answer(body: &str) -> String {
 #[test]
 fn subagents_that_have_gone_to_rest_do_not_keep_their_thread_stacks() {
     let base_url = served_by(answer);
-    let session = Session::start(&base_url, &[]);
+    let options = Options {
+        more_env: vec![(QUIET_LIBC.0.to_owned(), QUIET_LIBC.1.into())],
+        ..Options::default()
+    };
+    let session = Session::start_with(&base_url, &[], &options);
     session.wait_for("❯", "输入框");
     session.type_text("先热个身");
     session.press_enter();

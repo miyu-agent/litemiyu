@@ -46,7 +46,7 @@ fn raw(body: &str) -> Vec<serde_json::Value> {
 /// 说 A，她调 `read`；结果出来、下一次请求还没回字时插一句 B（撤掉重发，带上 B），她答完。交回假模型和窗口。
 fn insert_b(enter: &[u8], more: Vec<Reply>) -> (Served, Session) {
     let mut replies = vec![
-        stream(calls("read", r#"{"file_path":"a.txt"}"#)),
+        stream(calls("view", r#"{"path":"a.txt"}"#)),
         // 第二次请求：插话时撤掉（一个字都还没回）。
         Reply::stream(vec![
             Piece::Wait(Duration::from_secs(6)),
@@ -93,7 +93,7 @@ fn by_content(body: &str) -> Reply {
             Piece::Bytes(says(&["撤掉的那一次的回答"]).into_bytes()),
         ])
     } else {
-        stream(calls("read", r#"{"file_path":"a.txt"}"#))
+        stream(calls("view", r#"{"path":"a.txt"}"#))
     }
 }
 

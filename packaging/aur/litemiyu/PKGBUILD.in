@@ -6,8 +6,8 @@
 #
 # 程序是发版时排过函数、去了符号的那一份（`cargo xtask dist`）：不让 makepkg 再去符号、不出调试包，装上的和发行包里的一字不差。
 # 只有一个程序、不带资源，直接放 /usr/bin/litemiyu（miyu-core 有资源目录，才整层放 /usr/lib/miyu/ 再链过来）。
-# 压缩包里另有随程序带的技能 skills/web/（WS-2b，三个文本文件），放 /usr/share/litemiyu/skills/web/：程序照 /usr/bin 旁边的
-# ../share/litemiyu/skills 认它。SKILL.md 里的 {dir} 换成这个固定的路径（正文照它写脚本的路径）。
+# 压缩包里另有随程序装的工具 tools/web（CT-10，一个 sh 脚本），放 /usr/share/litemiyu/tools/web、权限 0755：程序照 /usr/bin
+# 旁边的 ../share/litemiyu/tools 认它。
 # 两个架构（LM-7）：x86_64 和 aarch64（Arch Linux ARM）各装各的发行包。程序是 musl 全静态的单文件（不是位置无关的），不要任何共享库，
 # 也就没有运行时依赖（`cargo xtask dist-check` 查着：没有 NEEDED、没有 INTERP）。
 
@@ -36,10 +36,6 @@ package() {
   install -Dm755 "${dir}/litemiyu" "${pkgdir}/usr/bin/litemiyu"
   install -Dm644 "${dir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 "${dir}/THIRD-PARTY-LICENSES.txt" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY-LICENSES.txt"
-  local f
-  for f in SKILL.md web-fetch.sh web-search.sh; do
-    install -Dm644 "${dir}/skills/web/${f}" "${pkgdir}/usr/share/litemiyu/skills/web/${f}"
-  done
-  sed -i 's|{dir}|/usr/share/litemiyu/skills/web|g' "${pkgdir}/usr/share/litemiyu/skills/web/SKILL.md"
+  install -Dm755 "${dir}/tools/web" "${pkgdir}/usr/share/litemiyu/tools/web"
   # 没有 shell 补全：LM-3 删了 `completions` 子命令（命令行只剩全屏、ask、config、help，项目主人拍板）。
 }

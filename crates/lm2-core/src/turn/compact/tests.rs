@@ -41,7 +41,11 @@ fn encoded(conn: &Conn, mut body: Body<'_>) -> String {
     assert_eq!(out.len() as u64, len, "先报的长度和写出去的一样");
     let text = String::from_utf8(out).expect("utf8");
     let start = String::from_utf8_lossy(&conn.ends().head).len();
-    text[start..text.len() - conn.ends().tail.len()].to_owned()
+    // 提示词是空的不写 system 那一条（SY-3）：头一条前面的逗号补回来，照「每一条前面一个逗号」比。
+    match conn.ends().head.ends_with(b"[") && start < text.len() - conn.ends().tail.len() {
+        true => format!(",{}", &text[start..text.len() - conn.ends().tail.len()]),
+        false => text[start..text.len() - conn.ends().tail.len()].to_owned(),
+    }
 }
 
 fn reply(text: &str, input: u64) -> Vec<u8> {
@@ -233,4 +237,79 @@ fn the_environment_lines_are_not_carried_into_the_lead() {
         !after.contains("/a") && !after.contains("/b") && !after.contains("<session/>"),
         "{after}"
     );
+}
+
+#[test]
+fn the_list_counts_view_and_apply_patch_and_still_the_old_file_tools() {
+    // CT-6：新会话里看文件走 `view`（参数 `path`），改文件走经通道的 `apply_patch`（内层调用的结果里记着改到的文件）；旧会话里
+    // 的 `read`、`write`、`edit`（参数 `file_path`）照旧认。没做成的、别的内层调用记的文件不算；工作目录下面的都写成相对的。
+    let root = scratch("clitools");
+    let conn = conn(&root);
+    let s = store::create(&Paths::under(&root).data, "s1", Path::new("/w"), "p/m").expect("建得了");
+    let call = |id: &str, name: &str, args: &str| Call {
+        id: id.into(),
+        name: name.into(),
+        arguments: args.into(),
+    };
+    let calls = Reply {
+        calls: vec![
+            call("c1", "view", r#"{"path":"/w/看.txt"}"#),
+            call("c2", "read", r#"{"file_path":"/w/旧.txt"}"#),
+            call("c3", "shell", r#"{"command":"补丁"}"#),
+        ],
+        ..Reply::default()
+    };
+    let inner = |id: &str, name: &str, ok: bool, file: &str| {
+        record::inner_pieces(
+            ("c3", "{}", None),
+            (id, name, ok, "x"),
+            None,
+            false,
+            &[],
+            &[(PathBuf::from(file), "h".into())],
+            &[],
+        )
+    };
+    let big = "大".repeat(30_000);
+    for line in [
+        record::user("一", Some("<env/>\n")),
+        record::assistant_timed(
+            &calls,
+            "p/m",
+            Some(&record::Timing {
+                seen: 1,
+                ..record::Timing::default()
+            }),
+        ),
+        record::tool("c1", "view", true, &big),
+        record::tool("c2", "read", true, "旧的"),
+        inner("c3.i1", "apply_patch", true, "/w/改.txt"),
+        inner("c3.i2", "apply_patch", false, "/w/没改成.txt"),
+        inner("c3.i3", "history", true, "/w/别的.txt"),
+        inner("c3.i4", "apply_patch", true, "/别处/外面.txt"),
+        record::tool("c3", "shell", true, ""),
+        record::assistant_timed(
+            &Reply {
+                text: "做完了".into(),
+                ..Reply::default()
+            },
+            "p/m",
+            Some(&record::Timing {
+                seen: 9,
+                ..record::Timing::default()
+            }),
+        ),
+        record::end("completed", None),
+        record::user("还没被听到的一句", None),
+    ] {
+        s.append(&line).expect("写得进");
+    }
+    let plan = plan(&s, &conn, false).expect("读得了").expect("有能压的");
+    assert_eq!(plan.upto, 9);
+    assert_eq!(
+        plan.paths,
+        ["/别处/外面.txt", "改.txt", "旧.txt", "看.txt"],
+        "最近的在前；工作目录下面的写成相对的"
+    );
+    let _ = std::fs::remove_dir_all(root);
 }

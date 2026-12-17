@@ -240,6 +240,7 @@ impl App {
             after: from.saturating_sub(1),
             upto: next.saturating_sub(1),
             texts: self.config.text_shared(),
+            workdir: self.talk.transcript.workdir.clone(),
         };
         self.talk.wanted.push(command);
     }

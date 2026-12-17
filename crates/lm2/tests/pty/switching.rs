@@ -2,7 +2,7 @@
 //! 会话页面」）：从子代理状态行切进子会话、在两个子会话之间切、切回主会话，录下切换中写出来的每一帧，没有一帧是空会话的首页，
 //! 每一帧上不是原来那一份的字就是切过去那一份的字（同 Miyu `switch_session`：补完以前照旧显示原来那个）。
 
-use crate::replies::{calls, says, says_then_calls};
+use crate::replies::{says, says_then_calls, spawns};
 use crate::support::{Session, served_by};
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -28,8 +28,8 @@ fn two(body: &str) -> String {
         return says_then_calls(said, "shell", WAIT_GO);
     }
     match tools {
-        0 => calls("subagent", r#"{"description":"One","prompt":"Say one."}"#),
-        1 => calls("subagent", r#"{"description":"Two","prompt":"Say two."}"#),
+        0 => spawns(r#"{"description":"One","prompt":"Say one."}"#),
+        1 => spawns(r#"{"description":"Two","prompt":"Say two."}"#),
         _ if body.contains("<subagent-report") => says(&["看到回报了。"]),
         _ => says(&["派出去了。"]),
     }
@@ -254,11 +254,8 @@ fn sized(body: &str) -> String {
         return says_then_calls(&text, "shell", &args);
     }
     match tools {
-        0 => calls(
-            "subagent",
-            r#"{"description":"Small","prompt":"Run small."}"#,
-        ),
-        1 => calls("subagent", r#"{"description":"Big","prompt":"Run big."}"#),
+        0 => spawns(r#"{"description":"Small","prompt":"Run small."}"#),
+        1 => spawns(r#"{"description":"Big","prompt":"Run big."}"#),
         _ if body.contains("<subagent-report") => says(&["看到回报了。"]),
         _ => says(&["派出去了。"]),
     }

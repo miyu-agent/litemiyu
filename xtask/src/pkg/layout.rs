@@ -23,9 +23,9 @@ pub(super) enum Content {
     Copyright,
     /// deb 的 `changelog.Debian.gz`：这一版一条（[`deb_changelog`]），gzip 压。lintian 没有它报错（`no-changelog`）。
     Changelog,
-    /// 压缩包里随程序带的技能（[`dist::SKILLS`] 里的一个，WS-2b）：放在 `/usr/share/litemiyu/` 下同样的路径，程序照 `/usr/bin`
-    /// 旁边的 `../share/litemiyu/skills` 认它。`SKILL.md` 里的 `{dir}` 打包时换好（[`Unpacked::bytes`]）。
-    Skill(&'static str),
+    /// 压缩包里随程序装的工具（[`dist::TOOLS`] 里的一个，CT-10）：放在 `/usr/share/litemiyu/` 下同样的路径，程序照 `/usr/bin`
+    /// 旁边的 `../share/litemiyu/tools` 认它。原样放，0755。
+    Tool(&'static str),
 }
 
 /// 包里装的目录（相对 `/`，从上往下），各家的习惯：deb、pacman 的包把路上的目录都带上；rpm 只带自己的目录（`/usr`、`/usr/bin`
@@ -39,14 +39,12 @@ pub(super) fn dirs(format: Format) -> &'static [&'static str] {
             "usr/share/doc",
             "usr/share/doc/litemiyu",
             "usr/share/litemiyu",
-            "usr/share/litemiyu/skills",
-            "usr/share/litemiyu/skills/web",
+            "usr/share/litemiyu/tools",
         ],
         Format::Rpm => &[
             "usr/share/licenses/litemiyu",
             "usr/share/litemiyu",
-            "usr/share/litemiyu/skills",
-            "usr/share/litemiyu/skills/web",
+            "usr/share/litemiyu/tools",
         ],
         Format::Pacman => &[
             "usr",
@@ -55,23 +53,19 @@ pub(super) fn dirs(format: Format) -> &'static [&'static str] {
             "usr/share/licenses",
             "usr/share/licenses/litemiyu",
             "usr/share/litemiyu",
-            "usr/share/litemiyu/skills",
-            "usr/share/litemiyu/skills/web",
+            "usr/share/litemiyu/tools",
         ],
     }
 }
 
-/// 包里装的文件（相对 `/`）、内容、权限。每种都另有 [`dist::SKILLS`]，在 `/usr/share/litemiyu/` 下，0644。
+/// 包里装的文件（相对 `/`）、内容、权限。每种都另有 [`dist::TOOLS`]，在 `/usr/share/litemiyu/` 下，0755。
 pub(super) fn layout(format: Format) -> Vec<(&'static str, Content, u32)> {
     let mut files = own_layout(format);
-    files.extend(
-        [
-            ("usr/share/litemiyu/skills/web/SKILL.md", 0),
-            ("usr/share/litemiyu/skills/web/web-fetch.sh", 1),
-            ("usr/share/litemiyu/skills/web/web-search.sh", 2),
-        ]
-        .map(|(path, i)| (path, Content::Skill(dist::SKILLS[i]), 0o644)),
-    );
+    files.push((
+        "usr/share/litemiyu/tools/web",
+        Content::Tool(dist::TOOLS[0]),
+        0o755,
+    ));
     files
 }
 
@@ -260,7 +254,7 @@ pub(super) const RPM_LISTING: &str =
 
 /// 解开的压缩包。
 pub(super) struct Unpacked {
-    /// 解开的那一层目录：`litemiyu`、`LICENSE`、`THIRD-PARTY-LICENSES.txt`、`skills/web/`。
+    /// 解开的那一层目录：`litemiyu`、`LICENSE`、`THIRD-PARTY-LICENSES.txt`、`tools/web`。
     pub(super) dir: PathBuf,
     pub(super) version: String,
     pub(super) arch: Arch,
@@ -277,7 +271,7 @@ impl Unpacked {
             // copyright 是照 LICENSE 写出来的（[`copyright`]）。
             Content::License | Content::Copyright | Content::Changelog => self.dir.join("LICENSE"),
             Content::Notices => self.dir.join("THIRD-PARTY-LICENSES.txt"),
-            Content::Skill(file) => self.dir.join(file),
+            Content::Tool(file) => self.dir.join(file),
         }
     }
 
@@ -288,22 +282,10 @@ impl Unpacked {
             Content::Changelog => {
                 gzip(deb_changelog(&self.version, self.epoch, &self.maintainer).as_bytes())
             }
-            // 技能的 `SKILL.md`：`{dir}` 换成它在包里装到的那个文件夹（路径固定，打包时换；程序照 `/usr/bin` 旁边的
-            // `../share/litemiyu/skills` 找到它，WS-2b）。
-            Content::Skill(file) if file.ends_with("/SKILL.md") => {
-                let text = read_text(&self.file(content))?;
-                let dir = file.trim_end_matches("/SKILL.md");
-                Ok(text
-                    .replace("{dir}", &format!("/{SHARE}/{dir}"))
-                    .into_bytes())
-            }
             _ => read_bytes(&self.file(content)),
         }
     }
 }
-
-/// 技能在包里装到哪：`/usr/share/litemiyu/` 加压缩包里的路径（`skills/web/…`）。
-pub(super) const SHARE: &str = "usr/share/litemiyu";
 
 /// 解开压缩包到 `work`（先清空），查名字、里面有什么（同 `dist-check`：一层同名目录、三个文件、属主 0/0）、程序可执行。
 pub(super) fn unpack(archive: &Path, work: &Path) -> Result<Unpacked, String> {

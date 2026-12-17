@@ -13,12 +13,28 @@ use lm2_core::store::Log;
 
 use super::super::replay::Replay;
 use super::super::{Deliver, Push, Update};
+use crate::time::Timestamp;
 
 #[derive(Default)]
 struct State {
     pushes: Vec<Push>,
+    /// 每一条推送到的时刻（和 `pushes` 一一对应；拼在一起的 `Delta` 记头一段的）：切进子会话（CT-9e）、切回留在后台的会话
+    /// （CT-9g）补交时照它垫钟，正在想的那一段照它真开始的时刻读秒。
+    stamps: Vec<Timestamp>,
     /// 本次请求发出时看到的日志行数（`Push::Sent { seen, .. }`）；还没发出前是 `None`。
     seen: Option<u64>,
+}
+
+impl State {
+    fn add(&mut self, push: &Push) {
+        self.pushes.push(push.clone());
+        self.stamps.push(Timestamp::now());
+    }
+
+    fn clear(&mut self) {
+        self.pushes.clear();
+        self.stamps.clear();
+    }
 }
 
 /// 跟着一道闸记下正在进行、还没落盘的那一次请求的推送。
@@ -42,9 +58,9 @@ impl Flight {
     fn record(state: &mut State, push: &Push) {
         match push {
             Push::TurnStarted(..) => {
-                state.pushes.clear();
+                state.clear();
                 state.seen = None;
-                state.pushes.push(push.clone());
+                state.add(push);
             }
             Push::Sent { seen, .. } => {
                 // 这一轮的第一次请求（前面还没有落盘的 `assistant`）：保留开头的 `TurnStarted`。
@@ -52,13 +68,15 @@ impl Flight {
                     .pushes
                     .first()
                     .filter(|p| matches!(p, Push::TurnStarted(..)))
-                    .cloned();
-                state.pushes.clear();
-                if let Some(first) = started {
+                    .cloned()
+                    .zip(state.stamps.first().copied());
+                state.clear();
+                if let Some((first, at)) = started {
                     state.pushes.push(first);
+                    state.stamps.push(at);
                 }
                 state.seen = Some(*seen);
-                state.pushes.push(push.clone());
+                state.add(push);
             }
             Push::Delta { index, text } => {
                 if state.pushes.is_empty() {
@@ -72,7 +90,7 @@ impl Flight {
                 {
                     buf.push_str(text);
                 } else {
-                    state.pushes.push(push.clone());
+                    state.add(push);
                 }
             }
             Push::Heard(_)
@@ -86,19 +104,20 @@ impl Flight {
             | Push::CallFailed(_)
             | Push::Retry { .. } => {
                 if !state.pushes.is_empty() {
-                    state.pushes.push(push.clone());
+                    state.add(push);
                 }
             }
             Push::CallOk | Push::TurnEnded(_) => {
-                state.pushes.clear();
+                state.clear();
                 state.seen = None;
             }
             _ => {}
         }
     }
 
-    /// 拿着锁开闸：先补交 `read` 之后刚落盘的新行，若进行中的请求还没落盘则一并补交，再把 `muted` 设为 `false`。
-    /// 与 [`gated`] 共用同一把锁，保证之后的新推送严格排在补交之后。
+    /// 拿着锁开闸：先补交 `read` 之后刚落盘的新行，若进行中的请求还没落盘则一并补交（照它们到的时刻垫钟，CT-9g），再把
+    /// `muted` 设为 `false`。与 [`gated`] 共用同一把锁，保证之后的新推送严格排在补交之后。原来这里补交时不垫钟：切回来的
+    /// 那一刻正在想的那一段从补交的这一刻起读秒，切回来以前已经想了多久都不算（同 CT-9e 以前切进子会话的毛病）。
     pub fn open_gate(
         &self,
         deliver: &Deliver,
@@ -107,11 +126,45 @@ impl Flight {
         read: usize,
         session: &str,
     ) {
+        let emit = |push| {
+            let _ = deliver(Update::PushOf {
+                session: session.to_owned(),
+                push,
+            });
+        };
+        self.catch_up(log, read, &emit, || {
+            muted.store(false, Ordering::SeqCst);
+        });
+    }
+
+    /// 切进子会话、它的日志读完了（`viewing.rs`，CT-9e）：拿着同一把锁补交 `read` 之后刚落盘的新行、进行中还没落盘的那一次请求
+    /// （照 [`Update::ViewPush`] 交），再把 `viewed` 设为 `true`，之后它推的另交一份。原来读完日志直接设 `viewed`：正在流的那一次
+    /// 请求的开头（`Sent`、`BlockStart`、已经到了的字）一条都没交，接着到的字照块编号接进了日志里上一次请求同编号的那一块
+    /// （已经想完的思考、已经说完的回答），画在它后来那几步的上面，标题照旧写「已思考」；切出来再切进去又照日志画，接进去的字没了。
+    pub fn open_view(
+        &self,
+        deliver: &Deliver,
+        viewed: &AtomicBool,
+        log: &Log,
+        read: usize,
+        session: &str,
+    ) {
+        let emit = |push| {
+            let _ = deliver(Update::ViewPush {
+                session: session.to_owned(),
+                push,
+            });
+        };
+        self.catch_up(log, read, &emit, || viewed.store(true, Ordering::SeqCst));
+    }
+
+    /// 拿着锁：照 `emit` 补交 `read` 之后刚落盘的新行和还没落盘的那一次请求的推送，再办 `open`（开闸）。还没落盘的每条推送
+    /// 前面垫上它到的时刻、末了把钟拨回现在（[`Push::Clock`]）：补交的思考、调用照真开始的时刻读秒，不从补交的这一刻起算。
+    fn catch_up(&self, log: &Log, read: usize, emit: &dyn Fn(Push), open: impl FnOnce()) {
         let state = self.lock();
         let now_len = log.len();
         if now_len > read {
             let mut replay = Replay::new(false);
-            replay.waiting = true;
             let mut batch = Vec::new();
             let mut line = Vec::new();
             for i in read..now_len {
@@ -122,22 +175,16 @@ impl Flight {
                 }
             }
             replay.finish(false, &mut batch);
-            for push in batch {
-                let _ = deliver(Update::PushOf {
-                    session: session.to_owned(),
-                    push,
-                });
-            }
+            batch.into_iter().for_each(emit);
         }
         if !state.pushes.is_empty() && !already_landed(log, state.seen, now_len) {
-            for push in &state.pushes {
-                let _ = deliver(Update::PushOf {
-                    session: session.to_owned(),
-                    push: push.clone(),
-                });
+            for (push, at) in state.pushes.iter().zip(&state.stamps) {
+                emit(Push::Clock(Some(*at)));
+                emit(push.clone());
             }
+            emit(Push::Clock(None));
         }
-        muted.store(false, Ordering::SeqCst);
+        open();
     }
 }
 

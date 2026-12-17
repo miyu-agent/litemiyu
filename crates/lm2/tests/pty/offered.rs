@@ -7,22 +7,28 @@
 //! 结论；另外看命令该建的文件有没有建出来。
 
 use crate::cli::{Home, Input, serve, stream};
-use crate::replies::{calls, says};
+use crate::replies::{calls, runs, says, spawns};
 use crate::support::{DONE, Session, served_by};
 
-/// 预设 `ro` 只开 `read`。
+/// 预设 `ro` 只开 `read`、`view`（CT-3：`read` 不再交给模型，交给模型的只有 `view`；原来只开 `read`）。
 const READ_ONLY: &str =
-    "\n[presets.ro]\nunlisted = \"off\"\n\n[presets.ro.features]\nread = true\n";
+    "\n[presets.ro]\nunlisted = \"off\"\n\n[presets.ro.features]\nread = true\nview = true\n";
 
-/// 看到工具结果以后的回答：「没有这件工具」的说 `refused`，别的说 `ran`。没有工具结果的交 `None`。
+/// 看到工具结果以后的回答：「没有这件工具」的说 `refused`，别的说 `ran`。没有工具结果的交 `None`。CT-3 起原生的以外经
+/// 命令调，命令那一侧拒的字是「这个会话没有这条命令」（CT-1）；CT-3b 删掉的四件回的是「这件工具不在了，改用……」，也不跑。
 fn verdict(body: &str) -> Option<String> {
     if !body.contains(r#""role":"tool""#) {
         return None;
     }
-    Some(match body.contains("There is no tool named") {
-        true => says(&["refused"]),
-        false => says(&["ran"]),
-    })
+    Some(
+        match body.contains("There is no tool named")
+            || body.contains("this session has no command")
+            || body.contains("tool is not available")
+        {
+            true => says(&["refused"]),
+            false => says(&["ran"]),
+        },
+    )
 }
 
 /// 调 `shell` 建一个 `RAN`。
@@ -91,7 +97,7 @@ fn a_made_up_tool_is_unknown_before_its_arguments_are_read() {
 
 /// 应急模式（没人看着）调工具面上没有的 `sessions`。
 fn sessions_call(body: &str) -> String {
-    verdict(body).unwrap_or_else(|| calls("sessions", "{}"))
+    verdict(body).unwrap_or_else(|| runs("sessions", "{}"))
 }
 
 #[test]
@@ -109,7 +115,7 @@ fn ask_rescue_does_not_run_a_tool_outside_its_five() {
 
 #[test]
 fn ask_rescue_with_yes_offers_the_attended_tools() {
-    // 同旧程序：写了 `--yes` 的不发 `Unattended`，应急模式照有人看着的给，多问人、定时两件。
+    // 同旧程序：写了 `--yes` 的不发 `Unattended`，应急模式照有人看着的给，多定时一件（CT-3：交给模型的只有原生的三件）。
     let server = serve(vec![stream(says(&["好。"]))]);
     let home = Home::new(None);
     let mut command = home.command(&["ask", "--rescue", "--yes", "go"]);
@@ -126,18 +132,8 @@ fn ask_rescue_with_yes_offers_the_attended_tools() {
         .filter_map(|tool| tool["function"]["name"].as_str())
         .collect();
     names.sort_unstable();
-    assert_eq!(
-        names,
-        [
-            "ask_user",
-            "edit",
-            "jobs",
-            "read",
-            "schedule_wakeup",
-            "shell",
-            "write"
-        ]
-    );
+    // 应急模式不读模型目录，环境变量给的模型不知道收不收图片、也没有转述的模型：不给 `view`（CT-7c）。
+    assert_eq!(names, ["schedule_wakeup", "shell"]);
 }
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -147,9 +143,9 @@ const CHILD: &str = "You are a subagent, started by another session";
 fn child_calls_sessions(body: &str) -> String {
     if body.contains(CHILD) {
         if !body.contains(r#""role":"tool""#) {
-            return calls("sessions", "{}");
+            return runs("sessions", "{}");
         }
-        return match body.contains(r#"There is no tool named \"sessions\""#) {
+        return match body.contains(r#"this session has no command \"sessions\""#) {
             true => says(&["child: refused"]),
             false => says(&["child: ran"]),
         };
@@ -163,10 +159,7 @@ fn child_calls_sessions(body: &str) -> String {
     if body.contains(r#""role":"tool""#) {
         return says(&["派出去了。"]);
     }
-    calls(
-        "subagent",
-        r#"{"description":"Look around","prompt":"List the sessions."}"#,
-    )
+    spawns(r#"{"description":"Look around","prompt":"List the sessions."}"#)
 }
 
 #[test]
@@ -262,8 +255,8 @@ fn a_skill_switched_off_by_the_preset_is_still_an_ordinary_file_to_read() {
     // 同旧程序：预设关掉的技能不在列表里，但它的文件照常读得到（技能文件夹本来就许读；只是不再标成「技能」）。
     let server = serve(vec![
         stream(calls(
-            "read",
-            r#"{"file_path":"../litemiyu/config/skills/notes/SKILL.md"}"#,
+            "view",
+            r#"{"path":"../litemiyu/config/skills/notes/SKILL.md"}"#,
         )),
         stream(says(&["好。"])),
     ]);
@@ -300,7 +293,7 @@ fn switching_the_model_keeps_the_preset_tools() {
     // 同旧程序：换模型不换会话的快照，预设定下的工具面照旧（原来换了模型以后一律照全部功能给）。
     let server = crate::support::served(vec![says(&["one"]), says(&["two"])]);
     let text = format!(
-        "{}\n[providers.fake.models.\"m2\"]\nwindow = 90000\n{READ_ONLY}",
+        "{}\n[providers.fake.models.\"m2\"]\nwindow = 90000\ninputs = [\"text\", \"image\"]\n{READ_ONLY}",
         crate::cli::config(&server.base_url)
     );
     let session = Session::launch(Some(&text), &[], &["--preset", "ro"]);
@@ -344,7 +337,7 @@ fn switching_the_model_keeps_the_preset_tools() {
     assert_eq!(talks.len(), 2, "{talks:?}");
     assert_eq!(
         talks[1],
-        ("m2".to_owned(), vec!["read".to_owned()]),
+        ("m2".to_owned(), vec!["view".to_owned()]),
         "{talks:?}"
     );
 }

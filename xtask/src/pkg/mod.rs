@@ -3,9 +3,9 @@
 //!
 //! `cargo xtask pkg <压缩包> --format deb|rpm|pacman [--out <目录>]`：
 //! 1. 压缩包的名字是 `litemiyu-<版本>-linux-<架构>.tar.gz`（架构 `x86_64`、`aarch64`），里面只有同名的一层目录、三个文件和
-//!    技能 `skills/web/`（同 `dist-check`）；版本只认 `年.月.序号` 和 `年.月.序号-rc.N`。不跑程序，所以哪个架构的包都能在这台机器上打。
-//! 2. 照各家的规矩摆文件（[`layout`]）：都有 `/usr/bin/litemiyu`，和随程序带的技能 `/usr/share/litemiyu/skills/web/`
-//!    （WS-2b：程序照 `/usr/bin` 旁边的 `../share/litemiyu/skills` 认它；`SKILL.md` 里的 `{dir}` 打包时换成这个固定的路径）；许可证 rpm、pacman 放 `/usr/share/licenses/litemiyu/`
+//!    工具 `tools/web`（同 `dist-check`）；版本只认 `年.月.序号` 和 `年.月.序号-rc.N`。不跑程序，所以哪个架构的包都能在这台机器上打。
+//! 2. 照各家的规矩摆文件（[`layout`]）：都有 `/usr/bin/litemiyu`，和随程序装的工具 `/usr/share/litemiyu/tools/web`
+//!    （CT-10：程序照 `/usr/bin` 旁边的 `../share/litemiyu/tools` 认它，原样放、0755）；许可证 rpm、pacman 放 `/usr/share/licenses/litemiyu/`
 //!    （同 AUR 的 PKGBUILD），deb 照 Debian 的习惯放 `/usr/share/doc/litemiyu/copyright`（说明加 `LICENSE` 原文）、
 //!    `THIRD-PARTY-LICENSES.txt` 和 `changelog.Debian.gz`（这一版一条）；rpm 的 spec 里同样写一条 `%changelog`。目录 0755、
 //!    程序 0755、别的 0644，属主都是 root。

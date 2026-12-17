@@ -21,8 +21,6 @@ pub struct Screen {
     pub view: BodyView,
     /// 这一帧的光标停在哪、显不显示；画的时候填，画完 `main` 写出去（蓝图「每一帧」）。
     pub caret: crate::caret::Caret,
-    /// 抽屉每一行是第几项（点哪一行点中哪一项）；上一帧排出来的。
-    pub drawer_rows: Vec<Option<usize>>,
     /// 后台面板每一行是第几条命令（点哪一行点中哪一条）；上一帧排出来的。
     pub panel_rows: Vec<Option<usize>>,
     /// 鼠标最后在哪一格；还没动过是 `None`。
@@ -102,7 +100,6 @@ impl Screen {
             pixel: crate::pixel_mouse::PixelMouse::default(),
             view: BodyView::default(),
             caret: crate::caret::Caret::default(),
-            drawer_rows: Vec::new(),
             panel_rows: Vec::new(),
             pointer: None,
             grab: None,

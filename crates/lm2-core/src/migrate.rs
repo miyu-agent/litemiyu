@@ -53,8 +53,9 @@ pub fn job_report(job: &str, title: &str, ended: &JobEnded<'_>, hidden: bool) ->
         took: Duration::from_millis(ended.ms),
         chars: ended.chars,
         tail: ended.tail.clone(),
+        shown: None,
     };
-    let line = render::report(job, title, &how, hidden);
+    let line = render::report(job, title, &how, hidden, how.why.wakes());
     if !swap {
         return Some(line);
     }

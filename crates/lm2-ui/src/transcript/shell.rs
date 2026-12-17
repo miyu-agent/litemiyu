@@ -50,10 +50,13 @@ impl Transcript {
             .find(|e| e.kind == Kind::User && e.seq == Some(ran.message))
         {
             let started = entry.shell.as_ref().is_some_and(|s| s.started);
+            // 跑着时办的内层调用（CT-1d）留着。
+            let inner = entry.shell.take().map(|s| s.inner).unwrap_or_default();
             entry.shell = Some(Shell {
                 ran: Some(ran),
                 live: None,
                 started,
+                inner,
             });
         }
     }

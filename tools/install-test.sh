@@ -19,7 +19,7 @@ D=$(cd "$(dirname "$0")/.." && pwd)
 W=$D/target/install-test
 V_OLD=2026.11.2
 V_NEW=2026.11.3
-# 程序旁边带着技能（skills/web/，WS-2b）的两版：只用 --version 装（最新版的跳转还是 V_NEW，那一版和以前的版本一样不带技能）。
+# 程序旁边带着随程序装的工具（tools/web，CT-10）的两版：只用 --version 装（最新版的跳转还是 V_NEW，那一版和以前的版本一样不带工具）。
 V_SK1=2026.12.0
 V_SK2=2026.12.1
 ONLY=""
@@ -265,20 +265,18 @@ prog() { # prog <版本> <好的: 1|0>：压缩包里的 litemiyu，一个答 --
     printf '#!/bin/sh\necho "litemiyu: cannot execute binary file: Exec format error" >&2\nexit 126\n'
   fi
 }
-# skill_files <目录> <记号>：一份假的技能 web（SKILL.md 里有 {dir}，两个脚本照记号区分版本）。
-skill_files() {
+# tool_file <目录> <记号>：一件假的随程序装的工具 web（照记号区分版本，权限 0755）。
+tool_file() {
   mkdir -p "$1"
-  printf -- '---\nname: web\ndescription: "Web (%s)."\n---\n\nSearch: sh "{dir}/web-search.sh" WORDS\nOthers: {skills}\n' "$2" >"$1/SKILL.md"
-  printf '#!/bin/sh\necho "search %s"\n' "$2" >"$1/web-search.sh"
-  printf '#!/bin/sh\necho "fetch %s"\n' "$2" >"$1/web-fetch.sh"
-  chmod 644 "$1"/*
+  printf '#!/bin/sh\necho "web %s"\n' "$2" >"$1/web"
+  chmod 755 "$1/web"
 }
-release() { # release <web 根> <版本> <好的> [平台] [带技能：记号]
+release() { # release <web 根> <版本> <好的> [平台] [带工具：记号]
   r=$1/$GH/download/v$2; n=litemiyu-$2-${4:-linux-x86_64}
   mkdir -p "$r" "$F/build/$n"
   prog "$2" "$3" >"$F/build/$n/litemiyu"; chmod +x "$F/build/$n/litemiyu"
   echo license >"$F/build/$n/LICENSE"
-  if [ -n "${5:-}" ]; then skill_files "$F/build/$n/skills/web" "$5"; fi
+  if [ -n "${5:-}" ]; then tool_file "$F/build/$n/tools" "$5"; fi
   tar -czf "$r/$n.tar.gz" -C "$F/build" "$n"
   rm -rf "$F/build"
   (cd "$r" && sha256sum litemiyu-*.tar.gz >SHA256SUMS)
@@ -1341,24 +1339,21 @@ none:sudo" "沙箱里找到的 getprop、pkg、apt-get、uname、sudo"
   rc_is 0
   end_is "$OK 安装成功：LiteMiyu ${V_NEW}（Homebrew）"
 
-  # ---- 随程序带的技能（WS-2b）：发行包里程序旁边的 skills/web/ 跟着版本目录装好，SKILL.md 里的 {dir} 换成那个文件夹在这台机器上
-  # 的真实路径，两个脚本照原样；家目录里不多出东西；更新跟着新的版本目录换，卸载跟着程序删 ----
-  # beside_is <版本目录> <记号> [装的那一边看到的路径]：那一版的技能在、{dir} 换对了、没有留下临时文件。第三个不给的照这里
-  # 看到的真实路径（root 那两组的 /usr/local 是沙箱挂进去的，装的那一边看到的是 /usr/local/…）。
+  # ---- 随程序装的工具（CT-10）：发行包里程序旁边的 tools/web 跟着版本目录装好，原样、能执行；家目录里不多出东西；
+  # 更新跟着新的版本目录换，卸载跟着程序删 ----
+  # beside_is <版本目录> <记号>：那一版的工具在、和发行包里的一字不差、权限 0755，工具目录里没有别的文件。
   beside_is() {
-    local dir=$1/skills/web real
-    real=$(cd "$dir" 2>/dev/null && pwd -P) || { no "没有 ${dir#"$C"/}"; return; }
-    real=${3:-$real}
-    same "$(cat "$dir/SKILL.md")" "$(printf -- '---\nname: web\ndescription: "Web (%s)."\n---\n\nSearch: sh "%s/web-search.sh" WORDS\nOthers: {skills}' "$2" "$real")" "SKILL.md"
-    same "$(cat "$dir/web-search.sh")" "$(printf '#!/bin/sh\necho "search %s"' "$2")" "web-search.sh"
-    same "$(cat "$dir/web-fetch.sh")" "$(printf '#!/bin/sh\necho "fetch %s"' "$2")" "web-fetch.sh"
-    same "$(LC_ALL=C ls -A "$dir" | tr '\n' ' ')" "SKILL.md web-fetch.sh web-search.sh " "技能文件夹里的文件"
+    local dir=$1/tools
+    [ -d "$dir" ] || { no "没有 ${dir#"$C"/}"; return; }
+    same "$(cat "$dir/web")" "$(printf '#!/bin/sh\necho "web %s"' "$2")" "web"
+    same "$(stat -c %a "$dir/web")" 755 "web 的权限"
+    same "$(LC_ALL=C ls -A "$dir" | tr '\n' ' ')" "web " "工具目录里的文件"
   }
-  new_case skills-beside
+  new_case tools-beside
   inst --version "$V_SK1"
   rc_is 0
   end_is "$OK 安装成功：LiteMiyu $V_SK1"
-  lacks "技能"
+  lacks "工具"
   beside_is "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one
   same "$(cd "$C/home" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" "./.bashrc ./.local " "家目录里只有 PATH 那一段和 ~/.local"
   inst --version "$V_SK2"
@@ -1369,35 +1364,31 @@ none:sudo" "沙箱里找到的 getprop、pkg、apt-get、uname、sudo"
   beside_is "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one
   inst --version "$V_OLD"
   rc_is 0
-  is_gone "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_OLD-linux-x86_64/skills"
+  is_gone "$C/home/.local/lib/litemiyu/releases/litemiyu-$V_OLD-linux-x86_64/tools"
   inst uninstall --yes
   rc_is 0
   end_is "$OK 已卸载 LiteMiyu"
   is_gone "$C/home/.local/lib/litemiyu"
-  same "$(find "$C/home" -name 'web*' -o -name 'skills' | head -n 3)" "" "卸载以后家目录里没有技能"
+  same "$(find "$C/home" -name 'web*' -o -name 'tools' | head -n 3)" "" "卸载以后家目录里没有工具"
 
-  # ---- 库目录经过符号链接、名字里有 & | \ 这类字：{dir} 照真实路径、照字面换 ----
-  new_case skills-odd-dir
+  # ---- 库目录经过符号链接、名字里有 & | \ 这类字：工具照样放在版本目录里 ----
+  new_case tools-odd-dir
   mkdir -p "$C/real/a&b|c\\d"
   ln -s "$C/real" "$C/link"
   EXTRA=(LITEMIYU_LIB_DIR="$C/link/a&b|c\\d/lib" LITEMIYU_BIN_DIR="$C/apps/bin")
   inst --version "$V_SK1"
   rc_is 0
-  beside_is "$C/link/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64" one
-  grep -Fq "$C/real/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64/skills/web/web-search.sh" \
-    "$C/real/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64/skills/web/SKILL.md" || no "{dir} 不是解开符号链接的真实路径"
+  beside_is "$C/real/a&b|c\\d/lib/releases/litemiyu-$V_SK1-linux-x86_64" one
 
-  # ---- root 直接登录（live 环境）、sudo 装到 /usr/local：程序旁边一样有，家目录里什么都不写 ----
-  for who in skills-root skills-sudo; do
+  # ---- root 直接登录（live 环境）、sudo 装到 /usr/local：程序旁边一样有、别的用户能执行，家目录里什么都不写 ----
+  for who in tools-root tools-sudo; do
     new_case "$who"
     if as_root_case; then
-      if [ "$who" = skills-sudo ]; then EXTRA=(SUDO_USER=tester); fi
+      if [ "$who" = tools-sudo ]; then EXTRA=(SUDO_USER=tester); fi
       inst --version "$V_SK1"
       rc_is 0
       end_is "$OK 安装成功：LiteMiyu $V_SK1"
-      beside_is "$C/usr-local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one \
-        "/usr/local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64/skills/web"
-      same "$(stat -c %a "$C/usr-local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64/skills/web/SKILL.md")" 644 "别的用户读得了"
+      beside_is "$C/usr-local/lib/litemiyu/releases/litemiyu-$V_SK1-linux-x86_64" one
       same "$(find "$C/home" -mindepth 1 | head -n 3)" "" "家目录里不该有东西"
       inst uninstall --yes
       rc_is 0

@@ -91,8 +91,6 @@ pub struct BodyView {
     bar_grab: Option<f64>,
     /// 这一个鼠标事件按像素算的第几行（带小数，`pixel_mouse.rs`）；按格报的是 `None`，照那一格当中算。
     pub pixel_y: Option<f64>,
-    /// 抽屉往下滑了几行（`slide.rs`）。
-    pub slide: slide::Slide,
     /// 上一帧正文的字多宽（不含缩进、两格槽）：放掉一段时照它估行数（`app/window.rs`）。
     pub text_width: u16,
     /// 上一帧时正文放掉、读回过几次（`Transcript::reshaped`）。
@@ -241,12 +239,23 @@ impl BodyView {
     /// 发出一句话、执行一条命令时：滚上去看过的回到最底下、跟着最新的。不动 `floor_end`：本来就跟着的照旧只往下走，
     /// 不因为发了一句话往回跳（撤销后底下空着的那一截，由新的字填上）。
     ///
+    /// 往上（`up`）、往下滚 `n` 行（滚轮、`PgUp` `PgDn`）。已经在最底下的往下滚不动（原来还把滑下去的提问抽屉滑回来，
+    /// 2026-12-14 随 `ask_user` 删了，CT-3b）。
+    pub(super) fn scroll_by(&mut self, up: bool, n: usize) {
+        if up {
+            if n > 0 {
+                self.scroll_to(self.first.saturating_sub(n));
+            }
+        } else if self.top.is_some() {
+            self.scroll_to(self.first + n);
+        }
+    }
+
     /// 最新那段回答记成停过：人要回到最底下，下一帧不再把它停回开头（2026-11-30 帮手九十六：往上翻过最新那段的开头再按
     /// Ctrl+End，原来照「上一帧开头露着」又停回它的开头）。
     pub fn follow(&mut self) {
         self.top = None;
         self.auto = false;
-        self.slide.by = 0;
         self.seen_latest();
     }
 
@@ -458,8 +467,6 @@ pub(crate) fn slice(text: &str, from: u16, to: u16) -> String {
     }
     out
 }
-
-mod slide;
 
 #[cfg(test)]
 mod tests;

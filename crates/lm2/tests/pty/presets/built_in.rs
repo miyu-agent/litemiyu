@@ -69,7 +69,7 @@ fn space_shows_a_preset_in_a_window_that_cannot_change_it() {
     // 空格：开它的窗，照编辑窗里的样子，只看。
     session.type_text(" ");
     let screen = session.wait_for("名称  web", "开了窗");
-    assert!(screen.contains("内置工具  2/12"), "{screen}");
+    assert!(screen.contains("可用的工具  1/9"), "{screen}");
     assert!(screen.contains("空格/Esc 关闭"), "只看的按键提示：{screen}");
     assert!(!screen.contains("全开/全关"), "不写编辑窗的那几个键：{screen}");
     session.shot("preset-view");
@@ -78,7 +78,7 @@ fn space_shows_a_preset_in_a_window_that_cannot_change_it() {
     session.press(b"\t");
     session.press(b"\x01");
     session.type_text("d");
-    session.wait_for("内置工具  2/12", "什么都没变");
+    session.wait_for("可用的工具  1/9", "什么都没变");
     assert!(!session.screen().contains("删除「web」？"), "不问删除");
     assert_eq!(written(&session), before, "配置一个字没改");
     // 空格关窗，回到框，光标还在 web 上。
@@ -91,8 +91,8 @@ fn space_shows_a_preset_in_a_window_that_cannot_change_it() {
     session.type_text(" ");
     let screen = session.wait_for("名称  无功能", "开了窗");
     assert!(
-        screen.contains("内置工具  0/12")
-            && screen.contains("注入环境信息  0/7")
+        screen.contains("可用的工具  0/9")
+            && screen.contains("注入环境信息  0/8")
             && screen.contains("记忆  0/1"),
         "{screen}"
     );

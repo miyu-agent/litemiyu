@@ -219,6 +219,16 @@ pub mod probe {
                     .ok_or_else(|| format!("key env:{name} is not set"))?,
             ),
         };
+        // 配置里手写的头（施工 PH-1）：引用照同一个取法取，取不到的同 key 取不到，这一次不试。
+        let doc =
+            lm2_core::toml::parse(snapshot.text.trim_start_matches('\u{feff}')).unwrap_or_default();
+        let lookup = |wanted: &lm2_core::models::headers::Ref| match wanted {
+            lm2_core::models::headers::Ref::Secret(name) => {
+                secret(&Reference::Secret(name.clone()))
+            }
+            lm2_core::models::headers::Ref::Env(name) => secret(&Reference::Env(name.clone())),
+        };
+        let written = lm2_core::models::headers::resolved(&doc, id, &lookup)?;
         let trial = match model {
             Some(model) => Some(Ok(model.to_string())),
             None => pick(&values, catalog, id, found.recognized.as_deref()).map(Ok),
@@ -231,8 +241,12 @@ pub mod probe {
                 key: key.map(|key| key.trim().to_string()),
                 trial,
                 chosen: model.is_some(),
-                // 档案另配的头（opencode 那几家）：照编号，编号对不上档案的照目录认出来的那一家。
-                headers: lm2_core::models::profile_headers(id, found.recognized.as_deref()),
+                // 档案另配的头（opencode 那几家）：照编号，编号对不上档案的照目录认出来的那一家；手写的同名的盖过它。
+                headers: lm2_core::models::headers::with_written(
+                    &lm2_core::models::profile_headers(id, found.recognized.as_deref()),
+                    &written,
+                ),
+                written,
             },
         })
     }

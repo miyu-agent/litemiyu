@@ -60,8 +60,8 @@ fn answer(body: &str) -> String {
         return says(&["派出去了。"]);
     }
     calls_used(
-        "subagent",
-        r#"{"description":"Look","prompt":"Wait for the go file."}"#,
+        "shell",
+        &crate::replies::agent_shell(r#"{"description":"Look","prompt":"Wait for the go file."}"#),
     )
 }
 
@@ -104,6 +104,9 @@ fn talking_in_a_reported_subagent_does_not_leave_its_row_running() {
     session.type_text("派个子代理等文件");
     session.press_enter();
     session.wait_for("派出去了。", "主会话派出去以后说的");
+    // 派它的那条命令放在后台跑（`run_in_background`）：模型拿到「放到后台了」就答「派出去了。」，命令里的 `tool agent` 这时
+    // 可能还没起来、子代理还没派出去，状态行里它那一行随后才有（FL-9：机器很忙时整套跑、单跑都见过先后倒过来）。等它出来再点。
+    session.wait_for("○ Look", "状态行里它那一行");
     let row = session.row_of(0, "○ Look").expect("状态行里它那一行");
     session.click(10, row);
     session.wait_for("子代理 · Look", "切进去了");

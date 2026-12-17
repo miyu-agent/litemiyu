@@ -56,8 +56,6 @@ pub struct Held {
 impl Held {
     /// 攒着几个。
     #[cfg(test)]
-    // 用它的是 `app/window/tests/held.rs`，1a 关掉了（见 `app/window.rs`）。
-    #[allow(dead_code)]
     pub fn count(&self) -> usize {
         self.events.len()
     }

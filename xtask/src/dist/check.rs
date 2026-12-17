@@ -1,7 +1,7 @@
 //! `cargo xtask dist-check <压缩包> [--target <三元组>]`：发布前查包（旧 xtask `dist.rs` 的查包那一半）。
 //!
 //! 照名字认是哪一种（[`super::MAIN`]、[`super::MIGRATOR`]）：文件名是 `<程序>-<版本>-<平台>.tar.gz`，里面只有同名的那一层目录和
-//! 三个文件（主程序另有技能 `skills/web/` 的三个文件，和仓库 `assets/` 下的一字不差、没有可执行位），属主 0/0；程序能跑 `--help`、`--version` 印的版本和压缩包名里的一样（家目录不存在也印得出）、不比 [`LIMIT_KB`] 大、
+//! 三个文件（主程序另有随程序装的工具 `tools/web`，和仓库 `assets/` 下的一字不差、可执行），属主 0/0；程序能跑 `--help`、`--version` 印的版本和压缩包名里的一样（家目录不存在也印得出）、不比 [`LIMIT_KB`] 大、
 //! 不带编的这台机器的路径；`LICENSE` 和仓库里的一字不差，第三方许可证清单和照这个目标现算的一字不差。再照平台查：
 //! - Linux：去了符号、没有调试段、展开表和基本块的地址表（`readelf -S`）；全静态：没有要的共享库（`readelf -d` 没有 `NEEDED`）、没有动态链接器
 //!   （`readelf -l` 没有 `INTERP`）。
@@ -48,7 +48,7 @@ pub fn check(build: &Build, archive: &str) -> Result<(), String> {
     let name = kind.stem(&version, platform);
     let mut problems = Vec::new();
 
-    // 1. 里面有什么：一层同名目录、三个文件（主程序另有技能 `skills/web/`，[`super::SKILLS`]），别的都不许有。
+    // 1. 里面有什么：一层同名目录、三个文件（主程序另有工具 `tools/web`，[`super::TOOLS`]），别的都不许有。
     let listed = tool(tar(), &["-tzf", &text(&archive)?])?;
     let mut entries: Vec<&str> = listed.lines().collect();
     entries.sort_unstable();
@@ -84,8 +84,8 @@ pub fn check(build: &Build, archive: &str) -> Result<(), String> {
         (Ok(_), Ok(_)) => problems.push("包里的 LICENSE 和仓库里的不一样".to_owned()),
         _ => problems.push("读不了包里或仓库里的 LICENSE".to_owned()),
     }
-    // 技能：和仓库 `assets/` 下的一字不差，没有可执行位。
-    for file in kind.skills.then_some(super::SKILLS).into_iter().flatten() {
+    // 随程序装的工具：和仓库 `assets/` 下的一字不差，可执行。
+    for file in kind.tools.then_some(super::TOOLS).into_iter().flatten() {
         let packed = unpacked.join(file);
         match (
             fs::read(&packed),
@@ -95,8 +95,8 @@ pub fn check(build: &Build, archive: &str) -> Result<(), String> {
             (Ok(_), Ok(_)) => problems.push(format!("包里的 {file} 和仓库里的不一样")),
             _ => problems.push(format!("读不了包里或仓库里的 {file}")),
         }
-        if fs::metadata(&packed).is_ok_and(|m| m.permissions().mode() & 0o111 != 0) {
-            problems.push(format!("包里的 {file} 带着可执行位"));
+        if fs::metadata(&packed).is_ok_and(|m| m.permissions().mode() & 0o777 != 0o755) {
+            problems.push(format!("包里的 {file} 权限不是 0755"));
         }
     }
     // 第三方许可证清单：包里的是只算这个目标（迁移工具只从它自己走）的那一份，照同样的算法现算一遍对。

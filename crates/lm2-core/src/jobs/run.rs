@@ -51,6 +51,8 @@ pub(crate) struct Ended {
     /// 输出有多少个字、最后一段；读不出来的都没有。
     pub chars: Option<u64>,
     pub tail: Option<String>,
+    /// 最后一段代表原来的多少个字：二进制段换成了一行的（CT-17）把换掉的算上；没有的照最后一段的字数。
+    pub shown: Option<u64>,
 }
 
 /// 起一条后台命令（`command` 照前台一样造好，还没起），登记进表，交回编号。`watch` 的标准输出、标准错误分开读，标准输出另攒
@@ -278,6 +280,7 @@ fn wait(
                 _ => (None, None),
             };
             let (chars, tail) = counted(&path);
+            let (tail, shown) = tail.unzip();
             let ended = Ended {
                 why,
                 exit,
@@ -285,6 +288,7 @@ fn wait(
                 took,
                 chars,
                 tail,
+                shown,
             };
             if let Some(jobs) = table.upgrade() {
                 jobs.ended(&job, &ended);

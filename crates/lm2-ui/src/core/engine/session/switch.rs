@@ -87,9 +87,8 @@ impl Owner {
         }
         self.stamp = catalog_stamp(&paths);
         // 照配置用的那一档变了（改了模型默认的思考强度）：底栏照这一次用的写（同发行版）。
-        let mut now = self.ctx.now();
+        let now = self.ctx.now();
         if now.held != held {
-            now.effort.clone_from(&now.held);
             tell_model(&self.ctx.deliver, &now);
         }
     }
@@ -129,7 +128,7 @@ impl Owner {
             shared.now = now.clone();
             shared
                 .tally
-                .reprice(self.conn.price.clone(), self.conn.window);
+                .reprice(&self.conn.label, self.conn.price.clone(), self.conn.window);
         }
         tell_model(&self.ctx.deliver, &now);
         self.ctx.report_meter();
@@ -140,12 +139,16 @@ impl Owner {
     pub(super) fn set_effort(&mut self, level: Option<String>) {
         self.conn.set_effort(level.clone());
         let _ = self.session.append(&record::effort(level.as_deref()));
-        {
+        let now = {
             let mut shared = self.ctx.shared();
             shared.now.effort.clone_from(&level);
             shared.now.held = self.conn.effort().map(str::to_owned);
+            shared.now.clone()
+        };
+        push(&self.ctx.deliver, Push::EffortSet(level.clone()));
+        if level.is_none() {
+            tell_model(&self.ctx.deliver, &now);
         }
-        push(&self.ctx.deliver, Push::EffortSet(level));
     }
 }
 
@@ -153,8 +156,8 @@ impl Owner {
     /// 当场换预设（`/preset`，2026-11-30）：排在在跑的那一轮后面办（同换模型，回答进行中按的等这一轮结束）。`how` 是
     /// [`Switch::Ask`] 的先看有没有可压缩的内容（同 `/compact` 的 [`compact::compactable`]）：有的不换，交界面问人；
     /// [`Switch::Compact`] 的先照 `/compact` 压，没压成的不换（压缩照它自己的说法报了原因）。换：`meta.preset` 改成它、写
-    /// `meta.json`（日志里另记一条，`lm2_core::store` 的 `preset.rs`；记不下的这一次运行里照样换了，同换模型），照新预设重新定下
-    /// 技能列表（[`lm2_core::prompt::repin`]），连供应商要的照它重备（[`Conn::switch_preset`]），回合开始带的几块、派子代理照它；
+    /// `meta.json`（日志里另记一条，`lm2_core::store` 的 `preset.rs`；记不下的这一次运行里照样换了，同换模型），忘掉上一次照旧预设
+    /// 列的技能（[`lm2_core::prompt::forget_skills`]），连供应商要的照它重备（[`Conn::switch_preset`]），回合开始带的几块、派子代理照它；
     /// 正文记一行旁白，侧边栏跟着换。
     pub(super) fn switch_preset(&mut self, to: Chosen, default: bool, how: Switch) {
         let name = to.name().to_owned();
@@ -166,8 +169,8 @@ impl Owner {
         }
         self.session.meta.preset = to.clone();
         let saved = self.session.save_meta();
-        let pinned = lm2_core::prompt::repin(self.session.log(), self.ctx.paths(), &to);
-        if let Err(e) = saved.and(pinned) {
+        lm2_core::prompt::forget_skills(self.session.log());
+        if let Err(e) = saved {
             self.report(Update::Refused {
                 reason: None,
                 message: format!("session log not written: {e}"),

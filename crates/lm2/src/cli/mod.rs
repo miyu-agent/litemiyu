@@ -14,6 +14,7 @@ mod parse;
 mod preset;
 mod shellhook;
 mod spec;
+pub(crate) mod tool;
 mod why;
 mod words;
 
@@ -52,6 +53,18 @@ const fn leaf(name: &'static str, usage: &'static str, summary: &'static str) ->
     }
 }
 
+/// `litemiyu acp`。
+const ACP: Cmd = Cmd {
+    about: "a.acp",
+    ..leaf("acp", "", "s.acp")
+};
+
+/// `litemiyu config`。
+const CONFIG: Cmd = Cmd {
+    about: "a.config",
+    ..leaf("config", "", "s.config")
+};
+
 /// 整张表。
 static ROOT: Cmd = Cmd {
     name: "litemiyu",
@@ -61,15 +74,9 @@ static ROOT: Cmd = Cmd {
     extra: "x.root",
     opts: ROOT_OPTS,
     subs: &[
-        Cmd {
-            about: "a.acp",
-            ..leaf("acp", "", "s.acp")
-        },
+        ACP,
         ask::CMD,
-        Cmd {
-            about: "a.config",
-            ..leaf("config", "", "s.config")
-        },
+        CONFIG,
         shellhook::CMD,
         leaf("help", "u.help", "s.help"),
     ],
@@ -136,27 +143,25 @@ fn command(args: &[String]) -> Start {
                 Ok(parsed) => ask::ask(parsed, &words),
             }
         }
-        _ => {
+        // 会话起的 shell 里少写了 `tool` 的（CT-15）：是这个会话的命令的照 `litemiyu tool …` 办。
+        _ => tool::as_command(args).unwrap_or_else(|| {
             // `acp` 是给编辑器起的，不是给人敲的：敲错的词不往它上面猜（同 litemiyu）。
             let near = nearest(first, &ROOT.sub_names("acp"));
             misuse::unknown_command(&words, first, near)
-        }
+        }),
     })
 }
 
 /// `litemiyu config`（同 litemiyu `cli/mod.rs` 的 `config`）：`-h`、`--help` 印帮助；后面多写了词的照参数不对说；别的（连同只写了
 /// `--` 的）直接进配置界面。
 fn config(words: &Words, args: &[String]) -> Start {
-    let Some(cmd) = ROOT.sub("config") else {
-        return Start::Done(not_yet(words, "3"));
-    };
     if args.is_empty() {
         return Start::Config;
     }
     let path = "litemiyu config";
-    match parse::read(cmd, args) {
+    match parse::read(&CONFIG, args) {
         Err(bad) => Start::Done(misuse::tell(words, path, &bad)),
-        Ok(parsed) if parsed.has("help") => Start::Done(print(&help::page(words, path, cmd))),
+        Ok(parsed) if parsed.has("help") => Start::Done(print(&help::page(words, path, &CONFIG))),
         Ok(parsed) => match parsed.words.first() {
             Some(word) => Start::Done(misuse::tell(words, path, &Misuse::Unexpected(word.clone()))),
             None => Start::Config,
@@ -166,22 +171,13 @@ fn config(words: &Words, args: &[String]) -> Start {
 
 /// `litemiyu acp`：`-h`、`--help` 印帮助；后面多写了词的照参数不对说；别的照 ACP 和编辑器对话（`acp/`）。
 fn acp_command(words: &Words, args: &[String]) -> ExitCode {
-    let Some(cmd) = ROOT.sub("acp") else {
-        return not_yet(words, "3");
-    };
     let path = "litemiyu acp";
-    match parse::read(cmd, args) {
+    match parse::read(&ACP, args) {
         Err(bad) => misuse::tell(words, path, &bad),
-        Ok(parsed) if parsed.has("help") => print(&help::page(words, path, cmd)),
+        Ok(parsed) if parsed.has("help") => print(&help::page(words, path, &ACP)),
         // 后面多写的词不管、照常起（同旧程序：编辑器起它，多写的不是人敲错的）。
         Ok(_) => acp::acp(words),
     }
-}
-
-/// 说一句「这项功能还没有接上（阶段 `stage`）」，交回退出码 2。
-fn not_yet(words: &Words, stage: &str) -> ExitCode {
-    words.error(&words.say("not_yet", &[("stage", stage)]), None);
-    ExitCode::from(misuse::USAGE)
 }
 
 /// `litemiyu help [<命令> [<子命令>…]]`：印那一页。

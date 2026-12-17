@@ -1,17 +1,18 @@
 //! 用户身份（「关于你」，2026-11-28，照 Miyu 的 `miyu-policy/src/profile.rs`、`miyu-session` 的 `ProfileSettings`）：人在配置里写
 //! 的称呼（`profile.name`）、更多描述（`profile.about`）、希望 AI 默认用哪种语言回（`profile.preferred_reply_language`），照模板
-//! `resources/core/profile.txt` 拼成一块，接在系统提示里 `prompt.md` 的后面（[`super::system`]）。
+//! `resources/core/profile.txt` 拼成一块。SY-1（2026-12-13）起不进系统提示：是回合开始带的事实（[`super::facts`]），排在本机、
+//! 版本那两行后面。
 //!
 //! - 几项去掉首尾空白、截到上限（照字符数，不截半个字）；称呼、回复语言里的换行换成空格。
-//! - 空的那一项所在的那一行不写；三项都空的没有这一块，系统提示和没有这个功能时逐字节一样。
+//! - 空的那一项所在的那一行不写；三项都空的没有这一块。
 //! - 和 Miyu 不同：换进去的字照模板的规矩转义（`jobs::render::escape`：`<`、`>`、`"`、`&` 写成 `\u` 的样子），人填的字伪造不出
 //!   `</user>` 这类标签。Miyu 照原文放。更多描述里的换行同 Miyu 原样是换行（2026-11-30 帮手一百零五：原来也转义成字面的 `\n`，
 //!   交给模型的是一行带反斜杠的字）；没有换行的、没填的逐字节同原来。
 //! - 回复语言没填就不写那一行，不照界面语言补（同 Miyu）。
-//! - 什么时候读：起一个连供应商的 `Conn` 时读一次配置（开会话、打开旧会话、换模型以前那一份照旧，[`crate::turn::Conn`]），同
-//!   `prompt.md`：会话中途在配置界面改了，开着的会话照旧，新开的、重新打开的照新的。
+//! - 什么时候读：每个回合开始照这时的配置读一次，和有效历史里最近的那一块比：一样的不带，改了的带新的一块，清空了（或者预设关了）
+//!   的说一句（`profile-none.txt`）。会话中途在配置界面改了的，下一个回合起 AI 就知道。
 //! - 谁带：主会话（全屏、`ask`、ACP、shell 集成）带；无功能的预设、普通子代理不带（同 Miyu：子代理、群聊不带）；fork 出来的子代理
-//!   照父会话的系统提示，带。
+//!   接着父会话的历史，父会话带过的照旧在里面。
 
 use crate::toml::Doc;
 
@@ -69,12 +70,6 @@ fn render(name: &str, about: &str, language: &str) -> Option<String> {
         })
         .collect();
     Some(lines.join("\n"))
-}
-
-/// 照这时的配置读（读不了、没有配置的照没填）。
-pub(crate) fn read(paths: &crate::setup::Paths) -> Option<String> {
-    let doc = crate::setup::config(paths).ok().flatten()?;
-    block(&doc)
 }
 
 /// 更多描述：一行一行各自转义，换行照原样留着。

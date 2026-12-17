@@ -1,0 +1,1 @@
+"{name}" is a command of "$LITEMIYU_BIN" tool, not a tool called directly. Run "$LITEMIYU_BIN" tool {name} --help

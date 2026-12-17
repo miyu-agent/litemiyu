@@ -3,7 +3,7 @@
 //! 重读一遍，原文接在摘要那一块代码写的几段后面（`<file path="…">…</file>`），模型压完不用再读一遍。
 //!
 //! 触发的条件同旧程序：这个模型的窗口不小于 32000（没写窗口的不重读）；候选是压掉的那一截里碰过的文件，尾巴（留着没压的那几行）
-//! 里又碰过的不算，最多 10 个；照先后挑，单个不超过 5000 token、合计不超过 50000、加上以后压完的整份请求不超过压缩线的一半，
+//! 里又碰过的不算，同一个文件换了写法的算一个，最多 10 个；照先后挑，单个不超过 5000 token、合计不超过 50000、加上以后压完的整份请求不超过压缩线的一半，
 //! 挑满 5 个为止（技能的 `SKILL.md` 另算一组：单个 5000、合计 25000，不占这 5 个）；超过 20000 字节的、放不下的写进「太大没
 //! 重读的」那一句，没有了、读不了、不是 UTF-8 的不提。重读的原文和那一句一起记进压缩那一条的 `notes`（旧程序另存成 blob），所以
 //! 重开会话照样在。
@@ -69,12 +69,19 @@ pub(super) fn restored(
         }
     }
     let real = |given: &str| crate::fs::resolve(cwd, home.as_deref(), given).ok();
-    let candidates: Vec<(&String, std::path::PathBuf)> = paths
+    // 同一个文件换了写法的（`a.txt` 和它的绝对位置：`view` 的参数常写绝对位置，`apply_patch` 照记下的真实位置认，CT-6）只算最近的那一次。
+    let mut candidates: Vec<(&String, std::path::PathBuf)> = Vec::new();
+    for (given, r) in paths
         .iter()
         .filter_map(|given| real(given).map(|r| (given, r)))
-        .filter(|(_, r)| !tail.contains(r))
-        .take(CANDIDATES)
-        .collect();
+    {
+        if candidates.len() == CANDIDATES {
+            break;
+        }
+        if !tail.contains(&r) && !candidates.iter().any(|(_, seen)| *seen == r) {
+            candidates.push((given, r));
+        }
+    }
     let (mut files, mut total, mut skill_total, mut all) = (0usize, 0u64, 0u64, 0u64);
     let mut too_large = Vec::new();
     let mut blocks = String::new();

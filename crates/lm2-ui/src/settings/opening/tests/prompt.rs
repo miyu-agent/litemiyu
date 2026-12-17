@@ -31,7 +31,12 @@ fn the_prompt_step_can_be_passed_without_writing_anything() {
     assert_eq!(settings.opening.as_ref().unwrap().prompt, PromptSlot::Next);
     press(&mut settings, KeyCode::Enter);
     assert_eq!(step(&settings), Step::Profile);
-    assert!(!paths.config.join("prompt.md").exists(), "不改的什么都不写");
+    // 不改的不另写；开头时写上的那一句（SY-2）原样留着。原来这里断言的是「没有 prompt.md」。
+    assert_eq!(
+        std::fs::read_to_string(paths.config.join("prompt.md")).unwrap(),
+        lm2_core::prompt::own::STARTER,
+        "不改的留着开头写上的那一句"
+    );
 }
 
 #[test]

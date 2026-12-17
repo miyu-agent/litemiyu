@@ -2,6 +2,17 @@
 
 use super::*;
 
+mod request;
+mod written;
+
+/// 不是模型请求、没有引用的时候换出来的值（施工 PH-1、PH-3 起换模板分「取密钥」「照种子和这一次请求填」两步）。
+fn fill(template: &str, seed: &str) -> String {
+    resolve(template, &|_| None)
+        .expect("没有引用")
+        .finish(seed, None)
+        .expect("不等这一次请求")
+}
+
 /// 摘要是 26 位：前 12 位是时间照 opencode 的倒序编法，后 14 位是 SHA-256 的十六进制前 14 位。不是 UUIDv7 的种子照
 /// 2026-01-01 编（对照 `python3 -c "import hashlib; print(format(~(1767225600000*4096) & (1<<48)-1, '012x') +
 /// hashlib.sha256(b'ses-1').hexdigest()[:14])"`）。

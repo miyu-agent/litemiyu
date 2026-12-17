@@ -18,6 +18,8 @@ use crate::language::{Language, LanguageTable};
 pub struct Startup {
     /// 界面语言：配置里手动选了的照它，`auto`、没写、表里没有的照系统语言。
     pub language: Language,
+    /// 界面语言是照系统语言定的（没有手动选）：读字时照它挑时间线收起那一行的说法（[`crate::config::Config::load`]）。
+    pub auto: bool,
     /// 有没有 `config.toml`。
     pub configured: bool,
     /// 进第一次运行的开头（`opening.rs`）：没有 `config.toml`，或者状态目录里还留着开头没走完的记号。
@@ -26,6 +28,8 @@ pub struct Startup {
     pub tui: Vec<(String, Value)>,
     /// 新会话默认的聊天模型（`models.chat`）；没写的是 `None`。
     pub chat: Option<String>,
+    /// 默认聊天模型在配置里写的思考强度（`providers.<id>.models.<model>.effort`）；没写的是 `None`。
+    pub effort: Option<String>,
     /// 默认预设不是全部功能时它的名字（[`scan_default_preset`]，LM-29）：首页照它写新会话会用哪个预设。
     pub preset: Option<String>,
 }
@@ -54,10 +58,12 @@ pub fn read(table: &LanguageTable, var: impl Fn(&str) -> Option<String>) -> Star
     let Ok(paths) = Paths::from_env() else {
         return Startup {
             language: auto,
+            auto: true,
             configured: false,
             opening: true,
             tui: Vec::new(),
             chat: None,
+            effort: None,
             preset: None,
         };
     };
@@ -94,6 +100,20 @@ pub fn read_at(paths: &Paths, table: &LanguageTable, auto: Language) -> Startup 
         }),
         None => text.and_then(scan_chat),
     };
+    let effort = chat.as_deref().and_then(|chat| match &parsed {
+        Some(parsed) => {
+            let (provider, model) = chat.split_once('/')?;
+            let key = crate::compat::config::key::fill(
+                "providers.<id>.models.<model>.effort",
+                &[provider, model],
+            );
+            match parsed.get(&key) {
+                Some(Value::Text(level)) if !level.is_empty() => Some(level.to_string()),
+                _ => None,
+            }
+        }
+        None => text.and_then(|text| scan_effort(text, chat)),
+    });
     let tui = parsed
         .map(|parsed| {
             parsed
@@ -103,11 +123,13 @@ pub fn read_at(paths: &Paths, table: &LanguageTable, auto: Language) -> Startup 
         })
         .unwrap_or_default();
     Startup {
+        auto: chosen.is_none(),
         language: chosen.unwrap_or(auto),
         configured,
         opening,
         tui,
         chat,
+        effort,
         preset: text.and_then(scan_default_preset),
     }
 }
@@ -121,6 +143,19 @@ pub fn read_at(paths: &Paths, table: &LanguageTable, auto: Language) -> Startup 
 #[optimize(size)]
 pub fn scan_chat(text: &str) -> Option<String> {
     scan_string(text, "models", "chat").filter(|chat| !chat.is_empty() && !chat.starts_with('@'))
+}
+
+/// 照字面在 `config.toml` 里找默认聊天模型的思考强度（`providers.<id>.models.<model>.effort`），不解析整份 TOML。
+#[optimize(size)]
+pub fn scan_effort(text: &str, chat: &str) -> Option<String> {
+    let (provider, model) = chat
+        .split_once('/')
+        .filter(|(p, m)| !p.is_empty() && !m.is_empty() && !chat.starts_with('@'))?;
+    let plain = format!("providers.{provider}.models.{model}");
+    let quoted = format!("providers.{provider}.models.\"{model}\"");
+    scan_string(text, &quoted, "effort")
+        .or_else(|| scan_string(text, &plain, "effort"))
+        .filter(|e| !e.is_empty())
 }
 
 /// 照字面在 `config.toml` 里找默认预设（`sessions.default`，LM-29），不解析整份 TOML（同 [`scan_chat`]，认的写法也一样）：
@@ -263,6 +298,23 @@ mod tests {
         assert!(read.configured);
     }
 
+    /// 手动选了的（和系统语言一样也算）记成不是自动的；`auto`、没写、表里没有、读不懂的是自动的（CT-9g：原来起来时一律当成
+    /// 自动，手动选了中文，收起那一行也写英文）。
+    #[test]
+    fn says_whether_the_language_was_chosen() {
+        assert!(!at(Some("[ui]\nlanguage = \"zh\"\n")).auto);
+        assert!(!at(Some("[ui]\nlanguage = \"en\"\n")).auto);
+        for config in [
+            None,
+            Some("[ui]\nlanguage = \"auto\"\n"),
+            Some("[ui]\nlanguage = \"xx\"\n"),
+            Some("[ui]\nlanguage = \"zh\n"),
+            Some("[models]\nchat = \"fake/m1\"\n"),
+        ] {
+            assert!(at(config).auto, "{config:?}");
+        }
+    }
+
     #[test]
     fn auto_and_broken_files_follow_the_system() {
         assert_eq!(
@@ -390,5 +442,26 @@ mod tests {
         ] {
             assert_eq!(scan_default_preset(text).as_deref(), want, "{text}");
         }
+    }
+
+    #[test]
+    fn the_default_effort_is_found_without_parsing_the_whole_file() {
+        use super::scan_effort;
+        let config = "[models]\nchat = \"relay/org/m-1.5\"\n[providers.relay.models.\"org/m-1.5\"]\neffort = \"max\"\n";
+        assert_eq!(
+            scan_effort(config, "relay/org/m-1.5").as_deref(),
+            Some("max")
+        );
+        assert_eq!(
+            at(Some(config)).effort.as_deref(),
+            Some("max"),
+            "启动不走全量 TOML 解析也能读出默认聊天模型的 effort"
+        );
+        let with_tui = format!("{config}\n[tui]\nkeys = \"arrows\"\n");
+        assert_eq!(
+            at(Some(&with_tui)).effort.as_deref(),
+            Some("max"),
+            "走 TOML 解析时同样能读出默认聊天模型的 effort"
+        );
     }
 }

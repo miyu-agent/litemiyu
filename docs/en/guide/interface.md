@@ -62,7 +62,7 @@ When the window is at least 120 columns wide and a conversation has started, a s
 | `Context` | Used and window size, with a progress bar below |
 | `Usage` | Total tokens, input and output, cache hit rate, cost. After a compaction or an unexpected cache break, counts such as `Compactions: 1` and `Cache breaks: 1` appear too |
 | `Jump to` | Messages you sent in this session; click one to jump to it |
-| `Changed files` | Files the AI changed in this session with the lines added and removed; click one to see its diff. Hidden when no file has been changed |
+| `Changed files` | Files the AI changed in this session with the lines added and removed; a deleted file shows `deleted · -3`. Click one to see its diff. Hidden when no file has been changed |
 | `Recent sessions` | Your latest sessions; click one to switch to it |
 
 The sidebar hides itself when the window gets narrower. When the sidebar is taller than the window, scroll the wheel with the pointer over it to scroll it. How many entries `Jump to` and `Recent sessions` show can be changed in settings; see [Configuration](config.md).
@@ -75,7 +75,7 @@ Clicking an entry under `Changed files` in the sidebar, or running `/files`, ope
 - When the same file was changed several times, the diffs follow one another in order with a thin line between them.
 - `↑` and `↓` (or `j` and `k`) switch files, `PgUp`, `PgDn` or the mouse wheel scroll the diff, clicking an entry in the list switches straight to it, and `Esc` (or `q`) goes back to the session.
 
-> Only files the AI changed with the edit and write tools are counted, not files changed by commands it ran. The diff is computed from what the tool call contained: a written file shows entirely as added, and edited fragments have no line numbers. Changes made in turns you undid are not listed.
+> Files the AI changes with `apply_patch` in a command are counted here, as are files it changed with the edit and write tools of earlier versions; files changed by other commands, including the ones you run with `!`, are not. The diff is computed from what the patch or tool call contained: a new or written file shows entirely as added, and changed fragments have no line numbers; a renamed file is listed under its new path. Changes made in turns you undid are not listed.
 
 ### Subagent rows
 
@@ -143,7 +143,7 @@ The key mode decides how you move and search in lists. The default is `Vim`; to 
 |---|---|---|
 | Session list, `/model`, `/jump`, `Ctrl+R` history | `j`, `k` move; `/` starts a search, then `Enter` finishes and `Esc` cancels. In `/model`, `s` switches only the current session when you are not searching | `↑`, `↓` move; typing searches right away. In `/model`, `Ctrl+S` switches only the current session |
 | Command list | `Ctrl+J`, `Ctrl+K` move | `↑`, `↓` move |
-| `/help`, `/status`, `/effort`, background panel, questions | Both `j`, `k` and `↑`, `↓` work | Both `j`, `k` and `↑`, `↓` work |
+| `/help`, `/status`, `/effort`, background panel | Both `j`, `k` and `↑`, `↓` work | Both `j`, `k` and `↑`, `↓` work |
 
 > `Vim` mode only changes how lists behave. The input box has no "normal" and "insert" modes; `j` and `k` are ordinary letters there.
 
@@ -191,10 +191,11 @@ After taking a screenshot or copying an image somewhere, return to the input box
 - The interface does not display the image itself, only the image block. Clicking an image block opens the image with your system's default program.
 - PNG, JPEG, GIF and WebP are supported. An image may be at most 5 MB, and its longest side may be at most 2000 pixels. LiteMiyu only looks at the file size and the dimensions recorded in the file header; it does not scale down or compress images for you. An image over the limit is not pasted: you get the hint `The image is over the limit. The size limit is 5 MB and the longest side limit is 2000 pixels. Crop or compress it and try again.`, and the text already in the input box stays as it is. Crop, scale down or compress the image in an image viewer or a screenshot tool, then paste it again.
 - The limit is 2000 pixels because, once a conversation holds more than 20 images, some services (Anthropic, for example) reject any image with a side over 3000 pixels and the whole request fails. An image saved in an earlier session whose longest side is over 2000 pixels is replaced with a short note when it is sent again and is no longer given to the AI; the original image file stays unchanged. If an earlier version already scaled it down, the scaled copy is sent.
+- If the copy of an image that LiteMiyu keeps in its data directory is gone (it was deleted, or only half written because of a power loss), the image is likewise replaced with a short note when it is sent again, telling the AI that an image was attached there and its file is no longer available; the conversation goes on as usual, and the message on screen still shows the image block.
 - Image blocks are numbered continuously through the whole session, so the AI can tell which image you mean.
 - A pasted image that has not been sent yet is kept in the cache directory and is deleted when LiteMiyu exits. Once sent, the image is saved in the session, and reopening the session, undoing and compaction do not affect it.
 - If the current model does not accept images, sending shows `This model doesn't take images`. In that case a configured multimodal model (`models.vision`) describes the image in text for the current model; without one, the current model only receives the image's file name and path. Whether a model accepts images comes from the model catalog, and you can also state it with `inputs` in the configuration; see [Configuration](config.md).
-- The input history search accepts text only; when answering a question, you can paste images. A command run with `!` cannot carry files or images.
+- The input history search accepts text only. A command run with `!` cannot carry files or images.
 - In [rescue mode](rescue.md) images are kept in memory only and are not written to disk.
 
 ## Icons
@@ -205,7 +206,7 @@ The interface uses Nerd Font icons by default. If your terminal font does not ha
 
 [herdr](https://herdr.dev) is a program that manages several terminal agents side by side in panes. When LiteMiyu runs in a herdr pane, nothing needs to be configured:
 
-- LiteMiyu reports its state to herdr (working, waiting for your reply, or idle), and herdr shows it in its sidebar. It is "waiting for your reply" while a question drawer is open, and "working" while any session in this window (the one on screen or one left in the background) has a turn in progress or a subagent it started is still running; background commands do not count.
+- LiteMiyu reports its state to herdr (working or idle), and herdr shows it in its sidebar. It is "working" while any session in this window (the one on screen or one left in the background) has a turn in progress or a subagent it started is still running; background commands do not count.
 - When you open or switch sessions, LiteMiyu reports the resume command `litemiyu -s <ID>` automatically. After herdr restarts, each pane picks up its own session again. Running `/new` clears the old resume command, and so does quitting LiteMiyu normally (`/exit`, `Ctrl+D`). If you only close the herdr client, LiteMiyu keeps running.
 - The resume command requires the command name you typed to be found on `PATH`; when it is not, no resume command is reported. Temporary environment variables written in front of the command (for example `LITEMIYU_HOME=… litemiyu`) are not saved by herdr; if you need them, write a launcher script that sets them and put it on `PATH`.
 - [Rescue mode](rescue.md) does not save conversations, so it reports the state only, without a resume command.

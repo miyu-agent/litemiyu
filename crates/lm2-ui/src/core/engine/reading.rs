@@ -79,12 +79,12 @@ impl Engine {
         session: String,
         path: String,
         (after, upto): (u64, u64),
-        texts: Arc<Texts>,
+        (texts, workdir): (Arc<Texts>, Option<std::path::PathBuf>),
     ) {
         let Some(log) = self.log_of(&session) else {
             return;
         };
-        let mut lookup = crate::transcript::Lookup::new(texts, path.clone());
+        let mut lookup = crate::transcript::Lookup::new(texts, path.clone()).within(workdir);
         let found = read(log, after, upto, false, &mut |pushes| {
             for push in pushes.drain(..) {
                 lookup.push(push);

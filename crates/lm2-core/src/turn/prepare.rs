@@ -223,7 +223,7 @@ fn at_line(
         // 用不上的扔掉（它花掉的照辅助请求算进账），照一次都没有。
         State::Ready(prepared) => {
             drop(state);
-            on(Event::Prepare(Prepare::Spent(&prepared.usage)));
+            spent(s, conn, &prepared.usage, on);
             Ok(if fits { AtLine::Send } else { AtLine::Now })
         }
         State::Idle => Ok(if fits { AtLine::Send } else { AtLine::Now }),
@@ -277,7 +277,7 @@ fn awaited(
             }
             State::Ready(prepared) => {
                 drop(state);
-                on(Event::Prepare(Prepare::Spent(&prepared.usage)));
+                spent(s, conn, &prepared.usage, on);
                 return Ok(AtLine::Now);
             }
             State::Idle => return Ok(AtLine::Now),
@@ -304,6 +304,12 @@ fn swap(
     compact::write(s, conn, done, prepared.summary, &prepared.usage, on).map(drop)
 }
 
+/// 扔掉了用不上的那一份：它花掉的记进日志（SU-1，[`crate::price::bill`]），照辅助请求交给界面算进账。
+fn spent(s: &Session, conn: &Conn, usage: &Usage, on: &mut dyn FnMut(Event<'_>)) {
+    crate::price::bill::note(s, usage, &conn.label);
+    on(Event::Prepare(Prepare::Spent(usage)));
+}
+
 /// 发主请求以前（旧 `prepare_up`）：用量过了起压线、没有在路上的、手里没有一份还用得上的，在后台起压（手里那一份用不上了的扔掉）。
 fn up(s: &Session, conn: &Conn, used: u64, on: &mut dyn FnMut(Event<'_>)) {
     if !conn.prepare_on {
@@ -328,7 +334,7 @@ fn up(s: &Session, conn: &Conn, used: u64, on: &mut dyn FnMut(Event<'_>)) {
             }
             State::Ready(p) => {
                 drop(state);
-                on(Event::Prepare(Prepare::Spent(&p.usage)));
+                spent(s, conn, &p.usage, on);
             }
             State::Idle => {}
         }

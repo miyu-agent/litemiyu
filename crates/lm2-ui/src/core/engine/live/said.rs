@@ -14,15 +14,6 @@ impl super::Live {
 }
 
 impl Ctx {
-    /// 你说的一句当场落盘：交「落了盘」（带序号；附了图的接着交图在哪），记进还没被听到的。交回序号；写不进去的交回原因。
-    pub fn say(
-        &self,
-        text: &str,
-        images: &[lm2_core::drivers::media::Image],
-    ) -> Result<u64, String> {
-        self.say_pasted(text, images, &[])
-    }
-
     /// 同 [`Ctx::say`]，另带收成块的粘贴（日志里记下，读回时照它收成块，`lm2_core::record::user_pasted`）。
     pub fn say_pasted(
         &self,
@@ -91,7 +82,6 @@ impl Ctx {
             shared.faced = seq;
         }
         push(&self.deliver, Push::UserMessage(seq));
-        super::super::asking::wake(&mut shared, true);
         // 一轮在跑、在路上的请求还一个字没回：撤掉、带上这一句重发（同旧程序 `supersede.rs`）。
         if !idle {
             shared.supersede.fire();
@@ -132,7 +122,6 @@ impl Ctx {
                 text: text.to_owned(),
             },
         );
-        super::super::asking::wake(&mut shared, true);
         if !idle {
             shared.supersede.fire();
         }
@@ -177,6 +166,7 @@ impl Ctx {
             first_effort: Mutex::new(None),
             loops: true,
             preset: Mutex::new(lm2_core::presets::Chosen::Full),
+            venue: None,
         }
     }
 }

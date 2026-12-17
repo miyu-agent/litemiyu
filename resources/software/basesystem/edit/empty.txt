@@ -1,1 +1,0 @@
-Edit {index}: old_string is empty. edit replaces text that is already in the file, and old_string is that existing text. write creates files.

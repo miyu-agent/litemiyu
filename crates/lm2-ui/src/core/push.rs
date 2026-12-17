@@ -93,6 +93,14 @@ pub enum Push {
     CommandRan,
     /// 上次关窗口时循环还开着、这次重开停了（引擎记的 `command.ran` 的 `loop`，`by` 是内核）：正文里写一行，要再 `/loop`。
     LoopStopped,
+    /// tools 目录里多了（`added`）、少了一件工具（CT-4，核心的 `Event::ToolsChanged`）：正文里提一句，点开看是 `path`。不写进日志，
+    /// 读回时没有。
+    ToolsChanged {
+        name: String,
+        path: String,
+        project: bool,
+        added: bool,
+    },
     /// 序号是这个的那句话是人用 `!` 打的命令（`message.user` 的 `shell`）：跟在那一句的推送后面。
     ShellAsked(u64),
     /// 人用 `!` 打的命令跑完了（`shell.ran`）。
@@ -178,12 +186,36 @@ pub enum Push {
         /// 给人看的结构化结果（工具交的一个对象，形状由那件工具定，例如 `web_search` 的链接）：点开照它画。
         detail: Option<crate::json::Value>,
     },
-    /// 在跑的那一步的一段输出（瞬时的 `tool.progress`）。
-    ToolProgress {
-        /// 调用编号。
-        call_id: String,
-        /// 一段输出。
+    /// 经通道办的一次内层调用（CT-1d，模型在 shell 里跑的 `litemiyu tool …`）：在外层那一步下面照原生工具的样子画一步（CT-5）。
+    Inner {
+        /// 外层调用的编号；人用 `!` 打的命令里办的是空的。
+        call: String,
+        /// 人用 `!` 打的那一条命令的序号：`call` 是空的时候照它挂。
+        shell: Option<u64>,
+        /// 内层调用自己的编号（`<外层>.i<序号>`），跑完那一条照它找回这一步。
+        id: String,
+        /// 交给模型的工具名（`mcp__服务__工具` 这种，界面照命令里的写法写）。
+        name: String,
+        /// 参数原文（CT-5 以前的日志里没有，是空的：只写名字）。
+        args: String,
+        /// 调用时 shell 所在的目录（CT-9d，绝对路径）：补丁里的相对路径照它算。没记的（CT-9d 以前的日志、命令没交的）是空的，
+        /// 照会话的工作目录。
+        cwd: String,
+    },
+    /// 那一次内层调用跑完了（CT-5）：同 [`Push::ToolResult`]，外层、`!` 命令照 [`Push::Inner`] 找。
+    InnerDone {
+        /// 外层调用的编号；`!` 命令里的是空的。
+        call: String,
+        /// `!` 命令的序号。
+        shell: Option<u64>,
+        /// 内层调用的编号。
+        id: String,
+        /// 结果。
+        status: ToolStatus,
+        /// 结果的字。
         text: String,
+        /// 结果那一句。
+        said: Option<Said>,
     },
     /// 确认、提问。
     Asking(Asking),
@@ -212,8 +244,6 @@ pub enum Push {
         /// 在跑。
         running: bool,
     },
-    /// 现在能不能压缩（瞬时的 `compactable.changed`）。
-    Compactable(bool),
     /// 一次请求的用量（`model.called` 的 `usage`，供应商没报的没有这一条）。
     Usage(Usage),
     /// 辅助请求（摘要这类，`model.called` 带 `purpose`）的用量：算进累计，不算上下文、缓存、速度。

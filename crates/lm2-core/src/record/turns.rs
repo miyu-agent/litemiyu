@@ -37,6 +37,11 @@ impl Turns {
     /// 读到第 `line` 行（从 0 数，没跳过的）`rec`：它开了一轮的交回这一轮的头一行（轮号是它加一；叫醒的一轮是开它的那条回报，
     /// 在这一行前面）。
     pub fn read(&mut self, line: usize, rec: &Record) -> Option<usize> {
+        // 不进对话的一次请求记的账（SU-1，`spent`：断了重来的那一次、压缩的摘要请求、扔掉的提前压缩）：不开轮、不收尾，也说明
+        // 不了哪次请求带上了哪几条回报。当它不在，不然夹在上一轮收尾和叫醒的那一轮中间时那一轮认不出来（SU-2）。
+        if rec.kind == Kind::Spent {
+            return None;
+        }
         let pending = self.pending.take();
         if !self.open {
             let opened = match rec.kind {
@@ -233,5 +238,67 @@ mod tests {
             Some(END),
         ];
         assert_eq!(ids(&lines), [1, 4, 6]);
+    }
+
+    /// 不进对话的一次请求记的账（SU-1 的 `spent`）。
+    const SPENT: &str = r#"{"k":"spent","usage":{"input":7,"output":2,"cache_read":0,"cache_write":0},"model":"本机/模型","at":1}"#;
+
+    #[test]
+    fn spent_lines_change_no_turn_wherever_they_fall() {
+        // 叫醒的一轮（同上面那一条）：`spent` 落在上一轮收尾和叫醒的那次回答中间（断了重来的那一次）、自动压缩前面（压缩的
+        // 摘要请求，写在压缩那一条前面）、上一轮里回报以后（这一轮里断了重来）：都照没有它认，叫醒的一轮还是第 4 行开的。
+        let (last, woke) = (timed(3), timed(8));
+        let auto = r#"{"k":"compact","upto":5,"trigger":"auto"}"#;
+        let head = [
+            SAID,
+            ANSWER,
+            r#"{"k":"tool","id":"c1","name":"subagent","ok":true,"output":"派出去了"}"#,
+            REPORT,
+        ];
+        let cases: [(&str, Vec<&str>); 4] = [
+            (
+                "收尾以后",
+                vec![last.as_str(), END, SPENT, woke.as_str(), END],
+            ),
+            (
+                "压缩前",
+                vec![last.as_str(), END, SPENT, auto, woke.as_str(), END],
+            ),
+            (
+                "压缩后",
+                vec![last.as_str(), END, auto, SPENT, woke.as_str(), END],
+            ),
+            (
+                "回报以后",
+                vec![SPENT, last.as_str(), END, woke.as_str(), END],
+            ),
+        ];
+        for (what, tail) in cases {
+            let lines: Vec<Option<&str>> = head.iter().chain(&tail).map(|l| Some(*l)).collect();
+            assert_eq!(ids(&lines), [1, 4], "{what}");
+        }
+        // 两轮之间、一轮开头的：不开轮，下一轮照那句话。
+        let lines = [
+            Some(SAID),
+            Some(ANSWER),
+            Some(END),
+            Some(SPENT),
+            Some(SAID),
+            Some(SPENT),
+            Some(ANSWER),
+            Some(END),
+        ];
+        assert_eq!(ids(&lines), [1, 5]);
+        // 子代理的会话：头一句是父会话的交代，它自己断了重来记的账夹在中间，照样一轮。
+        let from = r#"{"k":"user","text":"父会话的交代，结尾是中文和表情。🙂","from":"父"}"#;
+        let lines = [
+            Some(from),
+            Some(SPENT),
+            Some(ANSWER),
+            Some(SPENT),
+            Some(END),
+            Some(SPENT),
+        ];
+        assert_eq!(ids(&lines), [1]);
     }
 }

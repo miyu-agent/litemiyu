@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, says, spawns};
 use crate::support::{Session, served, served_by};
 
 /// 这个窗口起的进程，连同命令行：Linux 上是工作目录是 `work` 的（`/proc/<号>/cwd`），别的系统是窗口 `pid` 的子孙。
@@ -140,10 +140,7 @@ fn delegate(body: &str) -> String {
     if tool {
         says(&["派出去了。"])
     } else {
-        calls(
-            "subagent",
-            r#"{"description":"Hold it","prompt":"Run the long command."}"#,
-        )
+        spawns(r#"{"description":"Hold it","prompt":"Run the long command."}"#)
     }
 }
 

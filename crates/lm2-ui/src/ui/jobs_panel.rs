@@ -190,6 +190,8 @@ pub(super) fn state(job: &Job, config: &Config, now: Instant) -> (String, Style)
         ("timed_out", ..) => (words.timed_out.clone(), theme::warn()),
         ("too_large", ..) => (words.too_large.clone(), theme::warn()),
         ("too_chatty", ..) => (words.too_chatty.clone(), theme::warn()),
+        ("waiting", ..) => (words.waiting.clone(), theme::faint()),
+        ("scheduled", ..) => (words.scheduled.clone(), theme::faint()),
         _ => (words.stopped.clone(), theme::faint()),
     }
 }

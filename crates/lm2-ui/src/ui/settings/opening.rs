@@ -33,16 +33,18 @@ const CONTENT: u16 = 60;
 
 /// 图标那一步中间那一行列哪几件工具的图标（Miyu `oobe.json` 的 `sample_icons`）。Miyu 那一份的 `grep`、`todowrite`
 /// LiteMiyu 砍了（发版前那一轮），图标表里没有它们、画出来是通用的扳手：换成还在的 `write`、`shell`，位置、个数不变（LM-8）。
+/// CT-3b 删了 `edit`、`read`、`write`、`ask_user`，同样换成还在的 `apply_patch`、`view`、`schedule_wakeup`、`session_usage`，
+/// 位置、个数不变。
 const SAMPLE_ICONS: [&str; 10] = [
-    "edit",
-    "read",
-    "write",
+    "apply_patch",
+    "view",
+    "schedule_wakeup",
     "history",
     "subagent",
     "jobs",
     "send_message",
     "sessions",
-    "ask_user",
+    "session_usage",
     "shell",
 ];
 

@@ -191,3 +191,16 @@ fn variables_the_config_refers_to_are_not_passed() {
     assert_eq!(names(&passed(given)), then_ours(&["PATH", "LANG"]));
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// 另加 tools 目录的 `LITEMIYU_TOOL_PATH`（CT-27）照传，命令里再起的 LiteMiyu 照同一个值找工具；别的 `LITEMIYU_*` 照旧不传。
+#[test]
+fn the_tool_path_passes_and_the_rest_of_ours_does_not() {
+    let passed = passed(vars(&[
+        ("LITEMIYU_TOOL_PATH", "/opt/我的 工具:/srv/tools"),
+        ("LITEMIYU_HOME", "/h"),
+        ("LITEMIYU_TOOL_PATHS", "/x"),
+        ("LITEMIYU_RESCUE_API_KEY", "secret"),
+    ]));
+    assert_eq!(names(&passed), then_ours(&["LITEMIYU_TOOL_PATH"]));
+    assert_eq!(passed[0].1, OsString::from("/opt/我的 工具:/srv/tools"));
+}

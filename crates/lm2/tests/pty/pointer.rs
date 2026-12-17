@@ -2,7 +2,7 @@
 //! （OSC 22 `pointer`），移开换回默认（`default`）。底栏「N 个后台命令」按钮、子代理状态行里子代理那几行（「主会话」那一行
 //! 不是，同 Miyu）、侧边栏的短编号和「最近会话」那几行。
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, says, spawns};
 use crate::support::{Options, Session, served_by};
 
 /// 手、默认（`src/pointer.rs`）。
@@ -129,10 +129,7 @@ fn waiting(body: &str) -> String {
     } else if tool {
         says(&["派出去了。"])
     } else {
-        calls(
-            "subagent",
-            r#"{"description":"Wait it","prompt":"Wait for the go file."}"#,
-        )
+        spawns(r#"{"description":"Wait it","prompt":"Wait for the go file."}"#)
     }
 }
 

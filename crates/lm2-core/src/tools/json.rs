@@ -1,7 +1,7 @@
-//! 模型给的参数读成一棵带位置的树（2026-11-27 帮手四十一）：`read`、`write`、`edit` 照旧程序的 serde 读参数，参数不对时那一句
-//! 带着 serde_json 的写法和位置（`invalid type: integer `3`, expected a string at line 1 column 14`），所以这里记下每个值在原文
-//! 里到哪个字节为止。另照旧程序内核的 `repair`（`lm-kernel/src/kernel/tool.rs`）照参数格式修正写成字符串的整数、布尔、数组、
-//! 对象：改过的照 serde_json 的 `Value::to_string()` 重写一遍（键照字母排，没有空白），工具照重写的原文读（报错的位置也照它）。
+//! 模型给的参数读成一棵带位置的树（2026-11-27 帮手四十一）：每个值在原文里从哪个字节起、到哪个字节为止。CT-18 起参数不对的
+//! 那一句不再带 serde_json 的写法和位置（`common.rs`）。另照旧程序内核的 `repair`（`lm-kernel/src/kernel/tool.rs`）照参数格式
+//! 修正写成字符串的整数、布尔、数组、对象：改过的照 serde_json 的 `Value::to_string()` 重写一遍（键照字母排，没有空白），工具照
+//! 重写的原文读。
 
 /// 一个值。
 #[derive(Clone, Debug, PartialEq)]
@@ -308,7 +308,7 @@ fn write(v: &Val, out: &mut String) {
         Val::Null => out.push_str("null"),
         Val::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Val::Num(raw) => out.push_str(&number_text(raw)),
-        Val::Str(s) => quote(s, out),
+        Val::Str(s) => lm2_json::quote(out, s),
         Val::Arr(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -333,7 +333,7 @@ fn write(v: &Val, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                quote(k, out);
+                lm2_json::quote(out, k);
                 out.push(':');
                 write(&node.v, out);
             }
@@ -352,72 +352,6 @@ fn number_text(raw: &str) -> String {
     raw.parse::<f64>().map_or_else(|_| raw.to_owned(), float)
 }
 
-fn quote(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-/// 原文 `text` 里第 `at` 个字节写成 serde_json 的位置：` at line L column C`（列从 1 数，照字节）。
-pub(super) fn position(text: &str, at: usize) -> String {
-    let before = &text.as_bytes()[..at.min(text.len())];
-    let line = before.iter().filter(|b| **b == b'\n').count() + 1;
-    let column = before.len()
-        - before
-            .iter()
-            .rposition(|b| *b == b'\n')
-            .map_or(0, |p| p + 1);
-    format!(" at line {line} column {column}")
-}
-
-/// 一个值不是要的种类时 serde 的说法（`invalid type: integer `3`, expected a string`），位置照 serde_json：字、数、布尔、`null`
-/// 在读完它以后，数组、对象在开头的那个括号前面（serde 先看一眼括号就报，那个括号还不算读过）。
-pub(super) fn invalid(text: &str, node: &Node, expected: &str) -> String {
-    // 负数的整数给不是负数的那一格：serde 说的是值不对，不是种类不对。
-    if let Val::Num(raw) = &node.v
-        && expected == "u64"
-        && raw.starts_with('-')
-        && !raw.contains(['.', 'e', 'E'])
-    {
-        return format!(
-            "invalid value: integer `{raw}`, expected u64{}",
-            position(text, node.end)
-        );
-    }
-    let got = match &node.v {
-        Val::Null => "null".to_owned(),
-        Val::Bool(b) => format!("boolean `{b}`"),
-        Val::Num(raw) if raw.contains(['.', 'e', 'E']) => {
-            format!("floating point `{}`", number_text(raw))
-        }
-        Val::Num(raw) if raw.starts_with('-') => format!("integer `{raw}`"),
-        Val::Num(raw) => format!("integer `{raw}`"),
-        Val::Str(s) => format!("string {s:?}"),
-        Val::Arr(_) => "sequence".to_owned(),
-        Val::Obj(_) => "map".to_owned(),
-    };
-    let at = match node.v {
-        Val::Arr(_) | Val::Obj(_) => node.start,
-        _ => node.end,
-    };
-    format!(
-        "invalid type: {got}, expected {expected}{}",
-        position(text, at)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,10 +364,6 @@ mod tests {
             panic!("是对象")
         };
         assert_eq!(fields[0].1.end, 14);
-        assert_eq!(
-            invalid(text, &fields[0].1, "a string"),
-            "invalid type: integer `3`, expected a string at line 1 column 14"
-        );
         assert!(parse("{\"a\":1} x").is_none());
         assert!(parse("[1,]").is_none());
     }

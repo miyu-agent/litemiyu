@@ -7,6 +7,8 @@
 //! - 只有一步的一段：展开就直接铺开这一步的内容，不先列出一行步骤。
 //! - 一步的标题、预览、点开的内容在 `step.rs`。
 
+mod calls;
+mod inner;
 mod message;
 mod shapes;
 mod spaced;
@@ -72,7 +74,12 @@ fn build(entry: usize, segment: &Segment, ctx: &Ctx) -> Vec<Row> {
             // 工具照常画它的标题行（「读取 · src · 12 项」）再接内容：只有收起那一行看不出是哪件、结果是什么（2026-10-17
             // 项目主人看网页时说，10-18 定终端一样）。思考的标题就是收起那一行说的，不重复。
             let style = step::style(only, false);
-            if matches!(only.kind, crate::transcript::StepKind::Tool { .. }) {
+            let look = inner::look(only, ctx);
+            if look == inner::Look::Calls {
+                // 只调工具的（CT-9a）：内层调用一次一行，代替标题，下面接各自的内容。
+                out.push(connector(ctx, false));
+                out.extend(inner::calls(only, true, false, ctx.blank_slot(), ctx));
+            } else if matches!(only.kind, crate::transcript::StepKind::Tool { .. }) {
                 // 和收起那一行之间照几步的一样隔一行连接线（2026-10-23 项目主人：「Used 1 tool」和「抖音下载」之间没有空行）。
                 out.push(connector(ctx, false));
                 let (title, links) = step::title(only, style, ctx.width, ctx);
@@ -80,7 +87,10 @@ fn build(entry: usize, segment: &Segment, ctx: &Ctx) -> Vec<Row> {
                 head.links = links;
                 out.push(head);
             }
-            out.extend(opened(only, style, ctx));
+            if look != inner::Look::Calls {
+                let nested = inner::rows(only, true, false, ctx);
+                out.extend(opened(only, style, nested, ctx));
+            }
             for row in &mut out {
                 row.shade = true;
                 row.target = Some(target);
@@ -138,6 +148,16 @@ fn build(entry: usize, segment: &Segment, ctx: &Ctx) -> Vec<Row> {
     out
 }
 
+/// 人用 `!` 打的命令里经通道办的一次内层调用的标题（CT-5，`ui/shell_rows.rs`）：同外层 `shell` 那一步下面的，暗色。
+pub fn inner_title(step: &Step, width: u16, ctx: &Ctx) -> Vec<Span<'static>> {
+    let style = if step.failed() {
+        theme::error()
+    } else {
+        theme::dim()
+    };
+    step::title(step, style, width, ctx).0
+}
+
 /// 进行中的那一段最多露几行：刚好放得下一步完整的思考、一步完整的命令——思考预览的行数和命令预览的行数加
 /// 「⋮ 已省略 N 行」那一行，取大的，再加上标题。调大了哪个预览，封顶跟着变。
 pub fn live_cap(tl: &crate::config::Timeline) -> usize {
@@ -169,7 +189,8 @@ fn connector(ctx: &Ctx, failed: bool) -> Row {
 
 /// 一步的行：标题，下面接着预览或点开的内容。`spinning` 是这一步在转圈（这一段正在动的那一步）。
 fn step_rows(target: Target, step: &Step, spinning: bool, ctx: &Ctx) -> Vec<Row> {
-    let style = step::style(step, ctx.hover == Some(target));
+    let hovered = ctx.hover == Some(target);
+    let style = step::style(step, hovered);
     // 同一时刻只转一处；别的没结果的排着队，槽里一个暗色的 `·`（`tui.md`「时间线」第 19 条）。
     let slot = if spinning {
         spinner(ctx)
@@ -178,22 +199,41 @@ fn step_rows(target: Target, step: &Step, spinning: bool, ctx: &Ctx) -> Vec<Row>
     } else {
         ctx.blank_slot()
     };
+    let open = step.opened(&ctx.config.timeline);
+    // 经通道办的内层调用（CT-1d、CT-5、CT-9a）：只调工具的，内层调用代替这一步的标题和命令（`inner.rs`）。
+    let look = inner::look(step, ctx);
+    if look == inner::Look::Calls {
+        let mut out = inner::calls(step, open, hovered, slot, ctx);
+        let openable = openable(step);
+        for row in &mut out {
+            row.target = openable.then_some(target);
+        }
+        return out;
+    }
     let (title, links) = step::title(step, style, ctx.width, ctx);
     let mut head = ctx.row(slot, title);
     head.target = Some(target);
     head.links = links;
     let mut out = vec![head];
-    if step.opened(&ctx.config.timeline) {
-        out.extend(opened(step, style, ctx));
+    if open {
+        // 混着别的命令的：内层调用（连同差异）放进同一个框，接在输出后面。
+        let nested = inner::rows(step, true, hovered, ctx);
+        out.extend(opened(step, style, nested, ctx));
         for row in &mut out {
             row.shade = true;
         }
     } else {
+        // 混着别的命令的：命令原文最多预览两行，下面接内层调用的标题。
+        let rows = match look {
+            inner::Look::Mixed => inner::MIXED_PREVIEW,
+            _ => ctx.config.timeline.preview_rows,
+        };
         out.extend(
-            step::preview(step, style, ctx)
+            step::preview(step, style, rows, ctx)
                 .into_iter()
                 .map(|piece| line(piece, ctx)),
         );
+        out.extend(inner::rows(step, false, hovered, ctx));
     }
     // 点不开的：不当成能点的，悬停不变亮、指针不变手。
     let openable = openable(step);
@@ -224,9 +264,16 @@ pub(super) fn spinner(ctx: &Ctx) -> Span<'static> {
 
 /// 点开的一步：空行、全部内容、空行，整块铺底色（「时间线」第 8 条）。Miyu 在内容下面另画结果里的图：LiteMiyu 界面里
 /// 不显示图（`docs/00-设计.md` 第五节第 12 条）。
-fn opened(step: &Step, style: Style, ctx: &Ctx) -> Vec<Row> {
+/// `nested` 是外层 `shell` 下面的内层调用那几行（CT-9a）：接在输出后面、最后那一行空白前面，隔一行空白，同在这个框里。
+fn opened(step: &Step, style: Style, nested: Vec<Row>, ctx: &Ctx) -> Vec<Row> {
     let pieces = step::body(step, style, body_width(ctx), ctx);
     let mut out = block(pieces, ctx);
+    if !nested.is_empty() {
+        let end = out.pop();
+        out.extend(end.clone());
+        out.extend(nested);
+        out.extend(end);
+    }
     for row in &mut out {
         row.shade = true;
     }

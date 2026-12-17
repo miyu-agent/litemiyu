@@ -1,19 +1,20 @@
-//! WS-2b：随程序带的技能（`web`）放在程序文件旁边，程序照自己的真实位置（解开符号链接）认它。照安装脚本装出来的样子
-//! （`bin/litemiyu` → `lib/litemiyu/current/litemiyu` → `releases/<版本>/litemiyu`，旁边 `skills/web/`，`SKILL.md` 里的 `{dir}`
-//! 换成那里的真实路径）和系统包的样子（`usr/bin/litemiyu`，`usr/share/litemiyu/skills/web/`）各摆一份，经命令的链接起 `ask`：
-//! 假模型收到的系统提示里技能清单有 `web` 那一行，路径是程序旁边的那一份。`{dir}` 没换过的（只解开了发行包）不列。
+//! CT-10：随程序装的工具（`web`）放在程序文件旁边的 `tools/`，程序照自己的真实位置（解开符号链接）认它。照安装脚本装出来的
+//! 样子（`bin/litemiyu` → `lib/litemiyu/current/litemiyu` → `releases/<版本>/litemiyu`，旁边 `tools/web`）和系统包的样子
+//! （`usr/bin/litemiyu`，`usr/share/litemiyu/tools/web`）各摆一份，经命令的链接起 `ask --yes`，模型在 shell 里跑 `tool list`、
+//! `tool web --help`：列得出、调得到；关掉开关（`features.web`，没写的读旧的 `features.skill-web`）的不列、调了答「没有这件命令」；
+//! 项目的 tools 目录里放了同名的，以那一件为准，随程序装的那一件写明被盖住了。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::cli::{Home, Input, run, serve, stream};
-use crate::replies::says;
+use crate::cli::{Home, Input, config, run, serve, stream};
+use crate::replies::{calls, says};
 
-/// 仓库里的技能原文。
-const SKILL: &str = include_str!("../../../../assets/skills/web/SKILL.md");
+/// 仓库里的工具原文。
+const WEB: &str = include_str!("../../../../assets/tools/web");
 
-/// 技能清单里 `web` 那一行（同 `assets/skills/web/SKILL.md` 的 `description`）。
-const WEB: &str = "- web: Search the web and read web pages (联网搜索、读网页).";
+/// `tool list` 里它那一行（`web --help` 的第一行）。
+const LINE: &str = "web: Search the web and read web pages.\n";
 
 /// 把这一次编的程序放到 `to`（同一个盘上的硬链接，链不了的拷一份）。
 fn place_program(to: &Path) {
@@ -24,27 +25,30 @@ fn place_program(to: &Path) {
     }
 }
 
-/// 在 `dir` 放技能 `web` 的三个文件；`fill` 的把 `SKILL.md` 里的 `{dir}` 换成 `dir` 的真实路径（同安装脚本）。
-fn place_skill(dir: &Path, fill: bool) {
+/// 在 `dir` 放工具 `web`（0755，同安装脚本）。
+fn place_tool(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir).expect("建得了");
-    let real = std::fs::canonicalize(dir).expect("在");
-    let text = match fill {
-        true => SKILL.replace("{dir}", &real.display().to_string()),
-        false => SKILL.to_owned(),
-    };
-    std::fs::write(dir.join("SKILL.md"), text).expect("写得进");
-    for name in ["web-search.sh", "web-fetch.sh"] {
-        std::fs::write(dir.join(name), "#!/bin/sh\n").expect("写得进");
-    }
+    std::fs::write(dir.join("web"), WEB).expect("写得进");
+    std::fs::set_permissions(dir.join("web"), std::fs::Permissions::from_mode(0o755))
+        .expect("改得了");
 }
 
-/// 经 `program` 起 `ask 你好`（环境同 [`Home::command`]），交回假模型收到的头一次请求的系统提示。
-fn system_prompt(program: &Path) -> String {
-    let server = serve(vec![stream(says(&["好"])), stream(says(&["标题"]))]);
-    let home = Home::new(Some(&server.base_url));
-    let mut command = Command::new(program);
-    command
-        .args(["ask", "你好"])
+/// 经 `program` 起 `ask --yes`（环境同 [`Home::command`]，配置末尾接上 `more`），模型调一次 `shell` 跑 `command`；交回那次
+/// `shell` 交给模型的结果。工作目录是项目根（放了 `.git`）。
+fn shell_result(program: &Path, more: &str, command: &str) -> (Home, String) {
+    let server = serve(vec![
+        stream(calls(
+            "shell",
+            &serde_json::json!({"command": command, "description": "看工具"}).to_string(),
+        )),
+        stream(says(&["好了😀"])),
+    ]);
+    let home = Home::new(None);
+    home.write_config(&format!("{}{more}", config(&server.base_url)));
+    std::fs::write(home.work.join(".git"), "gitdir: /nonexistent\n").expect("写得进");
+    let mut cmd = Command::new(program);
+    cmd.args(["ask", "--yes", "看看工具"])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("LANG", "zh_CN.UTF-8")
@@ -53,14 +57,23 @@ fn system_prompt(program: &Path) -> String {
         .env("LITEMIYU_TEST_KEY", "sk-test")
         .env("LITEMIYU_CATALOG_UPDATE", "false")
         .current_dir(&home.work);
-    let out = run(&mut command, Input::Null);
+    let out = run(&mut cmd, Input::Null);
     assert_eq!(out.code, Some(0), "{out:?}");
-    let body: serde_json::Value = serde_json::from_str(&server.talks()[0]).expect("请求体是 JSON");
-    body["messages"][0]["content"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned()
+    let talks = server.talks();
+    assert_eq!(talks.len(), 2, "{talks:?}");
+    let body: serde_json::Value = serde_json::from_str(&talks[1]).expect("请求体是 JSON");
+    let text = body["messages"]
+        .as_array()
+        .and_then(|all| all.iter().rev().find(|m| m["role"] == "tool"))
+        .and_then(|m| m["content"].as_str())
+        .expect("有 shell 的结果")
+        .to_owned();
+    (home, text)
 }
+
+/// 跑 `tool list` 和 `tool web --help`，各自的退出码另印一行。
+const LOOK: &str =
+    r#"B="$LITEMIYU_BIN"; "$B" tool list; echo "list=$?"; "$B" tool web --help; echo "help=$?""#;
 
 /// 一个空的临时目录。
 fn scratch(name: &str) -> PathBuf {
@@ -72,11 +85,11 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_web_skill_beside_an_installed_program_reaches_the_model() {
+fn the_web_tool_beside_an_installed_program_is_listed_and_runs() {
     let root = scratch("script");
     let release = root.join("lib/litemiyu/releases/litemiyu-1-linux-x86_64");
     place_program(&release.join("litemiyu"));
-    place_skill(&release.join("skills/web"), true);
+    place_tool(&release.join("tools"));
     std::os::unix::fs::symlink(
         "releases/litemiyu-1-linux-x86_64",
         root.join("lib/litemiyu/current"),
@@ -88,30 +101,63 @@ fn the_web_skill_beside_an_installed_program_reaches_the_model() {
         root.join("bin/litemiyu"),
     )
     .expect("链得了");
-    let system = system_prompt(&root.join("bin/litemiyu"));
-    let file = std::fs::canonicalize(release.join("skills/web/SKILL.md")).expect("在");
+    let program = root.join("bin/litemiyu");
+    let (_home, got) = shell_result(&program, "", LOOK);
+    assert!(got.contains(&format!("{LINE}list=0\n")), "{got}");
     assert!(
-        system.contains(&format!("{WEB} ({})", file.display())),
-        "{system}"
+        got.contains(
+            "Search the web and read web pages.\n\nUsage: web search [-n COUNT] WORDS...\n"
+        ),
+        "{got}"
     );
+    assert!(got.contains("help=0"), "{got}");
+    // 全局开关关掉：不列，调了答没有这件命令、退出码 2。改名以前的键同样算。
+    for more in [
+        "\n[features]\nweb = false\n",
+        "\n[features]\nskill-web = false\n",
+    ] {
+        let (_home, got) = shell_result(&program, more, LOOK);
+        assert!(!got.contains("web:"), "{more}{got}");
+        assert!(
+            got.contains("list=0") && got.contains("help=2"),
+            "{more}{got}"
+        );
+        assert!(got.contains(r#"has no command "web""#), "{more}{got}");
+    }
+    // 新键开着的，旧键关着也不算。
+    let (_home, got) = shell_result(
+        &program,
+        "\n[features]\nweb = true\nskill-web = false\n",
+        LOOK,
+    );
+    assert!(got.contains(LINE), "{got}");
     drop(std::fs::remove_dir_all(&root));
 }
 
 #[test]
-fn the_web_skill_from_a_system_package_reaches_the_model_and_an_unfilled_one_does_not() {
+fn the_web_tool_from_a_system_package_yields_to_a_project_tool_and_to_the_preset() {
     let root = scratch("package");
-    place_program(&root.join("usr/bin/litemiyu"));
-    let share = root.join("usr/share/litemiyu/skills/web");
-    place_skill(&share, true);
-    let system = system_prompt(&root.join("usr/bin/litemiyu"));
-    let file = std::fs::canonicalize(share.join("SKILL.md")).expect("在");
+    let program = root.join("usr/bin/litemiyu");
+    place_program(&program);
+    let share = root.join("usr/share/litemiyu/tools");
+    place_tool(&share);
+    let (_home, got) = shell_result(&program, "", LOOK);
+    assert!(got.contains(&format!("{LINE}list=0\n")), "{got}");
+    // 预设里关掉 `web`（改名以前的 `skill-web` 读成它）：不列。
+    let preset = "\n[sessions]\ndefault = \"noweb\"\n\n[presets.noweb]\nunlisted = \"on\"\n\n[presets.noweb.features]\nskill-web = false\n";
+    let (_home, got) = shell_result(&program, preset, LOOK);
+    assert!(!got.contains("web:") && got.contains("help=2"), "{got}");
+    // 项目的 tools 目录里放了同名的：调的是它，随程序装的那一件排在最后，写明被盖住了。
+    let mine = r#"mkdir -p .litemiyu/tools && printf '#!/bin/sh\necho 我的联网😀\necho "$*"\n' > .litemiyu/tools/web && chmod +x .litemiyu/tools/web && "$LITEMIYU_BIN" tool list && "$LITEMIYU_BIN" tool web 搜 一下"#;
+    let (_home, got) = shell_result(&program, "", mine);
+    let real = std::fs::canonicalize(share.join("web")).expect("在");
     assert!(
-        system.contains(&format!("{WEB} ({})", file.display())),
-        "{system}"
+        got.contains(&format!(
+            "web: 我的联网😀\nweb: not callable, a tool in a tools directory has the same name ({})\n",
+            real.display()
+        )),
+        "{got}"
     );
-    // 只解开了发行包、`{dir}` 没换过的：不列，正文里的路径是错的。
-    place_skill(&share, false);
-    let system = system_prompt(&root.join("usr/bin/litemiyu"));
-    assert!(!system.contains("- web:"), "{system}");
+    assert!(got.contains("我的联网😀\n搜 一下\n"), "{got}");
     drop(std::fs::remove_dir_all(&root));
 }

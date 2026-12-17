@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use super::{Editor, prompt};
 use crate::cli::Home;
 use crate::support::served_by;
-use crate::support::stacks::{anon_rw_kb, batch};
+use crate::support::stacks::{QUIET_LIBC, anon_rw_kb, batch};
 
 /// 派多少个。
 const MANY: usize = 20;
-/// 最多比派以前多多少 kB（同 `agents_stacks.rs`：原来 20 个约 10 MB）。
+/// 最多比派以前多多少 kB（同 `agents_stacks.rs`：原来 20 个约 10 MB；带上 [`QUIET_LIBC`] 以后实测多 132 kB）。
 const ROOM_KB: u64 = 4096;
 /// 会话的请求里最多带过几份回报。
 static REPORTS: AtomicUsize = AtomicUsize::new(0);
@@ -27,7 +27,9 @@ fn answer(body: &str) -> String {
 fn subagents_that_have_gone_to_rest_do_not_keep_their_thread_stacks_in_acp() {
     let base_url = served_by(answer);
     let home = Home::new(Some(&base_url));
-    let mut editor = Editor::start(&home);
+    let mut command = home.command(&["acp"]);
+    command.env(QUIET_LIBC.0, QUIET_LIBC.1);
+    let mut editor = Editor::spawn(command);
     let session = editor.session(&home);
     let id = editor.request("session/prompt", prompt(&session, "先热个身🙂"));
     assert_eq!(editor.answer(id)["result"]["stopReason"], "end_turn");

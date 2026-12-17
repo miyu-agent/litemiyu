@@ -19,7 +19,7 @@ You do not need rescue mode in normal use. It keeps no conversation and has fewe
 |---|---|---|
 | Writing to disk | Saves sessions, configuration and input history | Writes nothing. Close the window and the conversation is gone |
 | Configuration file | Must be readable | Used if readable; starts anyway if not |
-| The AI's tools | All | Only `read`, `write`, `edit`, `shell`, `jobs`, `schedule_wakeup` and `ask_user` |
+| The AI's tools | All | Only the tools `shell` and `schedule_wakeup`, plus `view` when the current model can see images, and only the LiteMiyu commands `apply_patch` and `jobs` |
 | Skills, MCP, memory | Yes | No |
 | Commands | All | No `/sessions`, `/config`, `/export`, `/delete` or `/preset` |
 | Presets | You can choose and define them | No configuration is read and the tools are fixed; `--preset` and `/new` only accept the built-in `full` and `bare` |
@@ -28,7 +28,7 @@ You do not need rescue mode in normal use. It keeps no conversation and has fewe
 | `Ctrl+G` external editor | Available | Not available; shows `Not available in rescue mode: nothing is saved to disk` |
 | Images pasted with `Ctrl+V` | Kept in the cache directory until sent, then saved in the session | Kept in memory only and not written to disk; gone when the window closes |
 
-"Writes nothing" is about LiteMiyu itself. The AI changing your files with `write`, `edit` and `shell` works as usual; that is how the machine gets fixed.
+"Writes nothing" is about LiteMiyu itself. The AI changing your files with `shell` and `apply_patch` works as usual; that is how the machine gets fixed.
 
 In rescue mode, the top right of the input box shows `Rescue mode`.
 
@@ -92,7 +92,7 @@ If the configuration file cannot be read, or you gave a single model through env
 
 ## Without full-screen: ask --rescue
 
-`litemiyu ask` also takes `--rescue`. It saves nothing either, and suits situations where all you have is a very basic terminal. Run this way, the AI has only the five tools `read`, `write`, `edit`, `shell` and `jobs` (nobody is there to answer, so the AI cannot ask you questions), and the cached model catalog is not read. Adding `--yes` means someone is present, and the AI can also use the question (`ask_user`) and scheduled wakeup (`schedule_wakeup`) tools; see [Command line](cli.md#questions-and---yes):
+`litemiyu ask` also takes `--rescue`. It saves nothing either, and suits situations where all you have is a very basic terminal. Run this way, the AI has only the tool `shell` (plus `view` when the current model can see images), and only the LiteMiyu commands `apply_patch` and `jobs`, and the cached model catalog is not read. Adding `--yes` means someone is present, and the AI can also use scheduled wakeup (`schedule_wakeup`); see [Command line](cli.md#rescue-mode-and---yes):
 
 ```bash
 LITEMIYU_RESCUE_API_KEY=sk-… litemiyu ask --rescue --base-url https://api.deepseek.com/v1 --model deepseek-chat "The root partition is full; find the directories that take the most space"
@@ -114,4 +114,4 @@ This command reads the default model's address, model name, API and key from Miy
 
 - It keeps no conversation. If you need a record, have the AI write the key points to a file before you close. Rescue mode has no `/export`.
 - It does not support terminals that can only print line by line (for example a serial console without cursor control). Use `ask --rescue` there.
-- It does not repair LiteMiyu's own configuration: in rescue mode too, the AI's tools cannot read or write LiteMiyu's data directories. If the configuration file is broken, fix it yourself with an editor, or rename it and run `litemiyu` again to go through the first-run setup.
+- It does not repair LiteMiyu's own configuration by itself. If the configuration file is broken, you can have the AI fix it with `view` and `apply_patch`, fix it yourself with an editor, or rename it and run `litemiyu` again to go through the first-run setup.

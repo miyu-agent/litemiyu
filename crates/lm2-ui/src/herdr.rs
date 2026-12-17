@@ -31,8 +31,6 @@ const CLOSING: Duration = Duration::from_secs(1);
 pub enum State {
     /// 工作中：一轮在跑，或者派出去的子代理还在跑。
     Working,
-    /// 等你回复：确认、提问的抽屉开着。
-    Blocked,
     /// 空闲：等你打字。
     Idle,
 }
@@ -42,7 +40,6 @@ impl State {
     fn word(self) -> &'static str {
         match self {
             State::Working => "working",
-            State::Blocked => "blocked",
             State::Idle => "idle",
         }
     }

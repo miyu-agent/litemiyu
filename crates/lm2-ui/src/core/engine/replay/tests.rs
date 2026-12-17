@@ -149,7 +149,7 @@ fn a_bang_starts_its_own_turn_and_a_failure_is_told_before_the_end() {
 }
 
 /// 问人的两种记录（阶段 3）：答了的推「问了」「定了」，结果照给人看的那一句算被拒；还没答就有了结果的（打断了）什么都不推；
-/// 补完了还没答的只有会话还在等时推「问了」（界面打开抽屉）。
+/// 补完了还没答的也不推（CT-3b 以前会话还在等时推「问了」、界面打开抽屉，删了 `ask_user` 以后没有还在等的）。
 #[test]
 fn asks_read_back_as_the_drawer_saw_them() {
     use crate::compat::event::Decision;
@@ -209,16 +209,6 @@ fn asks_read_back_as_the_drawer_saw_them() {
     };
     assert_eq!(status("c1"), Some(ToolStatus::Denied));
     assert_eq!(status("c2"), Some(ToolStatus::Cancelled));
-    // 会话还在等（切回留在后台的）：c3 推「问了」。
-    let mut replay = Replay::new(false);
-    replay.waiting = true;
-    let mut out = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        replay.read(i, Record::parse(line, false).expect("读得懂"), &mut out);
-    }
-    replay.finish(false, &mut out);
-    let last = out.iter().rev().find(|p| matches!(p, Push::Asking(_)));
-    assert!(matches!(last, Some(Push::Asking(Asking::Approval(a))) if a.call_id == "c3"));
 }
 
 /// RM-1：「把别的 agent 当模型」去掉以前的日志（`{"k":"acp",…}` 那一条由日志那一层照设置行收下，不到这里，整份日志见端到端的
@@ -404,3 +394,79 @@ fn replayed_starts_and_reports_carry_when_they_happened() {
     });
     assert_eq!(ended, Some(Some(5000)), "{out:?}");
 }
+
+/// 经通道办的内层调用（CT-1d）：挂到外层那一步（照外层的编号）；人用 `!` 打的命令里的（外层编号空的）挂到前面那一条命令；
+/// 只列你说的话的不推。工具结果、外层的那一条照旧。
+#[test]
+fn inner_records_read_back_under_their_outer_step_or_bang() {
+    let ask = record::user("写一下", None);
+    let answer = record::assistant(&reply("", &["c1"]), "fake/m1");
+    let inner = |parent: &str, id: &str, name: &str| {
+        format!(r#"{{"k":"inner","parent":"{parent}","id":"{id}","name":"{name}","ok":true,"output":"写好了😀\r\n"}}"#)
+            .into_bytes()
+    };
+    let tool = br#"{"k":"tool","id":"c1","name":"shell","ok":true,"output":"done"}"#.to_vec();
+    let end = record::end("completed", None);
+    let ran = lm2_core::bang::Ran {
+        exit: Some(0),
+        ms: 3,
+        ..lm2_core::bang::Ran::default()
+    };
+    let bang = record::shell("<block/>", None, "tool jobs", &ran);
+    let lines = [
+        ask,
+        answer,
+        inner("c1", "c1.i1", "write"),
+        inner("c1", "c1.i2", "mcp__probe__echo"),
+        tool,
+        end,
+        bang,
+        inner("", "i3", "jobs"),
+    ];
+    let inners = |out: &[Push]| -> Vec<(String, Option<u64>, String)> {
+        out.iter()
+            .filter_map(|p| match p {
+                Push::Inner {
+                    call, shell, name, ..
+                } => Some((call.clone(), *shell, name.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    let out = replayed(&lines);
+    assert_eq!(
+        inners(&out),
+        [
+            ("c1".to_owned(), None, "write".to_owned()),
+            ("c1".to_owned(), None, "mcp__probe__echo".to_owned()),
+            (String::new(), Some(7), "jobs".to_owned()),
+        ]
+    );
+    // 别的推送同这几行是认不出的记录时一样（CT-1a 时内层记录读成「别的」；序号不变）。
+    let without: Vec<Vec<u8>> = lines
+        .iter()
+        .map(|l| match l.starts_with(br#"{"k":"inner""#) {
+            true => br#"{"k":"future"}"#.to_vec(),
+            false => l.clone(),
+        })
+        .collect();
+    let others: Vec<String> = out
+        .iter()
+        .filter(|p| !matches!(p, Push::Inner { .. } | Push::InnerDone { .. }))
+        .map(|p| format!("{p:?}"))
+        .collect();
+    let plain: Vec<String> = replayed(&without)
+        .iter()
+        .map(|p| format!("{p:?}"))
+        .collect();
+    assert_eq!(others, plain);
+    // 只列你说的话：不推。
+    let mut light = Replay::new(true);
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        light.read(i, Record::parse(line, true).expect("读得懂"), &mut out);
+    }
+    assert!(inners(&out).is_empty());
+}
+
+mod thought;

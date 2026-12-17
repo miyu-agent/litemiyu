@@ -63,10 +63,8 @@ const END: &str = r#"{"k":"end","reason":"completed"}"#;
 fn the_table_grows_with_the_log_and_is_rebuilt_after_an_undo() {
     let root = scratch("grows");
     let s = session(&root, &[SAID, ANSWER, TOOL, ANSWER, END, SAID, ANSWER, END]);
-    let mut used = Vec::new();
-    let mut table = Table::build(s.log(), Some(&mut used));
+    let mut table = Table::build(s.log());
     assert_eq!(table.starts(), [0, 5]);
-    assert_eq!(used.len(), 3, "每次回答的用量");
     assert_eq!((table.seen(), table.generation()), (8, 0));
     assert_eq!(table.bounds(0), (0, 5));
     assert_eq!(table.bounds(1), (5, 8));

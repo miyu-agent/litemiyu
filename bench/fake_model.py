@@ -23,6 +23,7 @@
 import http.server
 import json
 import os
+import shlex
 import ssl
 import subprocess
 import threading
@@ -66,18 +67,37 @@ ANSWER = ["好的，", "这是本机假服务器的回答。"]
 BACKGROUND = "放到后台跑一下"
 BACKGROUND_COMMAND = "sleep 3; echo done"
 
-# 说这句话的（排函数录「派一个子代理、等它报回来」那一段用，`tools/order.py` 第 ⑧ 段）：主会话回一次 `subagent` 调用，交代的事
-# 是 [`SUBAGENT_TASK`]；子会话收到这件事回一次 `shell` 调用（跑 [`SUBAGENT_COMMAND`]），拿到结果以后说 [`ANSWER`] 那一句，这一句
-# 就是它的报告。主会话拿到派出去的结果、被报告叫醒的那两次都照旧回 [`ANSWER`]（报告里没有这两句话）。
+# 说这句话的（排函数录「派一个子代理、等它报回来」那一段用，`tools/order.py` 第 ⑧ 段）：主会话回一次放到后台的 `shell` 调用，
+# 跑 [`SUBAGENT_RUN`]（`litemiyu tool agent`，交代的事是 [`SUBAGENT_TASK`]；CT-3 起子代理只经命令派，2026-12-14 CT-3d）；子会话
+# 收到这件事回一次 `shell` 调用（跑 [`SUBAGENT_COMMAND`]），拿到结果以后说 [`ANSWER`] 那一句，这一句就是它的报告。主会话拿到
+# 「放到后台了」的结果、被那条后台命令结束的回报（里面是报告）叫醒的那两次都照旧回 [`ANSWER`]。认子会话的头一次请求只认「唯一
+# 的一条用户的话带着这件事」：主会话被叫醒的那一条回报里也有这件事（命令的原文），不能认成子会话。
 SUBAGENT = "派个子代理跑一下"
 SUBAGENT_TASK = "子代理：跑一下命令再说一句"
 SUBAGENT_COMMAND = "echo child-bench"
+# 经命令调会话的工具（CT-3 起除了 `shell`、`view`、`schedule_wakeup` 都只经命令调，2026-12-14 CT-3d）：命令的开头，和几样拼法。
+TOOL = '"$LITEMIYU_BIN" tool'
 
-# 说这句话的（排函数的「MCP 说一句、调一次」那一段、`mcp.py` 用）：回一次调用，调配置里的假 MCP 服务 `bench`（`fake_mcp.sh`）的
-# `echo`。
+
+def tool_command(name, *words):
+    """`"$LITEMIYU_BIN" tool <name> <words>…`，每个词照 shell 的规矩加引号（中文、空格、`$` 原样交到）。"""
+    return " ".join([TOOL, name, *(shlex.quote(w) for w in words)])
+
+
+def patch_command(patch):
+    """`apply_patch` 从标准输入读 `patch`（引号括起来的 here-doc，补丁里的字原样，不展开）。"""
+    return f"{TOOL} apply_patch <<'PATCH'\n{patch}\nPATCH"
+
+
+SUBAGENT_RUN = f'"$LITEMIYU_BIN" tool agent --description bench "{SUBAGENT_TASK}"'
+
+# 说这句话的（排函数的「MCP 说一句、调一次」那一段、`mcp.py` 用）：回一次 `shell` 调用，跑 [`MCP_RUN`]，经命令调配置里的假
+# MCP 服务 `bench`（`fake_mcp.sh`）的 `echo`（CT-3 起 MCP 的工具只经命令调，2026-12-14 CT-3d）。[`MCP_TOOL`] 是它在会话记录里
+# 的名字。
 MCP_CALL = "调一下 MCP 的工具"
 MCP_TOOL = "mcp__bench__echo"
 MCP_TEXT = "从服务回来的字"
+MCP_RUN = f'"$LITEMIYU_BIN" tool bench.echo --text "{MCP_TEXT}"'
 
 # 说这句话的（排函数排只读数据的「调一次 shell」那一段用）：回一次 `shell` 调用，跑 [`SHELL_COMMAND`]（不是高危命令，但每次调
 # `shell` 都先认一遍高危：认高危那一路读的只读数据要排进热区）。几样常见的写法（管道、`&&`、重定向、引号、`$` 变量）都带上。
@@ -108,6 +128,16 @@ def _last_said(request, words):
     return last.get("role") == "user" and words in json.dumps(last.get("content"), ensure_ascii=False)
 
 
+def _first_said(request, words):
+    """这个请求里只有一条用户的话，是最后一条、带着 `words`（子会话的头一次请求）。读不懂的请求不是。"""
+    try:
+        messages = json.loads(request)["messages"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    users = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"]
+    return len(users) == 1 and _last_said(request, words)
+
+
 def _background(request):
     """这个请求的最后一条是不是用户说的 [`BACKGROUND`]。"""
     return _last_said(request, BACKGROUND)
@@ -126,18 +156,19 @@ def _call(name, arguments):
 
 def _stream(request=b""):
     """一次回答的 SSE：几段字，最后报用量、`[DONE]`。`request` 的最后一条是用户说的 [`BACKGROUND`] 时，回的是一次工具调用
-    （`shell`，放到后台跑 [`BACKGROUND_COMMAND`]）；是 [`SUBAGENT`] 时派一个子代理去办 [`SUBAGENT_TASK`]，是这件事（子会话的头一次
-    请求）时跑 [`SUBAGENT_COMMAND`]；是 [`MCP_CALL`] 时调 [`MCP_TOOL`]；是 [`SHELL_CALL`] 时跑 [`SHELL_COMMAND`]。"""
+    （`shell`，放到后台跑 [`BACKGROUND_COMMAND`]）；是 [`SUBAGENT`] 时在后台跑 [`SUBAGENT_RUN`] 派一个子代理去办 [`SUBAGENT_TASK`]，
+    是这件事（子会话的头一次请求，[`_first_said`]）时跑 [`SUBAGENT_COMMAND`]；是 [`MCP_CALL`] 时跑 [`MCP_RUN`]；是 [`SHELL_CALL`] 时
+    跑 [`SHELL_COMMAND`]。"""
     usage = {"prompt_tokens": 120, "completion_tokens": 12, "total_tokens": 132}
     if _background(request):
         arguments = {"command": BACKGROUND_COMMAND, "description": "bench", "run_in_background": True}
         events = _call("shell", arguments)
     elif _last_said(request, SUBAGENT):
-        events = _call("subagent", {"description": "bench", "prompt": SUBAGENT_TASK})
-    elif _last_said(request, SUBAGENT_TASK):
+        events = _call("shell", {"command": SUBAGENT_RUN, "description": "bench", "run_in_background": True})
+    elif _first_said(request, SUBAGENT_TASK):
         events = _call("shell", {"command": SUBAGENT_COMMAND, "description": "bench"})
     elif _last_said(request, MCP_CALL):
-        events = _call(MCP_TOOL, {"text": MCP_TEXT})
+        events = _call("shell", {"command": MCP_RUN, "description": "bench"})
     elif _last_said(request, SHELL_CALL):
         events = _call("shell", {"command": SHELL_COMMAND, "description": "bench"})
     else:

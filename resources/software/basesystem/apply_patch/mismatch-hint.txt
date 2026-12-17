@@ -1,0 +1,1 @@
+Run "$LITEMIYU_BIN" tool apply_patch --help for the full format.

@@ -23,6 +23,11 @@ pub struct Timing {
     pub ms: u64,
     /// 每一块：哪一块（0 是思考、1 是回答、2 起是第几次调用加 2）、从请求发出去算起的起止毫秒，照块的编号排好。
     pub spans: Vec<(u64, u64, u64)>,
+    /// Anthropic 的请求：这一次的系统提示和工具的指纹（CT-7a1，[`crate::drivers::anthropic::fingerprint`]）。回答里的思考块的签名
+    /// 绑着它，下一次拼请求时照它认还能不能回传。别的接口不记。
+    pub bound: Option<String>,
+    /// 这一次请求一个思考块都没带（签名对不上被拒以后重发的，CT-7a1）：之后拼请求时它前面的思考块都不回传。
+    pub alone: bool,
 }
 
 pub(super) fn record(build: &mut dyn FnMut(&mut Writer<'_>) -> io::Result<()>) -> Vec<u8> {
@@ -282,21 +287,7 @@ pub(crate) fn assistant_cut(
             w.key("kept")?;
             w.raw(std::str::from_utf8(&reply.kept).map_err(io::Error::other)?)?;
         }
-        let u = &reply.usage;
-        w.key("usage")?;
-        w.begin_object()?;
-        for (k, v) in [
-            ("input", u.input),
-            ("output", u.output),
-            ("cache_read", u.cache_read),
-            ("cache_write", u.cache_write),
-        ] {
-            w.key(k)?;
-            w.u64(v)?;
-        }
-        w.end_object()?;
-        w.key("model")?;
-        w.string(model)?;
+        used(w, &reply.usage, model)?;
         if let Some(c) = cut {
             w.key("cut")?;
             w.begin_array()?;
@@ -313,6 +304,37 @@ pub(crate) fn assistant_cut(
         if let Some(t) = timing {
             timed(w, t)?;
         }
+        w.end_object()
+    })
+}
+
+/// `usage`、`model` 两格。
+fn used(w: &mut Writer<'_>, u: &super::Usage, model: &str) -> io::Result<()> {
+    w.key("usage")?;
+    w.begin_object()?;
+    for (k, v) in [
+        ("input", u.input),
+        ("output", u.output),
+        ("cache_read", u.cache_read),
+        ("cache_write", u.cache_write),
+    ] {
+        w.key(k)?;
+        w.u64(v)?;
+    }
+    w.end_object()?;
+    w.key("model")?;
+    w.string(model)
+}
+
+/// 不进对话的一次请求花掉的（SU-1）：压缩的摘要请求、提前压好又扔掉的、断了重来的那一次报的用量，`model` 是那一次的
+/// `供应商/模型`。拼请求不带；账照它算（[`crate::price::bill`]）。
+pub fn spent(usage: &super::Usage, model: &str) -> Vec<u8> {
+    record(&mut |w| {
+        w.begin_object()?;
+        w.key("k")?;
+        w.string("spent")?;
+        used(w, usage, model)?;
+        at(w)?;
         w.end_object()
     })
 }
@@ -338,6 +360,14 @@ fn timed(w: &mut Writer<'_>, t: &Timing) -> io::Result<()> {
         }
         w.end_array()?;
     }
+    if let Some(bound) = &t.bound {
+        w.key("bound")?;
+        w.string(bound)?;
+    }
+    if t.alone {
+        w.key("alone")?;
+        w.bool(true)?;
+    }
     at(w)
 }
 
@@ -358,7 +388,7 @@ pub fn tool_said(
 }
 
 /// 同 [`tool_said`]，另记交给模型看的图（`images`，同你说的话那一格：blob 的哈希、媒体类型、宽高）和这一步读过、写过的文件
-/// （`files`：`[[真实的位置, 整份内容的哈希], …]`，[`crate::tools::seen`]；2026-11-27 帮手四十一）。没有的格不写。
+/// （`files`：`[[真实的位置, 整份内容的哈希], …]`，[`crate::tools::Done::files`]；2026-11-27 帮手四十一）。没有的格不写。
 #[allow(clippy::too_many_arguments)]
 pub fn tool_with(
     id: &str,
@@ -387,73 +417,15 @@ pub fn tool_pieces(
     files: &[(std::path::PathBuf, String)],
     pieces: &[(usize, usize)],
 ) -> Vec<u8> {
-    record(&mut |w| {
-        w.begin_object()?;
-        w.key("k")?;
-        w.string("tool")?;
-        w.key("id")?;
-        w.string(id)?;
-        w.key("name")?;
-        w.string(name)?;
-        w.key("ok")?;
-        w.bool(ok)?;
-        w.key("output")?;
-        w.string(output)?;
-        if !images.is_empty() {
-            w.key("images")?;
-            w.begin_array()?;
-            for image in images {
-                image.write(w)?;
-            }
-            w.end_array()?;
-        }
-        if pieces.len() > 1 {
-            w.key("pieces")?;
-            w.begin_array()?;
-            for &(from, to) in pieces {
-                w.begin_array()?;
-                w.u64(from as u64)?;
-                w.u64(to as u64)?;
-                w.end_array()?;
-            }
-            w.end_array()?;
-        }
-        if !files.is_empty() {
-            w.key("files")?;
-            w.begin_array()?;
-            for (path, hash) in files {
-                w.begin_array()?;
-                w.string(&path.to_string_lossy())?;
-                w.string(hash)?;
-                w.end_array()?;
-            }
-            w.end_array()?;
-        }
-        if let Some(s) = said {
-            w.key("said")?;
-            w.begin_object()?;
-            w.key("key")?;
-            w.string(s.key)?;
-            if s.one {
-                w.key("one")?;
-                w.bool(true)?;
-            }
-            w.key("fields")?;
-            w.begin_object()?;
-            for (k, v) in &s.fields {
-                w.key(k)?;
-                w.string(v)?;
-            }
-            w.end_object()?;
-            w.end_object()?;
-        }
-        if cancelled {
-            w.key("cancelled")?;
-            w.bool(true)?;
-        }
-        at(w)?;
-        w.end_object()
-    })
+    super::inner::result(
+        None,
+        (id, name, ok, output),
+        said,
+        cancelled,
+        images,
+        files,
+        pieces,
+    )
 }
 
 /// 一轮结束了：`reason` 是 `completed`、`interrupted`、`error`；出错的另记错的种类和原话。

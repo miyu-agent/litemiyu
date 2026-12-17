@@ -7,8 +7,6 @@ mod blocks;
 mod cache;
 mod carry;
 mod changed;
-// `Lookup` 是缝下面（旧 `core/engine/`）找日志里改过一个文件的那几步用的：阶段 2 块三接上文件修改时用，现在没人用。
-#[allow(unused_imports)]
 pub use changed::{Changed, Found, Lookup, steps_of};
 mod chips;
 mod climb;
@@ -18,19 +16,18 @@ mod entry;
 mod failure;
 pub use failure::RetryAfter;
 mod fresh;
+pub mod inner;
 mod jumps;
 mod kept;
 pub use jumps::Spoken;
 mod model;
 pub mod output;
 pub mod pieces;
-mod progress;
 mod queue;
 mod redo;
 mod reply;
 mod results;
 mod said;
-#[allow(unused_imports)]
 pub use said::{Gather, Said};
 mod shell;
 mod speed;
@@ -101,8 +98,6 @@ pub struct Transcript {
     /// 调用编号到那一步：记的是那一条的编号（[`Entry::id`]）和第几步，用的时候从正文末尾往前找它在第几条（`results.rs` 的
     /// `call_at`）。原来记下标，正文里每拿走一条都要把几万个调用的下标挪一遍，打开几万轮的会话是平方的（CI-1b）。
     calls: HashMap<String, (u64, usize)>,
-    /// 在跑的调用攒着的半行进度（「时间线」第 8a 条）。
-    progress: progress::Lines,
     /// 这一轮从什么时候开始跑；没在跑是 `None`。
     pub running: Option<Instant>,
     /// 这一轮等人确认、答题等了多久（`waited.rs`）：用时减掉它。
@@ -195,6 +190,11 @@ pub struct Transcript {
     queued_ids: Vec<u64>,
     /// 放掉了输出、要了读回还没到的（`output.rs`）。
     wants: output::Wants,
+    /// 会话的工作目录（CT-9d，同 `Talk::workdir`）：在 shell 里 `cd` 了以后经命令改的文件照它写相对、绝对的路径。没设的照终端所在
+    /// 的目录。
+    pub workdir: Option<std::path::PathBuf>,
+    /// 在跑的内层调用里交了调用时的目录的（CT-9d，`inner.rs`）：调用编号、那个目录。跑完时照它摆补丁里的路径，摆完去掉。
+    inner_dirs: Vec<(String, String)>,
 }
 
 impl Transcript {

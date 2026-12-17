@@ -25,7 +25,8 @@ pub fn lines(
         let empty = match extra {
             Extra::Skills => &texts.empty[0],
             // 预设页不走这里（`presets.rs`）。
-            Extra::Mcp | Extra::Presets => &texts.empty[1],
+            // 工具页没装的不列，走不到这里。
+            Extra::Mcp | Extra::Presets | Extra::Tools => &texts.empty[1],
         };
         lines.push(Line::styled(format!("  {empty}"), theme::dim()));
     }

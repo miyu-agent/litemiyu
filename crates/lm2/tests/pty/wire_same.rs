@@ -2,7 +2,7 @@
 //! 下面期望的字就是发行版发出去的）：
 //!
 //! - 回答流式收着的时候插的话排在这一条回答后面（发行版是「你 / 回答 / 插话」，最后一条是你说的）。
-//! - `shell` 的结果：输出以换行结尾，接 `Exit code 2` 和换行（不是空一行、末尾不带换行）。
+//! - `shell` 的结果：输出以换行结尾，接 `Exit status 2` 和换行（不是空一行、末尾不带换行）。
 //! - 换了模型（全屏 `/model`、`ask -c --model`）以后的下一句前面带一行 `<model …/>`；`ask -c` 换了目录接着说不带环境那一行、
 //!   照旧在会话自己的目录里办，也沿用上一次换的模型。
 //! - 两下 Esc 打断以后的下一句前面带「这一轮被打断了」那一句。
@@ -103,7 +103,7 @@ fn a_failed_command_ends_with_its_exit_code_line_in_the_full_screen() {
         .iter()
         .find(|m| m["role"] == "tool")
         .expect("有工具的结果");
-    assert_eq!(tool["content"], "x\nExit code 2\n");
+    assert_eq!(tool["content"], "x\nExit status 2\n");
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn ask_ends_a_failed_command_with_its_exit_code_line() {
         .iter()
         .find(|m| m["role"] == "tool")
         .expect("有工具的结果");
-    assert_eq!(tool["content"], "x\nExit code 2\n");
+    assert_eq!(tool["content"], "x\nExit status 2\n");
 }
 
 #[test]

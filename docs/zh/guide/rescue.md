@@ -19,7 +19,7 @@
 |---|---|---|
 | 写磁盘 | 保存会话、配置、输入历史 | 什么都不写。关掉窗口，这次对话就没有了 |
 | 配置文件 | 必须能读 | 读得到就用，读不到也照样启动 |
-| AI 的工具 | 全部 | 只有 `read`、`write`、`edit`、`shell`、`jobs`、`schedule_wakeup`、`ask_user` 七件 |
+| AI 的工具 | 全部 | 工具只有 `shell`、`schedule_wakeup`，当前的模型能看图时还有 `view`；LiteMiyu 命令只有 `apply_patch`、`jobs` |
 | 技能、MCP、记忆 | 有 | 没有 |
 | 命令 | 全部 | 没有 `/sessions`、`/config`、`/export`、`/delete`、`/preset` |
 | 预设 | 可以选择、自己定义 | 不读取配置，工具是固定的；`--preset` 和 `/new` 后面只能写自带的 `full`、`bare` |
@@ -28,7 +28,7 @@
 | `Ctrl+G` 外部编辑器 | 可用 | 不可用，提示 `应急模式下不可用：不保存任何内容到磁盘` |
 | `Ctrl+V` 粘贴的图片 | 发送前暂存在缓存目录，发送后保存在会话里 | 只放在内存里，不写入磁盘；关掉窗口就没有了 |
 
-“什么都不写”说的是 LiteMiyu 自己。AI 用 `write`、`edit`、`shell` 修改你的文件是照常的，修电脑靠的就是这个。
+“什么都不写”说的是 LiteMiyu 自己。AI 用 `shell`、`apply_patch` 修改你的文件是照常的，修电脑靠的就是这个。
 
 进入应急模式后，输入框的右上角会显示 `应急模式`。
 
@@ -92,7 +92,7 @@ litemiyu --rescue：没有可用的模型，缺少 LITEMIYU_RESCUE_BASE_URL、LI
 
 ## 不进全屏：ask --rescue
 
-`litemiyu ask` 也可以加 `--rescue`，同样什么都不保存，适合在只有一个简陋终端的情况下使用。这种方式下 AI 的工具只有 `read`、`write`、`edit`、`shell`、`jobs` 五件（没有人在场回答，所以 AI 不能向你提问），也不读取缓存里的模型目录。加上 `--yes` 表示有人在场，AI 还可以使用提问（`ask_user`）和定时触发（`schedule_wakeup`）这两件，见[命令行](cli.md#提问和---yes)：
+`litemiyu ask` 也可以加 `--rescue`，同样什么都不保存，适合在只有一个简陋终端的情况下使用。这种方式下 AI 的工具只有 `shell`（当前的模型能看图时还有 `view`），LiteMiyu 命令只有 `apply_patch`、`jobs`，也不读取缓存里的模型目录。加上 `--yes` 表示有人在场，AI 还可以使用定时触发（`schedule_wakeup`），见[命令行](cli.md#应急模式和---yes)：
 
 ```bash
 LITEMIYU_RESCUE_API_KEY=sk-… litemiyu ask --rescue --base-url https://api.deepseek.com/v1 --model deepseek-chat "根分区满了，帮我找出占空间最大的目录"
@@ -114,4 +114,4 @@ miyu rescue
 
 - 不保存对话。需要留下记录的话，可以在关闭之前让 AI 把要点写进一个文件。应急模式没有 `/export`。
 - 不支持只能逐行输出的终端（例如没有光标控制的串口终端）。这种情况请使用 `ask --rescue`。
-- 不会修复 LiteMiyu 自己的配置：应急模式下 AI 的工具同样不能读写 LiteMiyu 的数据目录。配置文件坏了的话，自己用编辑器修改，或者把它改名之后重新运行 `litemiyu` 走一遍首次引导。
+- 不会自动修复 LiteMiyu 自己的配置。配置文件坏了的话，可以让 AI 用 `view`、`apply_patch` 修改它，或者自己用编辑器修改，也可以把它改名之后重新运行 `litemiyu` 走一遍首次引导。

@@ -115,7 +115,7 @@ impl Renderer<'_> {
             .iter()
             .any(|c| matches!(c, Container::Details));
         let lead = if inside { self.lead(false) } else { Vec::new() };
-        self.out.push(MdLine {
+        self.put(MdLine {
             lead,
             folded: Folded::default(),
             copy: true,

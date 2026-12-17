@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: "Write a new LiteMiyu skill or change one. Use when asked to make, write or improve a skill (写技能、做个技能)."
+description: "Write a new LiteMiyu skill or change one."
 metadata:
   display_name: Write a skill
   display_name_zh: 写技能
@@ -21,7 +21,16 @@ Write the skill folder into `{skills}`:
 └── SKILL.md      # plus any reference files the body points to
 ```
 
-The skill shows up from the next session. To change it later, edit the files there.
+Make the files with the shell, for example:
+
+```sh
+mkdir -p "{skills}/take-notes"
+cat > "{skills}/take-notes/SKILL.md" <<'EOF'
+(the head and the body)
+EOF
+```
+
+The skill shows up from the next session. To change it later, read the file with `cat` and change it with `"$LITEMIYU_BIN" tool apply_patch`.
 
 ## The head
 

@@ -1,36 +1,28 @@
 //! 文件工具认的别的写法（2026-11-27 帮手五十三）：`write` 写 `path`，`edit` 写别名、顶层写一处、写成字的布尔。工具跑以前规整成
 //! 标准写法，界面也照规整过的参数画：那一步的标题有文件名和 `+N -N`，点开看得到差异，侧边栏「文件修改」的行数对。
+//!
+//! CT-3a 起模型没有原生的 `write`、`edit`：这里打开改前的程序照这几种写法跑出来的会话（`old_files.rs` 的 [`SHAPES`]），验旧会话
+//! 里的这几步照原样显示。工具本身规整参数、真改文件的那一半随原生的 `write`、`edit` 一起去掉（CT-3b）。
 
-use crate::replies::{calls, says};
-use crate::support::{DONE, Session, served};
+use crate::cli::{Home, serve};
+use crate::old_files::SHAPES;
+use crate::support::{DONE, Options, Session};
 
 /// 侧边栏从第几列起（160 列宽、侧边栏 38 列）。
 const SIDE: u16 = 160 - 38;
 
 #[test]
 fn edits_and_writes_in_other_shapes_show_their_diff_and_counts() {
-    let server = served(vec![
-        calls(
-            "write",
-            r#"{"path":"plan.md","content":"第一步\n第二步\n第三步\n"}"#,
-        ),
-        calls(
-            "edit",
-            r#"{"filePath":"plan.md","old_string":"第二步\n","new_string":"第二步：量一下\n再核对\n","replace_all":"false"}"#,
-        ),
-        says(&["改好了。"]),
-    ]);
-    let session = Session::start(&server.base_url, &[]);
-    session.wait_for("❯", "输入框");
-    session.type_text("写个计划再改细");
-    session.press_enter();
+    let server = serve(vec![]);
+    let home = Home::new(Some(&server.base_url));
+    SHAPES.place(&home);
+    let session = Session::spawn_at(
+        (home.data.clone(), home.home.clone(), home.work.clone()),
+        &["-s", SHAPES.id],
+        &Options::default(),
+    );
     session.wait_for("改好了。", "答完");
     session.wait_for(DONE, "这一轮结束");
-    assert_eq!(
-        std::fs::read_to_string(session.work().join("plan.md")).expect("写出来了"),
-        "第一步\n第二步：量一下\n再核对\n第三步\n",
-        "写成字的 false 还原了，文件真改了"
-    );
     // 侧边栏：写入 3 行、编辑加 2 删 1。
     session.wait_until("侧边栏列出改过的文件", |s| {
         let side = s.columns(SIDE, 38);

@@ -1,1 +1,1 @@
-"{session}" matches more than one session. Use the full id.
+"{session}" matches more than one session.

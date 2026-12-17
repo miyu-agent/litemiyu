@@ -8,9 +8,7 @@
 //! 读字表、状态文件用的结构不再派生：每一个手写 [`FromJson`]，规矩同 serde 派生出来的（缺了 `Option` 的格当 `None`、带
 //! `#[serde(default)]` 的当默认，别的缺了报错；不认得的格默认不管，原来写了 `deny_unknown_fields` 的报错）。
 
-// 照 `serde_json` 的接口留全：有几样（`to_string`、`is_*` 等）现在只有测试在用。
-#![allow(dead_code, unused_imports, unused_macros)]
-
+#[cfg(test)]
 mod macros;
 mod text;
 mod value;
@@ -21,8 +19,8 @@ mod tests;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
+#[cfg(test)]
 pub(crate) use macros::{json, json_array, json_object, json_value};
-pub use text::quote;
 pub use value::{Number, Value};
 
 /// 对象：照键的字典序（同 `serde_json` 不开 `preserve_order`）。
@@ -77,15 +75,6 @@ pub fn to_string<T: ToJson + ?Sized>(value: &T) -> Result<String, Error> {
 /// 写成紧凑的 JSON，接在 `out` 后面（同 [`to_string`]，不另分配：调的一方可以一直用同一块）。
 pub fn write_into(value: &Value, out: &mut String) {
     text::write(value, out);
-}
-
-/// 换成一棵树（同 `serde_json::to_value`）。
-///
-/// # Errors
-///
-/// 不会出错（同 [`to_string`]）。
-pub fn to_value<T: ToJson + ?Sized>(value: &T) -> Result<Value, Error> {
-    Ok(value.to_json())
 }
 
 /// 能从一棵 JSON 读出来的（替 `serde::Deserialize`）。

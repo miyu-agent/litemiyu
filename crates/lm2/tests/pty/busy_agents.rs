@@ -34,7 +34,7 @@ fn spawn_call(id: &str) -> String {
                 "index": 0,
                 "id": id,
                 "type": "function",
-                "function": { "name": "subagent", "arguments": arguments }
+                "function": { "name": "shell", "arguments": crate::replies::agent_shell(&arguments) }
             }]
         }, "finish_reason": null }]
     });

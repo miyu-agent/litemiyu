@@ -37,8 +37,8 @@ while IFS= read -r line; do
 done
 "#;
 
-/// 起服务进程的测试一个一个跑：[`stop_all`] 收的是整个进程里连着的服务，并着跑会收掉别的测试的。
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// 起服务进程的测试一个一个跑：[`stop_all`] 收的是整个进程里连着的服务，并着跑会收掉别的测试的（`turn/inner_tests.rs` 也拿它）。
+pub(crate) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// 一个临时的数据目录，用完删掉。拿着 [`SERIAL`]。
 pub(super) struct Home {
@@ -389,7 +389,7 @@ fn handed_servers_come_after_the_configured_ones_and_lose_to_the_same_name() {
     );
 }
 
-/// 回合开始换上的请求开头、结尾：没有服务的一字不变；有的工具照名字排进去，说明接在系统提示最后。
+/// 回合开始换上的请求开头、结尾：没有服务的一字不变；有的工具照名字排进去，系统提示不变，说明交给回合开始的事实（SY-1）。
 #[test]
 fn the_request_carries_the_tools_and_the_instructions() {
     let home = Home::new("conn");
@@ -410,12 +410,15 @@ fn the_request_carries_the_tools_and_the_instructions() {
     let servers = conn.mcp_servers().unwrap();
     until("列完了", || !servers.face().specs.is_empty());
     conn.refresh_mcp();
-    let (system, tools) = conn.ends_for_tests();
-    assert!(
-        system.starts_with(&plain.0)
-            && system.ends_with(
-                "\n\n<mcp-instructions server=\"probe\">\nUse echo politely.\n</mcp-instructions>"
-            )
+    let (system, request) = conn.ends_for_tests();
+    // CT-3：MCP 服务的工具不进请求的工具说明（请求里照旧只有原生的几件），只经命令用：在允许用的那一份里。
+    assert_eq!(request, plain.1);
+    let tools = conn.listed_for_tests();
+    // SY-1：说明不进系统提示，回合开始作为事实交（`Conn::mcp_blocks`，`prompt/facts.rs`）。
+    assert_eq!(system, plain.0);
+    assert_eq!(
+        conn.mcp_blocks(),
+        ["<mcp-instructions server=\"probe\">\nUse echo politely.\n</mcp-instructions>"]
     );
     let order: Vec<String> = json::J::parse(tools.as_bytes())
         .unwrap()
@@ -426,7 +429,7 @@ fn the_request_carries_the_tools_and_the_instructions() {
         .collect();
     let at = |name: &str| order.iter().position(|n| n == name).unwrap();
     assert!(
-        at("jobs") < at("mcp__probe__die") && at("mcp__probe__slow") < at("read"),
+        at("jobs") < at("mcp__probe__die") && at("mcp__probe__slow") < at("send_message"),
         "{order:?}"
     );
     assert!(tools.contains(r#"{"type":"function","function":{"name":"mcp__probe__echo","description":"Says it back.","parameters":{"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"}}}"#));

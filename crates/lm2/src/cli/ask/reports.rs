@@ -85,11 +85,16 @@ impl Reports {
         &mut self,
         (cancel, deadline): (&Cancel, Option<Instant>),
         output: &mut dyn Output,
+        serve: &mut dyn FnMut(),
     ) -> Next {
         loop {
+            // 经通道排着的调用（CT-1，后台命令里发起的）：每一圈办掉。
+            serve();
             // 先看还有几条在跑、再收交来的：看到 0 的时候回报都已经交过来了（`Jobs::running`），收完了就没有漏下的；先收再看的，
             // 中间刚结束的那一条的回报会落在收完以后、看到 0 以前，叫醒她的那一条就丢了。
-            let running = self.jobs.running();
+            // 定了下一次醒来的子代理（CT-4c）也接着等：到点它自己接着做，最后那一份回报叫醒她。
+            let scheduled = self.jobs.agents_scheduled();
+            let running = self.jobs.running() + scheduled;
             self.during(None, output);
             if let Some(&first) = self.woke.first() {
                 self.woke.clear();
@@ -99,8 +104,8 @@ impl Reports {
                 return Next::Done;
             }
             if !std::mem::replace(&mut self.waited, true) {
-                let agents = self.jobs.agents_running();
-                output.waiting(agents, running - agents);
+                let agents = self.jobs.agents_running() + scheduled;
+                output.waiting(agents, running.saturating_sub(agents));
             }
             if cancel.is_cancelled() {
                 return Next::Stopped(End::Interrupted);

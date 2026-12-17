@@ -90,6 +90,8 @@ pub struct Servers {
     current: Mutex<Vec<(String, usize, String)>>,
     /// 工具过了上限没收全、还没提示的服务（[`Servers::untold`]）。
     untold: Mutex<Vec<String>>,
+    /// 上一次 [`Servers::face`] 时有开着的服务还没列出工具（CT-7d）：它后来列完了，[`Servers::settle`] 也要叫调的一方换一次。
+    blind: std::sync::atomic::AtomicBool,
 }
 
 /// 读服务时可以改的几样（测试用短的）。
@@ -108,6 +110,9 @@ impl Default for Options {
         }
     }
 }
+
+/// [`Servers::settle`] 等别人正在起的服务最多等多久。
+const SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl Servers {
     /// 照 `paths` 那一处的配置文件读：开关关掉的不要，缓存对得上的照缓存先有一份工具。`handed` 是调的一方另交进来的
@@ -170,6 +175,7 @@ impl Servers {
             problems,
             current: Mutex::new(Vec::new()),
             untold: Mutex::new(Vec::new()),
+            blind: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -215,6 +221,21 @@ impl Servers {
         }
     }
 
+    /// 还没列出工具的服务（回合开始时还在后台起）等它起完、列完（CT-4：`tool list`、调一件这时还没有的 MCP 命令时现查，刚配好的
+    /// 服务头一轮也用得上）：别人正在起的最多等 [`SETTLE`]，`stop` 交回真的不等了。交回有没有这样的服务；上一次交出工具面时还
+    /// 没列出工具、这时已经列完了的服务也算（CT-7d：回合当中列完的，这一轮就要换上）。
+    #[optimize(size)]
+    pub fn settle(&self, stop: failed::Stop<'_>) -> bool {
+        let mut waited = self.blind.load(std::sync::atomic::Ordering::SeqCst);
+        for server in &self.servers {
+            if !server.listing().known {
+                waited = true;
+                drop(server.client_by(stop, Some(std::time::Instant::now() + SETTLE)));
+            }
+        }
+        waited
+    }
+
     /// 这时连着的服务名（有进程、有连接），照配置的先后。
     #[optimize(size)]
     pub fn live(&self) -> Vec<String> {
@@ -236,6 +257,7 @@ impl Servers {
         let mut blocks: Vec<(&str, String)> = Vec::new();
         // 几个服务合起来交给模型的工具最多 [`limits::MOST_ALL_BYTES`]，照配置的先后，后面放不下的不交（审计 L-6）。
         let mut room = limits::MOST_ALL_BYTES;
+        let mut blind = false;
         for (at, server) in self.servers.iter().enumerate() {
             if !config::switched_on(&doc, &server.config.feature_id()) {
                 continue;
@@ -248,6 +270,7 @@ impl Servers {
                     .spawn(move || server.relist(&client));
             }
             let listing = server.listing();
+            blind |= !listing.known;
             let mut specs = spec::specs(server.name(), &listing.tools);
             let fits = specs
                 .iter()
@@ -286,6 +309,7 @@ impl Servers {
         blocks.sort_by(|a, b| a.0.cmp(b.0));
         face.blocks = blocks.into_iter().map(|(_, block)| block).collect();
         *self.current.lock().unwrap_or_else(PoisonError::into_inner) = current;
+        self.blind.store(blind, std::sync::atomic::Ordering::SeqCst);
         face
     }
 
@@ -353,7 +377,7 @@ impl Servers {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_changes;
 #[cfg(test)]

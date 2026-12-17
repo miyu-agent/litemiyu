@@ -3,10 +3,9 @@
 //! （测试里 `Ui::serve` 照编号挑那一份事件）。
 
 use crate::term::event::KeyCode;
-use lm_kernel::kernel::event::Event;
 
 use super::live::{back_down, one_more, steady};
-use super::{Ui, both, replayed, session};
+use super::{Event, Ui, both, replayed, session};
 use crate::core::{Push, Update};
 
 const CHILD: &str = "01a1d25e-0c1d-7a3a-b0c2-5d8e0f7a1b2c";

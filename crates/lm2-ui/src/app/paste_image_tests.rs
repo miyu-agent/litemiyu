@@ -102,29 +102,6 @@ fn rescue_mode_keeps_the_screenshot_in_memory() {
     assert_eq!(&bytes[..], png(800, 600, 32));
 }
 
-/// 抽屉里正在写字时（2026-11-28）：截图收进写字的那一处、从 1 编号，输入框不动；交给引擎的样子同说一句话附的图。
-#[test]
-fn a_screenshot_pasted_while_answering_goes_into_the_drawer() {
-    let mut app = app(Staging::in_memory());
-    let asked = crate::json::json!({"call_id": "c1", "questions": [{"question": "哪里？"}]});
-    let asked: crate::drawer::Asked = crate::json::from_value(asked).unwrap();
-    app.talk
-        .drawers
-        .push(crate::drawer::Drawer::question(asked));
-    let enter = crate::term::event::KeyEvent::new(
-        crate::term::event::KeyCode::Enter,
-        crate::term::event::KeyModifiers::NONE,
-    );
-    app.drawer_key(enter);
-    app.paste_image(crate::clipboard::Pasted::Bytes(png(800, 600, 32)));
-    app.renumber_images();
-    let drawer = app.talk.drawers.current.as_ref().unwrap();
-    assert_eq!(drawer.typed[0], "[图片 1]");
-    assert!(app.typing.input.editor.is_empty(), "输入框不动");
-    let images = app.attachments(drawer.typed[0].images());
-    assert!(matches!(&images[0].source, AttachSource::Held(b) if b[..] == png(800, 600, 32)[..]));
-}
-
 #[test]
 fn what_cannot_be_pasted_says_why() {
     let mut app = app(Staging::in_memory());
@@ -247,26 +224,6 @@ fn a_wide_screenshot_is_refused_with_both_limits_and_one_at_the_limit_is_taken_a
     );
     std::fs::remove_dir_all(&dir).unwrap_or_default();
     std::fs::remove_dir_all(&cache).unwrap_or_default();
-}
-
-/// 回答提问时贴的超了上限的截图（PX-1）：同样不收、说那一句，抽屉里写字的那一处不动。
-#[test]
-fn a_wide_screenshot_pasted_while_answering_is_refused_too() {
-    let mut app = app(Staging::in_memory());
-    let asked = crate::json::json!({"call_id": "c1", "questions": [{"question": "哪里？"}]});
-    let asked: crate::drawer::Asked = crate::json::from_value(asked).unwrap();
-    app.talk
-        .drawers
-        .push(crate::drawer::Drawer::question(asked));
-    let enter = crate::term::event::KeyEvent::new(
-        crate::term::event::KeyCode::Enter,
-        crate::term::event::KeyModifiers::NONE,
-    );
-    app.drawer_key(enter);
-    app.paste_image(crate::clipboard::Pasted::Bytes(png(10, 2001, 0)));
-    assert_eq!(notice(&app).as_deref(), Some(OVER));
-    let drawer = app.talk.drawers.current.as_ref().unwrap();
-    assert_eq!(drawer.typed[0], "", "抽屉里一块都没收");
 }
 
 /// shell 集成里的 `Ctrl+V`（SP-1 走的同一段，`App::paste_shell`）：超了上限的什么都不插、交回那一句；不超的收成块，暂存的字节

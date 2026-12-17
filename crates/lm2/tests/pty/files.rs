@@ -1,47 +1,42 @@
 //! 改过的文件（`ui/sidebar/files.rs`、`app/files_page.rs`）：她写了一个文件、改了它，侧边栏多一段「文件修改」，一个文件
 //! 一行写加减的行数；点一行整屏看差异、右边完整的列表，`Esc` 回会话。没有侧边栏的窄窗口用 `/files` 开，列表在上面。
+//!
+//! CT-3a 起模型没有原生的 `write`、`edit`（改文件走 shell 里的 `litemiyu tool apply_patch`，界面认它归 CT-5）：这里打开改前的
+//! 程序留下的那个会话（`old_files.rs` 的 [`FILES`]，头一轮 `write` 写 `plan.md`，第二轮 `edit` 改它一行），验它照原样显示。
 
-use crate::replies::{calls, says};
-use crate::support::{Options, Session, served};
+use crate::cli::{Home, serve};
+use crate::old_files::FILES;
+use crate::support::{Options, Session};
 
 /// 侧边栏从第几列起（160 列宽、侧边栏 38 列）。
 const SIDE: u16 = 160 - 38;
 
-/// 两轮：头一轮写 `plan.md`（3 行），第二轮改它一行。
-fn two_turns() -> Vec<String> {
-    vec![
-        calls(
-            "write",
-            r#"{"file_path":"plan.md","content":"第一步\n第二步\n第三步\n"}"#,
-        ),
-        says(&["写好了。"]),
-        calls(
-            "edit",
-            r#"{"file_path":"plan.md","edits":[{"old_string":"第二步\n","new_string":"第二步：量一下\n再核对\n"}]}"#,
-        ),
-        says(&["改好了。"]),
-    ]
-}
-
-fn talk(session: &Session) {
-    session.wait_for("❯", "输入框");
-    session.type_text("写个计划");
-    session.press_enter();
-    session.wait_for("写好了。", "头一轮答完");
-    session.type_text("第二步写细一点");
-    session.press_enter();
-    session.wait_for("改好了。", "第二轮答完");
+/// 放好旧会话、打开它，等两轮都显示出来。`home` 要活得比窗口久。
+fn reopen(home: &Home, options: &Options) -> Session {
+    FILES.place(home);
+    let session = Session::spawn_at(
+        (home.data.clone(), home.home.clone(), home.work.clone()),
+        &["-s", FILES.id],
+        options,
+    );
+    session.wait_for("写好了。", "头一轮显示出来了");
+    session.wait_for("改好了。", "第二轮显示出来了");
+    session
 }
 
 #[test]
 fn the_sidebar_lists_changed_files_and_a_click_opens_the_diff_page() {
-    let server = served(two_turns());
-    let session = Session::start(&server.base_url, &[]);
-    talk(&session);
+    let server = serve(vec![]);
+    let home = Home::new(Some(&server.base_url));
+    let session = reopen(&home, &Options::default());
     // 侧边栏：跳转消息下面一段「文件修改」，一个文件一行，写入 3 行、编辑加 2 删 1。
+    // 打开旧会话时最近会话那一段是后读出来的：等它也画出来再看先后。
     session.wait_until("侧边栏列出改过的文件", |s| {
         let side = s.columns(SIDE, 38);
-        side.contains("文件修改") && side.contains("plan.md") && side.contains("+5 -1")
+        side.contains("文件修改")
+            && side.contains("plan.md")
+            && side.contains("+5 -1")
+            && side.contains("最近会话")
     });
     let side = session.columns(SIDE, 38);
     let at = |word: &str| {
@@ -51,11 +46,6 @@ fn the_sidebar_lists_changed_files_and_a_click_opens_the_diff_page() {
     assert!(at("跳转消息") < at("文件修改"), "在跳转消息下面：\n{side}");
     assert!(at("文件修改") < at("最近会话"), "在最近会话上面：\n{side}");
     assert!(!side.contains("循环"), "侧边栏没有循环那一段：\n{side}");
-    assert_eq!(
-        std::fs::read_to_string(session.work().join("plan.md")).expect("写出来了"),
-        "第一步\n第二步：量一下\n再核对\n第三步\n",
-        "文件真改了"
-    );
     // 点那一行：整屏的「文件修改」页，左边两处改动照先后、中间一道细线，右边完整的列表，最下面按键提示。
     let row = session.row_of(SIDE, "plan.md").expect("侧边栏里那一行");
     session.click(SIDE + 4, row);
@@ -100,14 +90,14 @@ fn the_sidebar_lists_changed_files_and_a_click_opens_the_diff_page() {
 
 #[test]
 fn a_narrow_window_opens_the_page_with_the_files_command() {
-    let server = served(two_turns());
+    let server = serve(vec![]);
+    let home = Home::new(Some(&server.base_url));
     let options = Options {
         cols: Some(90),
         rows: Some(30),
         ..Options::default()
     };
-    let session = Session::start_with(&server.base_url, &[], &options);
-    talk(&session);
+    let session = reopen(&home, &options);
     assert!(
         !session.screen().contains("文件修改"),
         "窄窗口没有侧边栏：\n{}",
@@ -138,7 +128,7 @@ fn a_narrow_window_opens_the_page_with_the_files_command() {
 
 #[test]
 fn files_without_any_change_says_so() {
-    let server = served(vec![says(&["好的。"])]);
+    let server = crate::support::served(vec![crate::replies::says(&["好的。"])]);
     let session = Session::start(&server.base_url, &[]);
     session.wait_for("❯", "输入框");
     session.type_text("你好");

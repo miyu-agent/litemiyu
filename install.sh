@@ -22,9 +22,8 @@
 #   会变成 root 的。所以用 sudo 卸载时只删除 /usr/local 里的程序，各个用户的配置、数据和 shell 集成留给那个用户自己删；
 #   直接以 root 登录的（没有 SUDO_USER），卸载、purge 照常处理 root 自己的配置、数据和 shell 集成。
 # 装完以后真的运行一次装好的程序（--version），运行不了的算安装失败。
-# 发行包里程序旁边带着技能（skills/<名字>/，现在只有联网搜索 web，WS-2b）：程序照自己的真实位置认它，脚本不往任何家目录里装。
-#   解开放好以后，把 SKILL.md 里的 {dir} 换成那个技能文件夹在这台机器上的绝对路径（正文照它写脚本的路径）；更新时跟着新的
-#   版本目录一起换，卸载时跟着程序一起删。AUR、Homebrew 的包自己放好、换好（PKGBUILD、配方）。
+# 发行包里程序旁边带着随程序装的工具（tools/<名字>，现在只有联网的 web，CT-10）：程序照自己的真实位置认它，脚本不往任何家目录里装，
+#   也不改它；更新时跟着新的版本目录一起换，卸载时跟着程序一起删。AUR、Homebrew 的包自己放好（PKGBUILD、配方）。
 # 环境变量 LITEMIYU_BIN_DIR、LITEMIYU_LIB_DIR 可以更换这两个位置（普通用户是 ~/.local 下的，root 是 /usr/local 下的）；
 # 卸载时要设成和安装时一样。
 #
@@ -835,18 +834,6 @@ add_to_path() {
   fi
 }
 
-# fill_skill_dirs <放技能的目录>：每个技能的 SKILL.md 里的 {dir} 照字面换成那个技能文件夹的真实路径（pwd -P：程序照解开了
-# 符号链接的位置找技能；路径里有什么字都行，不经 sed 的正则）。没有这个目录的（以前的版本）什么都不做。
-fill_skill_dirs() {
-  for f in "$1"/*/SKILL.md; do
-    [ -f "$f" ] || continue
-    d=$(cd "${f%/SKILL.md}" && pwd -P) || return 1
-    LM_DIR="$d" awk '{ out = ""; s = $0
-      while ((i = index(s, "{dir}")) > 0) { out = out substr(s, 1, i - 1) ENVIRON["LM_DIR"]; s = substr(s, i + 5) }
-      print out s }' "$f" >"$f.new" && mv -f "$f.new" "$f" || return 1
-  done
-}
-
 local_install() {
   if [ ! -f "$RECEIPT" ] && other_install; then exit 0; fi
   if [ -e "$BIN_DIR/litemiyu" ] && [ ! -L "$BIN_DIR/litemiyu" ]; then
@@ -924,7 +911,6 @@ $(hint_cmd "版本号没有错的话，请确认这台机器能打开 https://gi
     mkdir -p "$LIB_DIR/releases" "$BIN_DIR" &&
       rm -rf "$LIB_DIR/releases/$name" &&
       mv "$tmp/$name" "$LIB_DIR/releases/$name" &&
-      fill_skill_dirs "$LIB_DIR/releases/$name/skills" &&
       ln -sfn "releases/$name" "$LIB_DIR/current"
   } 2>>"$LOG" || die "没能把程序放进 $(tilde "$LIB_DIR")" "could not put the program into $(tilde "$LIB_DIR")"
   ok

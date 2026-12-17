@@ -88,8 +88,7 @@ macOS 上没有 Linux 那套录轨迹的工具（`order.py` 用的模拟器只�
 - Unix 套接字的路径最多 104 字节：沙箱、`XDG_RUNTIME_DIR` 要短。端到端测试不设 `XDG_RUNTIME_DIR`，程序退到系统的临时目录
   （`/var/folders/…/T/litemiyu-<uid>/`），被 `kill -9` 的窗口的门铃套接字留在那里，测完要删。
 - 剪贴板：程序复制时另交 `pbcopy`、`Ctrl+V` 问 `pbpaste`、`osascript`，都照 `PATH` 找。端到端测试（`support/start.rs`）和
-  `bench/` 起程序的地方（`bench/noclip.py`，经 `pty_run.environment`、`toolcmp.py`、`profiles.py`）在 macOS 上默认
-  在 `PATH` 前面放假的这三个；自己另写的脚本要照样经 `noclip.env`（见 `bench/noclip.py`）。
+  `bench/` 起程序的地方（`bench/noclip.py`，经 `pty_run.environment`、`profiles.py`）在 macOS 上默认在 `PATH` 前面放假的这三个；自己另写的脚本要照样经 `noclip.env`（见 `bench/noclip.py`）。
 
 ## 照 Linux 上录的真用清单排（2026-12-08，MC-1）
 

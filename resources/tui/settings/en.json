@@ -146,6 +146,14 @@
       "MCP",
       "MCP server status, on/off"
     ],
+    "tools_page": [
+      "Tools",
+      "Tools installed with LiteMiyu, on/off"
+    ],
+    "web": [
+      "Web",
+      "Search the web and read web pages"
+    ],
     "empty": [
       "No skills yet",
       "No MCP servers yet"
@@ -249,7 +257,7 @@
     ],
     "name_row": "Name",
     "groups": [
-      "Built-in tools",
+      "Tools",
       "MCP servers",
       "Skills",
       "Injected environment",
@@ -262,9 +270,12 @@
       "Model info",
       "Harness version",
       "Operating system",
-      "User identity"
+      "User identity",
+      "Tool usage guide"
     ],
     "memory": "Memory",
+    "view": "Multimodal",
+    "web": "Web",
     "empty": [
       "No MCP servers yet",
       "No skills yet"
@@ -493,7 +504,7 @@
     "gone": " (gone)",
     "withdrawn": " (no longer offered by the provider)",
     "options": {
-      "": "Inherit default",
+      "": "Default",
       "on": "On",
       "off": "Off",
       "secret": "API key",
@@ -501,7 +512,7 @@
       "text": "Text",
       "image": "Image",
       "pdf": "PDF",
-      "effort_default": "Inherit default",
+      "effort_default": "Default",
       "audio": "Audio",
       "video": "Video"
     },

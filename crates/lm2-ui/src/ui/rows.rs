@@ -142,6 +142,7 @@ pub fn entry_rows(i: usize, entry: &Entry, ctx: &Ctx) -> Vec<Row> {
         (Some(segment), _) => timeline::rows(i, segment, ctx),
         (None, Kind::Reply) => reply_parts(i, entry, ctx)
             .iter()
+            .flat_map(|part| part.iter())
             .map(|r| r.to_row())
             .collect(),
         (None, Kind::User) => super::user_rows::rows(i, entry, ctx),
@@ -156,14 +157,15 @@ pub fn entry_rows(i: usize, entry: &Entry, ctx: &Ctx) -> Vec<Row> {
     }
 }
 
-/// 正文第 `i` 条排成的行，一块或几块：还在流的回答是定下来的几块加后面那一块（`live_rows.rs`），别的一块。
+/// 正文第 `i` 条排成的行，一块或几块：还在流的回答是定下来的几块加后面那一块（`live_rows.rs`），很长的回答流完以后照旧
+/// 是流的时候排好的几块加最后一块（LR-1），别的一块。
 pub fn entry_parts(i: usize, entry: &Entry, ctx: &Ctx) -> Vec<std::rc::Rc<Laid>> {
     if entry.live && entry.segment.is_none() && entry.kind == Kind::Reply {
         return super::live_rows::parts(i, entry, ctx);
     }
     // 流完了的回答：和 Markdown 缓存记着的共用同一份（`md_cache.rs`）。
     if entry.segment.is_none() && entry.kind == Kind::Reply {
-        return vec![reply_parts(i, entry, ctx)];
+        return reply_parts(i, entry, ctx);
     }
     vec![std::rc::Rc::new(Laid::pack(&entry_rows(i, entry, ctx)))]
 }
@@ -207,8 +209,9 @@ fn cache_key(
 pub use super::md_cache::MdCache;
 
 /// 她的回答：按 Markdown 排（蓝图 `tui.md`「她的回答：Markdown」），查缓存。缓存里记的是没悬停时的样子，和按条记着的行
-/// 共用一份；悬停在这一篇的 `<details>` 标题上的，拷一份、只改那几行的样子。
-fn reply_parts(index: usize, entry: &Entry, ctx: &Ctx) -> std::rc::Rc<Laid> {
+/// 共用一份；悬停在这一篇的 `<details>` 标题上的，点中它的那几块拷一份、只改那几行的样子。一般是一块；很长的一篇流完时
+/// 沿用流的时候排好的几块（`live_rows.rs` 的 `settle`）。
+fn reply_parts(index: usize, entry: &Entry, ctx: &Ctx) -> Vec<std::rc::Rc<Laid>> {
     // 流完了：流的时候记着的前一截拿出来，排的条件没变的接上最后一截就是定稿的行，不再整段重排（`live_rows.rs` 的
     // `settle`）；用完放掉。还在流的（内联模式照这里排，`app/inline.rs`）照旧放掉、整段排。
     let live = if entry.live {
@@ -228,12 +231,12 @@ fn reply_parts(index: usize, entry: &Entry, ctx: &Ctx) -> std::rc::Rc<Laid> {
         .md
         .borrow_mut()
         .rows(index, (hash, text.len()), ctx.width, || {
-            if let Some(rows) = super::live_rows::settle(index, entry, ctx, live) {
-                return std::rc::Rc::new(rows);
+            if let Some(parts) = super::live_rows::settle(index, entry, ctx, live) {
+                return parts;
             }
             // 很长的一篇一截截排、装进同一块（审计 L-1）。
             if let Some(rows) = super::live_rows::whole(index, entry, ctx) {
-                return std::rc::Rc::new(rows);
+                return vec![std::rc::Rc::new(rows)];
             }
             let kit = markdown::Kit {
                 languages: ctx.config.languages(),
@@ -243,12 +246,19 @@ fn reply_parts(index: usize, entry: &Entry, ctx: &Ctx) -> std::rc::Rc<Laid> {
                 addresses: ctx.addresses,
             };
             let lines = markdown::render(text, ctx.width, &kit, &entry.details);
-            std::rc::Rc::new(md_laid(index, lines, ctx, false))
+            vec![std::rc::Rc::new(md_laid(index, lines, ctx, false))]
         });
     match ctx.hover {
-        Some(hover @ Target::Details(i, _)) if i == index && rows.any_target(hover) => {
-            std::rc::Rc::new(rows.lit(hover))
-        }
+        Some(hover @ Target::Details(i, _)) if i == index => rows
+            .into_iter()
+            .map(|part| {
+                if part.any_target(hover) {
+                    std::rc::Rc::new(part.lit(hover))
+                } else {
+                    part
+                }
+            })
+            .collect(),
         _ => rows,
     }
 }
@@ -275,21 +285,47 @@ pub(super) fn md_laid(index: usize, lines: Vec<MdLine>, ctx: &Ctx, hover: bool) 
 pub(super) fn md_pack(out: &mut Packer, index: usize, lines: Vec<MdLine>, ctx: &Ctx, hover: bool) {
     #[cfg(test)]
     PACKED_MOST.with(|most| most.set(most.get().max(lines.len())));
-    let indent = Span::raw(ctx.indent.as_str());
-    let slot = ctx.blank_slot();
-    let x = ctx.content_x();
+    let pack = MdPack::new(index, ctx, hover);
     for line in lines {
-        let target = line.details.map(|k| Target::Details(index, k));
-        let lit = hover && target.is_some() && ctx.hover == target;
+        pack.line(out, line);
+    }
+}
+
+/// 一行行把排好的 Markdown 行装进一块（[`md_pack`]；长篇定稿时排出来一行装一行，`live_rows.rs`）：几样每一行都一样的先备好。
+pub(super) struct MdPack<'c, 'a> {
+    index: usize,
+    ctx: &'c Ctx<'a>,
+    hover: bool,
+    indent: Span<'c>,
+    slot: Span<'static>,
+    x: u16,
+}
+
+impl<'c, 'a> MdPack<'c, 'a> {
+    pub(super) fn new(index: usize, ctx: &'c Ctx<'a>, hover: bool) -> Self {
+        Self {
+            index,
+            ctx,
+            hover,
+            indent: Span::raw(ctx.indent.as_str()),
+            slot: ctx.blank_slot(),
+            x: ctx.content_x(),
+        }
+    }
+
+    /// 装一行。
+    pub(super) fn line(&self, out: &mut Packer, line: MdLine) {
+        let target = line.details.map(|k| Target::Details(self.index, k));
+        let lit = self.hover && target.is_some() && self.ctx.hover == target;
         let lead: usize = line.lead.iter().map(Span::width).sum();
         out.push(
-            &[&indent, &slot],
+            &[&self.indent, &self.slot],
             &line.lead,
             &line.folded.spans,
             Tail {
                 target,
                 links: &line.folded.links,
-                content_x: x + u16::try_from(lead).unwrap_or(0),
+                content_x: self.x + u16::try_from(lead).unwrap_or(0),
                 joined: line.folded.joined,
                 copy: line.copy,
                 patch: lit.then(theme::hover),

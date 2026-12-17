@@ -37,8 +37,6 @@ pub(in crate::core::engine) struct Shared {
     pub tally: Tally,
     /// 这时用的模型。
     pub now: Now,
-    /// 会话线程在等人确认、答题的那一次调用（阶段 3，`asking.rs`）。
-    pub waiting: Option<super::super::asking::Waiting>,
     /// 这个会话的循环和挂着的到点继续（阶段 3 P6，`looping.rs`）。
     pub looping: super::super::looping::LoopRun,
     /// 有一次撤回还能恢复（会话线程记的）：到点的循环这一次先搁着。

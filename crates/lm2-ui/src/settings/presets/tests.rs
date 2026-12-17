@@ -176,7 +176,8 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
     // 建好就开它的窗：一开始全开（同 Miyu），光标在名字那一行。
     let (form, pin) = settings.preset_form().expect("窗开着");
     assert_eq!(form.name, "只用命令");
-    assert!(pin.unlisted && pin.features.is_empty());
+    // CT-3（2026-12-14 项目主人定）：设置页不给 shell 的开关，新建的明着写开着；它不列在窗里（也不算「已经没有的」）。
+    assert!(pin.unlisted && pin.features == [("shell".to_owned(), true)].into());
     assert_eq!(cursor(&settings), None);
     assert!(config(&paths).starts_with("# 留着\n[ui]\nlanguage = \"zh\"\n"));
     assert!(
@@ -194,7 +195,7 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
     assert_eq!(
         tools,
         crate::compat::settings::presets::TOOLS,
-        "十二件内置工具都列"
+        "九件工具都列"
     );
     assert!(tree.features.iter().all(|feature| feature.on), "全开");
     let notes = feature(&settings, "skill-notes");
@@ -208,7 +209,7 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
     assert_eq!(grid.cols.len(), 2, "{grid:?}");
     assert_eq!(grid.cols[0][0], Slot::Group(0));
     assert_eq!(
-        grid.cols[0][13..],
+        grid.cols[0][10..],
         [Slot::Blank, Slot::Group(1), Slot::Empty(1)]
     );
     let notes = Slot::Feature(tree.find("skill-notes").unwrap());
@@ -220,7 +221,7 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
             Slot::Feature(tree.find("memory").unwrap())
         ]
     );
-    assert_eq!(tree.tally(0), (12, 12));
+    assert_eq!(tree.tally(0), (9, 9));
     // `Ctrl+A`：都开着，全关；一次存。2026-11-30 起同 Miyu 对整个窗（帮手一百零五）：「注入环境信息」那一组、「记忆」一起关
     // （它们不跟 `unlisted`，各写 `false`）。
     all(&mut settings);
@@ -229,25 +230,39 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
         settings.preset_tree().features.iter().all(|f| !f.on),
         "全关"
     );
-    assert_eq!(settings.preset_tree().tally(FACTS), (0, 7));
+    assert_eq!(settings.preset_tree().tally(FACTS), (0, 8));
     assert_eq!(settings.preset_tree().tally(MEMORY), (0, 1));
     assert!(
         config(&paths).contains("unlisted = \"off\""),
         "{}",
         config(&paths)
     );
+    let (_, pin) = settings.preset_form().expect("窗开着");
+    assert_eq!(
+        pin.features.get("shell"),
+        Some(&true),
+        "全关也明着开着 shell"
+    );
+    assert!(
+        settings
+            .preset_tree()
+            .features
+            .iter()
+            .all(|f| f.id != "shell"),
+        "shell 不列"
+    );
     // 再打开两件：`Tab`、空格各开一件，都是当场存、写它自己的键。
-    go_to(&mut settings, "shell");
+    go_to(&mut settings, "view");
     press(&mut settings, KeyCode::Tab);
     go_to(&mut settings, "jobs");
     press(&mut settings, KeyCode::Char(' '));
     let text = config(&paths);
     assert!(text.contains("unlisted = \"off\""), "{text}");
     // 环境信息、记忆全关写的那几项在前面（2026-11-30 起 `Ctrl+A` 对整个窗）。
-    assert!(text.contains("shell = true\njobs = true\n"), "{text}");
-    assert!(feature(&settings, "shell").on && feature(&settings, "jobs").on);
-    assert!(!feature(&settings, "read").on);
-    assert_eq!(settings.preset_tree().tally(0), (2, 12));
+    assert!(text.contains("view = true\njobs = true\n"), "{text}");
+    assert!(feature(&settings, "view").on && feature(&settings, "jobs").on);
+    assert!(!feature(&settings, "history").on);
+    assert_eq!(settings.preset_tree().tally(0), (2, 9));
     // `Tab` 再按一次关上，`Enter` 也开关。
     press(&mut settings, KeyCode::Tab);
     assert!(!feature(&settings, "jobs").on);
@@ -258,22 +273,22 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
     );
     press(&mut settings, KeyCode::Enter);
     assert!(feature(&settings, "jobs").on);
-    // `h` `l` 换列：左列的 `jobs`（第 6 行）往右是右列同一行的那一项（2026-11-30 起右列是技能、注入环境信息、记忆，同一行是
-    // 「工作目录」），再往左回到左列离得最近的那一项。
+    // `h` `l` 换列：左列的 `jobs`（第 5 行，CT-3b 起工具那一组少了两件）往右是右列同一行的那一项（2026-11-30 起右列是技能、
+    // 注入环境信息、记忆，同一行是「时间」），再往左回到左列离得最近的那一项。
     press(&mut settings, KeyCode::Char('l'));
-    assert_eq!(cursor(&settings).as_deref(), Some("env-workdir"));
+    assert_eq!(cursor(&settings).as_deref(), Some("env-time"));
     press(&mut settings, KeyCode::Char('h'));
     let back = cursor(&settings).expect("在一项上");
     assert_eq!(feature(&settings, &back).group, 0, "回到了内置工具：{back}");
     // 一列最上面那一项再往上：回到名字那一行。
-    go_to(&mut settings, "read");
+    go_to(&mut settings, "view");
     press(&mut settings, KeyCode::Up);
     assert_eq!(cursor(&settings), None);
     // `Ctrl+A`：有没开的，全开；单独写的键都去掉。
     all(&mut settings);
     let text = config(&paths);
     assert!(
-        text.contains("unlisted = \"on\"") && !text.contains("shell =") && !text.contains("jobs ="),
+        text.contains("unlisted = \"on\"") && !text.contains("view =") && !text.contains("jobs ="),
         "{text}"
     );
     assert!(settings.preset_tree().features.iter().all(|f| f.on));
@@ -298,7 +313,7 @@ fn a_new_preset_opens_with_everything_on_and_ctrl_a_tab_space_save_as_they_go() 
     assert!(matches!(settings.view, View::Menu(_)));
 }
 
-const TWO: &str = "[sessions]\ndefault = \"web\"\n\n[presets.web]\nunlisted = \"off\"\n\n[presets.web.features]\nshell = true\nmcp-files = true\nskill-gone = true\nold_tool = false\n\n[presets.loose]\nunlisted = \"on\"\n\n[mcp.files]\ncommand = [\"true\"]\n\n[features]\nmcp-files = false\n";
+const TWO: &str = "[sessions]\ndefault = \"web\"\n\n[presets.web]\nunlisted = \"off\"\n\n[presets.web.features]\nview = true\nmcp-files = true\nskill-gone = true\nold_tool = false\n\n[presets.loose]\nunlisted = \"on\"\n\n[mcp.files]\ncommand = [\"true\"]\n\n[features]\nmcp-files = false\n";
 
 #[test]
 fn the_list_opens_a_window_and_deletes_after_asking_but_does_not_set_the_default() {
@@ -352,7 +367,7 @@ fn the_list_opens_a_window_and_deletes_after_asking_but_does_not_set_the_default
     press(&mut settings, KeyCode::Enter);
     let text = config(&paths);
     assert!(
-        !text.contains("shell") && !text.contains("old_tool"),
+        !text.contains("view") && !text.contains("old_tool"),
         "{text}"
     );
     assert!(!text.contains("default ="), "默认预设回到全部功能：{text}");

@@ -49,7 +49,7 @@ fn commands_run_in_bash_and_the_description_says_so() {
     assert_eq!(out.code, Some(0), "{out:?}");
     let talks = server.talks();
     assert!(
-        talks[0].contains("Execute a command with bash and return its output."),
+        talks[0].contains("Run a shell command. Each call starts in the working directory."),
         "{}",
         talks[0]
     );
@@ -75,8 +75,8 @@ fn the_description_is_required_and_a_bad_timeout_is_refused() {
     assert_eq!(
         got,
         [
-            "Bad arguments: missing field `description` at line 1 column 23.\n",
-            "Bad arguments: invalid type: string \\u0022abc\\u0022, expected u64 at line 1 column 57.\n",
+            "Bad arguments: `description` is required.\n",
+            "Bad arguments: `timeout` takes a non-negative integer; got the string `abc`.\n",
             "ok\n",
         ]
     );
@@ -102,9 +102,7 @@ fn a_working_directory_that_is_gone_is_said_plainly() {
     );
     assert_eq!(
         got[1],
-        format!(
-            "The working directory {gone_text} no longer exists, so no command can run here. The person can switch this session to another working directory.\n"
-        )
+        format!("The working directory {gone_text} no longer exists.\n")
     );
 }
 

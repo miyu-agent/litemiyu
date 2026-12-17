@@ -102,10 +102,10 @@ pub fn offers(choices: &[Choice], reference: &str) -> bool {
         .any(|c| c.reference == reference && c.pickable)
 }
 
-/// 「继承默认设置」那一项的值（会话不自己定，跟着配置；同全屏 `/effort` 的第一行）。
+/// 「默认」那一项的值（会话不自己定，跟着配置；同全屏 `/effort` 的第一行）。
 pub const EFFORT_DEFAULT: &str = "default";
 
-/// 「思考程度」那一项要的：这个模型有哪几档、会话自己定的那一档、给人看的名字（项的名字、「继承默认设置」）。
+/// 「思考程度」那一项要的：这个模型有哪几档、会话自己定的那一档、给人看的名字（项的名字、「默认」）。
 pub struct Effort<'a> {
     pub levels: &'a [String],
     pub chosen: Option<&'a str>,
@@ -113,8 +113,8 @@ pub struct Effort<'a> {
     pub default: &'a str,
 }
 
-/// 「思考程度」一项（`category: thought_level`，规范 v1 的会话配置项）：第一行「继承默认设置」，接着是这个模型的每一档（同全屏
-/// `/effort` 那一框）。会话定的那一档这个模型没有的（换过模型），现在用的照「继承默认设置」显示。模型一档都没有的不列这一项
+/// 「思考程度」一项（`category: thought_level`，规范 v1 的会话配置项）：第一行「默认」，接着是这个模型的每一档（同全屏
+/// `/effort` 那一框）。会话定的那一档这个模型没有的（换过模型），现在用的照「默认」显示。模型一档都没有的不列这一项
 /// （同全屏「这个模型没有可选的思考程度」）。
 pub fn effort_option(effort: &Effort<'_>) -> Option<Value> {
     if effort.levels.is_empty() {

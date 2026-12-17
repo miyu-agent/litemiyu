@@ -104,7 +104,8 @@ pub(super) fn known(doc: &toml::Doc, key: &str) -> bool {
         .any(|(p, _)| p.len() > 2 && p[0] == "providers" && p[1] == key)
 }
 
-/// 档案里 `key` 这一家另带的头（模板写得不对的那一个不带，同旧程序读档案时挑掉），照名字排。
+/// 档案里 `key` 这一家另带的头（模板写得不对的那一个不带，同旧程序读档案时挑掉；出厂的每一条都查得过，测试
+/// `every_profile_header_passes_the_check` 守着），照名字排。配置里手写的（施工 PH-1）不在这里，在 [`super::headers::with_written`] 并进来。
 fn headers_of(doc: &toml::Doc, key: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = doc
         .entries

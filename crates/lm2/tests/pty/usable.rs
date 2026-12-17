@@ -63,6 +63,30 @@ fn a_key_missing_from_the_secrets_file_is_no_usable_model() {
     check_no_model(&text, &[], r#"provider "fake" has no usable key"#);
 }
 
+/// 施工 PH-1（同 Miyu `route_written_headers`）：手写的头引用的密钥、环境变量取不到，同 key 取不到：这一轮以「没有可用的模型」结束，
+/// 原话点名供应商、头和引用，不带值，请求一次都不发。
+#[test]
+fn a_header_secret_missing_is_no_usable_model() {
+    let text = config(
+        "base_url = \"{url}\"\nkey = { env = \"LITEMIYU_TEST_KEY\" }\nheaders = [\"X-Token: Bearer {secret:nope}\"]\n",
+        "fake/m1",
+    );
+    check_no_model(
+        &text,
+        &[],
+        r#"provider "fake" header "X-Token" has no usable {secret:nope}"#,
+    );
+    let text = config(
+        "base_url = \"{url}\"\nkey = { env = \"LITEMIYU_TEST_KEY\" }\nheaders = [\"X-Trace: {env:LM2_UNSET_TRACE}\"]\n",
+        "fake/m1",
+    );
+    check_no_model(
+        &text,
+        &[],
+        r#"provider "fake" header "X-Trace" has no usable {env:LM2_UNSET_TRACE}"#,
+    );
+}
+
 #[test]
 fn a_chat_model_of_a_provider_not_in_the_config_is_no_usable_model() {
     // 档案里认得的编号（`deepseek`）也不照档案的地址发出去：配置里没有这一家。

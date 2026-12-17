@@ -120,10 +120,9 @@ fn the_shipped_tables_name_the_tools_and_fill_their_phrases() {
 
 #[test]
 fn sayings_about_the_program_itself_call_it_litemiyu() {
-    // 说到程序自己的几句（数据目录不让碰、高危命令拒了、配置参考的头一行）写 LiteMiyu，不写 Miyu。
+    // 说到程序自己的几句（数据目录不让碰：OP-1 起只有旧日志里有；高危命令拒了）写 LiteMiyu，不写 Miyu。
     let keys = [
         "core/permissions/forbidden",
-        "core/config/reference-header",
         "software/basesystem/shell/hazard-delete_data_root",
     ];
     for language in ["zh", "en"] {
@@ -196,13 +195,10 @@ fn every_phrase_the_cross_window_tools_say_has_words_in_both_languages() {
 
 /// 内核那一份给人看的说法（`resources/core/human/{zh,en}.json`）每一句都有人用（LM-8，照 LM-3 给命令行字表加的
 /// `every_key_in_both_languages_is_used`）：Miyu 搬来的软件包、扩展、人格、预设、网页那些 LiteMiyu 走不到的句子删了，以后不再留。
-/// 「有人用」照源码（不算测试）里的字串字面量认：写成编号本身、带 `core/` 的完整说法；另认三类拼出来的：
-/// `tool-results/<名字>`（`kernel/tool/texts.rs` 照 `resources/core/tool-results/<名字>.txt` 拼）、`config/layer/<层>`、
-/// `config/applies/<什么时候生效>`（`config/words.rs` 照枚举拼）；英文单数的 `…/one` 照去掉它的那一句算。
-// 1a 关掉：「有人用」照整个仓库 `crates/` 的源码认，旧程序里说这些句子的是旧内核、旧引擎（`config/…` 是读配置报错，
-// `commands/loop-…` 是 `/loop`，`sessions/retitle-failed` 是重起标题），它们不搬；新主干接上读配置报错、循环、重起标题以后
-// （阶段 2 块三、块五、阶段 3）再打开，那时还没人说的句子才算真的没人用。
-#[cfg(any())]
+/// 「有人用」照源码（不算测试）里的字串字面量认：写成编号本身、带 `core/` 的完整说法；另认两类拼出来的：
+/// `tool-results/<名字>`（`kernel/tool/texts.rs` 照 `resources/core/tool-results/<名字>.txt` 拼），和只给旧日志用的那几句被拒、
+/// 跳过的工具结果（日志里记着的键照字表查，`lm2_core::tools::guard::unrun` 认得的）；英文单数的 `…/one` 照去掉它的那一句算。
+/// `tool-results/question-interrupted` 连 `unrun` 也不认，旧日志里有没有拿不准，单列留着（CL-2）。
 #[test]
 fn every_core_saying_is_used() {
     use std::collections::BTreeSet;
@@ -253,14 +249,14 @@ fn every_core_saying_is_used() {
                 let named = literals.contains(base) || literals.contains(&format!("core/{base}"));
                 let built = base
                     .strip_prefix("tool-results/")
-                    .is_some_and(|name| tool_results.contains(name))
-                    || base.starts_with("config/layer/")
-                    || base.starts_with("config/applies/");
-                !(named || built)
+                    .is_some_and(|name| tool_results.contains(name));
+                let old_logs = lm2_core::tools::guard::unrun(&format!("core/{base}")).is_some()
+                    || base == "tool-results/question-interrupted";
+                !(named || built || old_logs)
             })
             .collect();
         assert!(unused.is_empty(), "{code} 里没人用的：{unused:?}");
-        assert!(said.len() > 50, "{code} 读到了：{}", said.len());
+        assert!(said.len() > 20, "{code} 读到了：{}", said.len());
     }
 }
 
@@ -276,7 +272,7 @@ fn every_shipped_tool_has_a_name_people_see() {
         .filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string))
         .collect();
     shipped.sort();
-    assert!(shipped.contains(&"schedule_wakeup".to_string()) && shipped.len() >= 12);
+    assert!(shipped.contains(&"schedule_wakeup".to_string()) && shipped.len() >= 9);
     for language in ["zh", "en"] {
         let human = Human::load(language);
         let unnamed: Vec<&String> = shipped

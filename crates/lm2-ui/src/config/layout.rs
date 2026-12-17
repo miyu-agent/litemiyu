@@ -51,8 +51,6 @@ texts! {
         pub compaction: CompactionMotion,
         /// 按键模式是 Vim（蓝图「按键」表「按键模式」那一行）：会话列表、`/model` 里 `j`、`k` 挪，`/` 才搜；`false` 是方向键。
         pub vim: bool,
-        /// 金额前面写的符号，照币种代码（Miyu `layout.json` 的 `currencies`）；表里没有的币种写在数后面（`1.30 HKD`）。
-        pub currencies: std::collections::HashMap<String, String>,
         /// 输入框和屏幕左右边之间至少留几列。
         pub side_gap: u16,
         /// 正文上面空几行，不贴着屏幕顶。
@@ -77,14 +75,10 @@ texts! {
         pub max_rows: u16,
         /// 两次点击隔多久以内算双击，毫秒。
         pub double_click_ms: u64,
-        /// 按了第一下 `Esc`，多久以内再按一下才打断（抽屉开着时是取消），毫秒。
+        /// 按了第一下 `Esc`，多久以内再按一下才打断，毫秒。
         pub esc_window_ms: u64,
         /// 子代理状态行最多列几个子代理，多的收成「还有 N 个」一行（Miyu `layout.agent_rows`，`ui/agents.rs`）。
         pub agent_rows: usize,
-        /// 抽屉带文字画时可以高过半屏，但屏幕顶上至少留这么多行（蓝图「确认和提问的抽屉」第 2 条）。
-        pub drawer_keep_rows: u16,
-        /// 提问抽屉里选项预览的面板怎么摆（蓝图「确认和提问的抽屉」第 3 条）。
-        pub drawer_preview: crate::ui::PreviewLook,
         /// 输入框左上方的提示停多久，毫秒。
         pub notice_ms: u64,
         /// 最多每多少毫秒画一帧：这中间来的推送攒着，到点一起画（蓝图「每一帧」）。

@@ -197,7 +197,7 @@ impl Session {
         std::fs::create_dir_all(&paths.config).expect("建得了配置那一处");
         let config = format!(
             "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
-             [providers.fake.models.\"m1\"]\n\n[models]\nchat = \"fake/m1\"\n"
+             [providers.fake.models.\"m1\"]\ninputs = [\"text\", \"image\"]\n[models]\nchat = \"fake/m1\"\n"
         );
         std::fs::write(paths.config_file(), config).expect("写得进");
         Session::spawn_in((data, home, work), Some(scratch), args, options)

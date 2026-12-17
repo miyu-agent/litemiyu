@@ -233,6 +233,17 @@ texts! {
         pub to_bottom: String,
         /// 预览放不下时最后一行，`{count}` 是省略了几行。
         pub omitted: String,
+        /// 外层收着时内层调用多于三步，收成一行（CT-5）：改了几个文件、调用了几次，单数、复数各一种，`{count}` 是数。
+        pub inner_files: [String; 2],
+        pub inner_calls: [String; 2],
+        /// `apply_patch` 拆出来的一个文件那一步，标题后面写怎么动的（CT-5）：新建、删掉、改名（`{from}` 是原来的路径）。
+        pub patch_added: String,
+        pub patch_deleted: String,
+        pub patch_moved: String,
+        /// tools 目录里多了、少了一件工具（CT-4）：正文里一行，`{name}` 是名字；点开看是那个文件的位置（CT-9b 起字里不写是哪一级的
+        /// 目录）。
+        pub tool_added: String,
+        pub tool_removed: String,
         /// 人用 `!` 跑命令的字。
         pub shell: Later<ShellTexts>,
         /// 时间线收起那一行的字：界面语言是自动时换成语言表 `auto_summary` 那一种（英文），手动选了哪种照哪种（蓝图「时间线」第 17 条）。

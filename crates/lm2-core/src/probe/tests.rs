@@ -80,6 +80,7 @@ fn target(base: &str, key: Option<&str>) -> Target {
         trial: None,
         chosen: false,
         headers: Vec::new(),
+        written: Vec::new(),
     }
 }
 
@@ -253,4 +254,43 @@ fn a_chosen_model_is_always_asked_and_its_errors_are_told() {
     );
     heard.recv().unwrap();
     assert!(heard.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+/// 施工 PH-1、PH-3：配置里手写的头，没用到 `{model}` 这几格的列模型、发那一句都带（`{session_digest}` 照试连接的种子），用到的
+/// 都不带；档案的头列模型照旧不带、发那一句带。
+#[test]
+fn written_headers_without_request_fields_go_on_the_listing_and_the_sentence() {
+    use crate::models::headers::{resolve, with_written};
+    let listed: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 21\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"m\"}]}";
+    let (base, heard) = serve(vec![Reply::Bytes(listed), Reply::Bytes(SAID_OK)]);
+    let mut asked = target(&base, Some(FAKE));
+    asked.trial = Some(Ok("m-named".to_owned()));
+    asked.chosen = true;
+    let mine = |t: &str| resolve(t, &|_| Some("tok-1".to_owned())).expect("取得到");
+    asked.written = vec![
+        (
+            "X-Relay".to_owned(),
+            mine("Bearer {secret:relay} s_{session_digest}"),
+        ),
+        ("X-Model".to_owned(), mine("{model}")),
+    ];
+    asked.headers = with_written(
+        &[("x-opencode-client".to_owned(), "cli".to_owned())],
+        &asked.written,
+    );
+    run(&asked, Duration::from_secs(10), &|| false).expect("没叫停");
+    let relay = "x-relay: bearer tok-1 s_4892557fffff3dae4165d21094";
+    let listing = heard.recv().unwrap().to_ascii_lowercase();
+    assert!(listing.starts_with("get /v1/models"), "{listing}");
+    assert!(listing.contains(relay), "{listing}");
+    assert!(!listing.contains("x-model"), "{listing}");
+    assert!(
+        !listing.contains("x-opencode-client"),
+        "档案的头列模型不带：{listing}"
+    );
+    let said = heard.recv().unwrap().to_ascii_lowercase();
+    assert!(said.starts_with("post /v1/chat/completions"), "{said}");
+    assert!(said.contains(relay), "{said}");
+    assert!(!said.contains("x-model"), "{said}");
+    assert!(said.contains("x-opencode-client: cli"), "{said}");
 }

@@ -135,10 +135,6 @@ impl App {
         if !area.contains(at) {
             return false;
         }
-        // 抽屉开着：这几行照画（谁在问看得见），点了、滚了都没有反应，免得误点切走（DR-1）。
-        if self.talk.drawers.open() {
-            return true;
-        }
         // 窗口里画了几个子代理：翻一页翻这么多（至少一个）。
         let page = self
             .screen

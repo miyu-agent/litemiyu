@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use crate::replies::{calls, says};
+use crate::replies::{runs, says};
 use crate::support::{Session, served_by};
 
 /// 另一个窗口的会话编号：几个测试各用各的。
@@ -65,7 +65,7 @@ fn answer(body: &str) -> String {
             says(&["发过去了。"])
         } else {
             let to = TO_OPEN.get().expect("先记下另一个窗口的会话");
-            calls(
+            runs(
                 "send_message",
                 &format!(r#"{{"to":"{to}","message":"CI 绿了"}}"#),
             )
@@ -76,7 +76,7 @@ fn answer(body: &str) -> String {
             says(&["等着了。"])
         } else {
             let to = TO_CLOSED.get().expect("先记下另一个窗口的会话");
-            calls(
+            runs(
                 "send_message",
                 &format!(r#"{{"to":"{to}","notify_when_idle":true}}"#),
             )
@@ -85,7 +85,7 @@ fn answer(body: &str) -> String {
     if body.contains("盯住关着的那个窗口") {
         let to = TO_CLOSED_DURING.get().expect("先记下另一个窗口的会话");
         if !tool {
-            return calls(
+            return runs(
                 "send_message",
                 &format!(r#"{{"to":"{to}","notify_when_idle":true}}"#),
             );
@@ -106,7 +106,7 @@ fn answer(body: &str) -> String {
             says(&["等着了。"])
         } else {
             let to = TO_OPEN_AFTER.get().expect("先记下另一个窗口的会话");
-            calls(
+            runs(
                 "send_message",
                 &format!(r#"{{"to":"{to}","notify_when_idle":true}}"#),
             )

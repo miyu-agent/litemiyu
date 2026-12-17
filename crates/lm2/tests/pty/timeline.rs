@@ -1,4 +1,5 @@
-//! 一段带四步工具调用的对话（`read`、`shell`、`edit`、`shell` 各一下，中间夹着回答）在伪终端里跑完，看时间线的样子。
+//! 一段带四步工具调用的对话（`view`、`shell`、在 shell 里打补丁、`shell` 各一下，中间夹着回答；CT-3 前是 `read`、`shell`、
+//! `edit`、`shell`）在伪终端里跑完，看时间线的样子。
 //! 设了 `LITEMIYU_SHOTS` 指一个目录的，把最后的屏幕存进去：带颜色转义的原样一份（`timeline.ansi`）、去掉转义的一份
 //! （`timeline.txt`），给人看时间线的样子。
 
@@ -8,7 +9,7 @@ use crate::support::{Options, Session, served};
 #[test]
 fn four_tools_with_words_between_end_in_one_timeline() {
     let server = served(vec![
-        says_then_calls("先看看笔记。", "read", r#"{"file_path":"notes.txt"}"#),
+        says_then_calls("先看看笔记。", "view", r#"{"path":"notes.txt"}"#),
         says_then_calls(
             "再找找还有哪里写着 TODO。",
             "shell",
@@ -16,8 +17,11 @@ fn four_tools_with_words_between_end_in_one_timeline() {
         ),
         says_then_calls(
             "只有笔记里这一处，改掉。",
-            "edit",
-            r#"{"file_path":"notes.txt","edits":[{"old_string":"TODO: 买牛奶","new_string":"DONE: 买牛奶"}]}"#,
+            "shell",
+            &crate::replies::patch_shell(
+                "*** Begin Patch\n*** Update File: notes.txt\n@@\n 购物清单\n-TODO: 买牛奶\n+DONE: 买牛奶\n*** End Patch\n",
+                "Edit the notes",
+            ),
         ),
         says_then_calls(
             "跑一下看看改好了没有。",
@@ -69,8 +73,8 @@ fn a_running_step_under_the_finished_ones_one_per_line() {
     let server = served(vec![
         says_then_calls(
             "先看看笔记、找找 TODO，再跑一下构建。",
-            "read",
-            r#"{"file_path":"notes.txt"}"#,
+            "view",
+            r#"{"path":"notes.txt"}"#,
         ),
         calls(
             "shell",

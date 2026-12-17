@@ -103,6 +103,7 @@ mod tests {
     /// 字符夹着）排三遍，原来每个词每遍都同步等那个「盘」（3 秒），一共 45 秒；现在只有头一次等。
     #[test]
     fn paths_on_a_hung_disk_do_not_hold_up_the_layout() {
+        let _one = crate::local::hung::one_at_a_time();
         let hung = crate::local::hung::PREFIX;
         let text = (0..5)
             .map(|k| format!("看看（{hung}/b/{k}/日志👍🏽.txt）e\u{301} 这里"))

@@ -260,10 +260,10 @@ pub fn draw(frame: &mut super::Frame, area: Rect, seen: &Seen, screen: &mut Scre
         ..area
     };
     screen.areas.agent_rows = clickable;
-    // 指针停在能点的那几行上：那一行亮一档（Miyu `screen.agents_hover`，第 0 行是空行）。抽屉开着时点不动，也不亮（DR-1）。
+    // 指针停在能点的那几行上：那一行亮一档（Miyu `screen.agents_hover`，第 0 行是空行）。
     let hover = screen
         .pointer
-        .filter(|p| clickable.contains(*p) && !seen.talk.drawers.open())
+        .filter(|p| clickable.contains(*p))
         .map(|p| usize::from(p.y - area.y));
     let lines = lines(
         seen,

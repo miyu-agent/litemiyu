@@ -29,8 +29,8 @@ pub struct Log {
     /// fork 子会话的底子（阶段 3 P1）：父会话的日志文件。前 [`Index::base`] 行照它读，自己的日志只存分叉以后的。
     parent: Option<File>,
     index: Mutex<Index>,
-    /// 这个会话上一次量的技能指纹（阶段 3 的 P10，[`crate::skills::watch`]）：只在内存里，不写进日志。
-    skills: Mutex<Option<crate::skills::watch::Stamp>>,
+    /// 这个会话上一次量的技能指纹（阶段 3 的 P10，[`crate::skills::watch`]）和照它列出来的那一份（SY-1）：只在内存里，不写进日志。
+    skills: Mutex<Option<crate::skills::watch::Seen>>,
 }
 
 /// fork 子会话接着读的父会话日志（[`Log`] 的底子）：父会话的日志文件、读它的前几行。
@@ -429,8 +429,8 @@ impl Log {
         }
     }
 
-    /// 这个会话上一次量的技能指纹（[`crate::skills::watch`]）：回合开始照它看技能变没变。
-    pub fn skills_stamp(&self) -> MutexGuard<'_, Option<crate::skills::watch::Stamp>> {
+    /// 这个会话上一次量的技能指纹（[`crate::skills::watch`]）和照它列出来的那一份：回合开始照它看技能变没变，没变的不再找。
+    pub fn skills_stamp(&self) -> MutexGuard<'_, Option<crate::skills::watch::Seen>> {
         self.skills
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

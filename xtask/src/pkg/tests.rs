@@ -115,21 +115,21 @@ fn each_format_lays_out_the_program_and_the_licenses() {
     assert!(layout(Format::Deb).iter().any(|(path, content, _)| *path
         == "usr/share/doc/litemiyu/copyright"
         && *content == Content::Copyright));
-    // WS-2 起三种包都多了技能 `web` 的三层目录、三个文件（`/usr/share/litemiyu/skills/web/`）。
-    assert_eq!(expected(Format::Pacman).len(), 8 + 6);
-    assert_eq!(expected(Format::Rpm).len(), 4 + 6);
+    // CT-10 起三种包都多了工具 `web` 的两层目录、一个文件（`/usr/share/litemiyu/tools/web`，原来是技能的三层目录、三个文件）。
+    assert_eq!(expected(Format::Pacman).len(), 8 + 3);
+    assert_eq!(expected(Format::Rpm).len(), 4 + 3);
     for format in [Format::Deb, Format::Rpm, Format::Pacman] {
-        let skills: Vec<_> = layout(format)
+        let tools: Vec<_> = layout(format)
             .into_iter()
             .filter_map(|(path, content, mode)| match content {
-                Content::Skill(file) => Some((path, file, mode)),
+                Content::Tool(file) => Some((path, file, mode)),
                 _ => None,
             })
             .collect();
-        assert_eq!(skills.len(), 3, "{format:?}");
-        for (path, file, mode) in skills {
+        assert_eq!(tools.len(), 1, "{format:?}");
+        for (path, file, mode) in tools {
             assert_eq!(path, format!("usr/share/litemiyu/{file}"), "{format:?}");
-            assert_eq!(mode, 0o644, "{format:?} {path}");
+            assert_eq!(mode, 0o755, "{format:?} {path}");
         }
     }
 }
@@ -147,13 +147,10 @@ fn the_deb_listing_is_read_and_compared() {
                    -rw-r--r-- root/root       200 1970-01-01 00:00 ./usr/share/doc/litemiyu/changelog.Debian.gz\n\
                    -rw-r--r-- root/root     35000 1970-01-01 00:00 ./usr/share/doc/litemiyu/copyright\n\
                    drwxr-xr-x root/root         0 1970-01-01 00:00 ./usr/share/litemiyu/\n\
-                   drwxr-xr-x root/root         0 1970-01-01 00:00 ./usr/share/litemiyu/skills/\n\
-                   drwxr-xr-x root/root         0 1970-01-01 00:00 ./usr/share/litemiyu/skills/web/\n\
-                   -rw-r--r-- root/root       421 1970-01-01 00:00 ./usr/share/litemiyu/skills/web/SKILL.md\n\
-                   -rw-r--r-- root/root     15454 1970-01-01 00:00 ./usr/share/litemiyu/skills/web/web-fetch.sh\n\
-                   -rw-r--r-- root/root     15590 1970-01-01 00:00 ./usr/share/litemiyu/skills/web/web-search.sh\n";
+                   drwxr-xr-x root/root         0 1970-01-01 00:00 ./usr/share/litemiyu/tools/\n\
+                   -rwxr-xr-x root/root     18866 1970-01-01 00:00 ./usr/share/litemiyu/tools/web\n";
     let listed = deb_listing(printed).unwrap();
-    assert_eq!(listed.len(), 9 + 6);
+    assert_eq!(listed.len(), 9 + 3);
     assert!(listing_problems(&listed, &expected(Format::Deb)).is_empty());
     let wrong = printed.replace(
         "-rwxr-xr-x root/root   8123456",
@@ -177,11 +174,8 @@ fn the_pacman_listing_is_read_and_extra_or_missing_files_are_reported() {
                    drwxr-xr-x  0 root   root        0 Jan  1  1970 usr/share/licenses/litemiyu/\n\
                    -rw-r--r--  0 root   root    34523 Jan  1  1970 usr/share/licenses/litemiyu/LICENSE\n\
                    drwxr-xr-x  0 root   root        0 Jan  1  1970 usr/share/litemiyu/\n\
-                   drwxr-xr-x  0 root   root        0 Jan  1  1970 usr/share/litemiyu/skills/\n\
-                   drwxr-xr-x  0 root   root        0 Jan  1  1970 usr/share/litemiyu/skills/web/\n\
-                   -rw-r--r--  0 root   root      421 Jan  1  1970 usr/share/litemiyu/skills/web/SKILL.md\n\
-                   -rw-r--r--  0 root   root    15454 Jan  1  1970 usr/share/litemiyu/skills/web/web-fetch.sh\n\
-                   -rw-r--r--  0 root   root    15590 Jan  1  1970 usr/share/litemiyu/skills/web/web-search.sh\n";
+                   drwxr-xr-x  0 root   root        0 Jan  1  1970 usr/share/litemiyu/tools/\n\
+                   -rwxr-xr-x  0 root   root    18866 Jan  1  1970 usr/share/litemiyu/tools/web\n";
     let (dots, listed): (Vec<Entry>, Vec<Entry>) = tar_listing(printed)
         .unwrap()
         .into_iter()
@@ -207,11 +201,8 @@ fn the_rpm_listing_is_read() {
                    -rw-r--r-- root root /usr/share/licenses/litemiyu/LICENSE\n\
                    -rw-r--r-- root root /usr/share/licenses/litemiyu/THIRD-PARTY-LICENSES.txt\n\
                    drwxr-xr-x root root /usr/share/litemiyu\n\
-                   drwxr-xr-x root root /usr/share/litemiyu/skills\n\
-                   drwxr-xr-x root root /usr/share/litemiyu/skills/web\n\
-                   -rw-r--r-- root root /usr/share/litemiyu/skills/web/SKILL.md\n\
-                   -rw-r--r-- root root /usr/share/litemiyu/skills/web/web-fetch.sh\n\
-                   -rw-r--r-- root root /usr/share/litemiyu/skills/web/web-search.sh\n";
+                   drwxr-xr-x root root /usr/share/litemiyu/tools\n\
+                   -rwxr-xr-x root root /usr/share/litemiyu/tools/web\n";
     let listed = rpm_listing(printed).unwrap();
     assert!(listing_problems(&listed, &expected(Format::Rpm)).is_empty());
     let more = format!("{printed}-rw-r--r-- root root /usr/lib/.build-id/ab/cdef\n");
@@ -270,10 +261,9 @@ fn the_rpm_spec_turns_off_stripping_and_automatic_dependencies() {
         "%global _build_id_links none\n",
         "%global __os_install_post %{nil}\n",
         "/usr/share/licenses/litemiyu/THIRD-PARTY-LICENSES.txt\n",
-        "install -D -m 0644 %{_sourcedir}/skills/web/SKILL.md %{buildroot}/usr/share/litemiyu/skills/web/SKILL.md\n",
-        "sed -i 's|{dir}|/usr/share/litemiyu/skills/web|g' %{buildroot}/usr/share/litemiyu/skills/web/SKILL.md\n",
-        "%dir %attr(0755,root,root) /usr/share/litemiyu/skills/web\n",
-        "%attr(0644,root,root) /usr/share/litemiyu/skills/web/web-search.sh\n",
+        "install -D -m 0755 %{_sourcedir}/tools/web %{buildroot}/usr/share/litemiyu/tools/web\n",
+        "%dir %attr(0755,root,root) /usr/share/litemiyu/tools\n",
+        "%attr(0755,root,root) /usr/share/litemiyu/tools/web\n",
     ] {
         assert!(spec.contains(wanted), "{wanted}");
     }
@@ -374,34 +364,20 @@ fn the_copyright_file_carries_the_license_text_verbatim() {
     assert!(text.contains(&format!("License: {}\n", spdx())));
 }
 
-/// WS-2b：三种包里技能的 `SKILL.md` 的 `{dir}` 打包时换成 `/usr/share/litemiyu/skills/web`（程序照 `/usr/bin` 旁边的
-/// `../share/litemiyu/skills` 认它）；两个脚本照原样。
+/// CT-10：三种包里的工具 `web` 照压缩包里的原样放（原来技能的 `SKILL.md` 要换 `{dir}`，现在一个字节都不换）。
 #[test]
-fn the_packaged_skill_names_its_fixed_folder() {
-    let work = crate::root().join(format!("target/pkg-skill-{}", std::process::id()));
+fn the_packaged_tool_is_verbatim() {
+    let work = crate::root().join(format!("target/pkg-tool-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&work));
-    std::fs::create_dir_all(work.join("skills/web")).unwrap();
-    std::fs::write(
-        work.join("skills/web/SKILL.md"),
-        "a sh \"{dir}/x.sh\" b {dir}\n",
-    )
-    .unwrap();
-    std::fs::write(work.join("skills/web/web-search.sh"), "echo {dir}\n").unwrap();
+    std::fs::create_dir_all(work.join("tools")).unwrap();
+    std::fs::write(work.join("tools/web"), "#!/bin/sh\necho {dir} 联网😀\r\n").unwrap();
     let unpacked = Unpacked {
         dir: work.clone(),
         ..unpacked(Arch::X86_64)
     };
     assert_eq!(
-        unpacked
-            .bytes(Content::Skill("skills/web/SKILL.md"))
-            .unwrap(),
-        b"a sh \"/usr/share/litemiyu/skills/web/x.sh\" b /usr/share/litemiyu/skills/web\n"
-    );
-    assert_eq!(
-        unpacked
-            .bytes(Content::Skill("skills/web/web-search.sh"))
-            .unwrap(),
-        b"echo {dir}\n"
+        unpacked.bytes(Content::Tool("tools/web")).unwrap(),
+        "#!/bin/sh\necho {dir} 联网😀\r\n".as_bytes()
     );
     drop(std::fs::remove_dir_all(&work));
 }

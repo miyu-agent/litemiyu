@@ -1,5 +1,5 @@
 //! 工具结果那一条另带的几格（2026-11-27 帮手四十一，从 `record.rs` 拆出来）：交回的图（`images`）怎么写进 OpenAI Chat 的 `content`、
-//! 读出来；这一步读过写过的文件（`files`，[`crate::tools::seen`]）；估用量时 `output` 有几个字节的字。
+//! 读出来；这一步读过写过的文件（`files`，[`crate::tools::Done::files`]）；估用量时 `output` 有几个字节的字。
 
 use std::io::{self, Write};
 
@@ -77,7 +77,8 @@ pub fn tool_images(line: &[u8]) -> io::Result<Vec<crate::drivers::media::Image>>
 /// 一条工具结果记下的、这一步读过写过的文件（`files`，[`tool_with`]）；不是工具结果的、没有的是空的。
 pub fn tool_files(line: &[u8]) -> Vec<(std::path::PathBuf, String)> {
     let mut out = Vec::new();
-    if !is_tool(line) {
+    // 经通道来的内层调用读过、写过的文件同样算模型看过的（CT-1）。
+    if !is_tool(line) && !super::is_inner(line) {
         return out;
     }
     let _ = fields(line, &mut |key, v| {

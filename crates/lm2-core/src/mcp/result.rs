@@ -16,7 +16,7 @@
 
 use super::failed::Failed;
 use super::json::J;
-use crate::tools::{Done, Said};
+use crate::tools::{Done, Said, fill};
 
 /// 文字最多留几个字符（同 Claude Code 给 MCP 结果设的上限）。
 pub(crate) const LIMIT: usize = 100_000;
@@ -42,15 +42,6 @@ const TIMED_OUT: &str = core_text!("tool-results/timed-out.txt");
 const CRASHED: &str = core_text!("tool-results/crashed.txt");
 const CANCELLED: &str = core_text!("tool-results/cancelled-running.txt");
 const UNKNOWN: &str = core_text!("tool-results/unknown.txt");
-
-#[optimize(size)]
-fn fill(template: &str, fields: &[(&str, &str)]) -> String {
-    let mut out = template.to_owned();
-    for (k, v) in fields {
-        out = out.replace(&format!("{{{k}}}"), v);
-    }
-    out
-}
 
 #[optimize(size)]
 fn said(key: &'static str, fields: &[(&'static str, &str)]) -> Option<Said> {

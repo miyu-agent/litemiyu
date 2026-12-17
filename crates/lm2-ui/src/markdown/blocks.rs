@@ -85,7 +85,7 @@ impl Renderer<'_> {
             };
             self.emit(pieces, true);
             self.code_ends
-                .push((self.out.len(), colors.state(), line.is_empty()));
+                .push((self.lines(), colors.state(), line.is_empty()));
         }
         self.frame(line.repeat(room), false);
     }
@@ -97,7 +97,7 @@ impl Renderer<'_> {
             links: Vec::new(),
             joined: false,
         };
-        self.out.push(MdLine {
+        self.put(MdLine {
             lead,
             folded,
             copy: false,

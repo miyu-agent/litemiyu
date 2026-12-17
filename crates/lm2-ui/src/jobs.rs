@@ -5,6 +5,9 @@
 //! 子代理自己又派的子代理（一层层往下，TR-1）另记在 [`Jobs`] 的 `nested` 里：照子会话推来的 `job.started`、`child.reported`
 //! 记（引擎一层层原样交上来，`core/engine/children.rs` 的 `wrap`），状态行照它画成一棵树（`jobs/tree.rs`）。后台面板、底栏的
 //! 按钮只管正在看的会话自己派的，不看它们。
+//!
+//! 子代理的先后（CT-3b，2026-12-14）：照派出它的外层调用排（[`Job::rank`]），不照它连上通道的先后。一次派好几个的，几条命令
+//! 差不多同时起来，谁先连上通道没准，照到的先后排，状态行每次的顺序都可能不一样。
 
 use std::time::{Duration, Instant};
 
@@ -52,6 +55,10 @@ pub struct Job {
     pub activity: Activity,
     /// 后台命令结束了在正文里写的那一行的编号：输出读回来了照它补进点开看的全文（Miyu 照任务编号 `fill_job`）。
     pub note: Option<u64>,
+    /// 起它的那一步的调用编号（[`JobStart::call_id`]）。
+    pub call: String,
+    /// 派它的外层调用是第几个见到的（经通道派的照外层调用，`Jobs::rank`）：子代理照它排，同一个外层调用里的几个照到的先后。
+    pub rank: usize,
 }
 
 impl Job {
@@ -99,6 +106,8 @@ pub struct Jobs {
     all: Vec<Job>,
     /// 子代理自己又派的子代理，一层层往下（TR-1），照收到的先后。
     nested: Vec<Job>,
+    /// 见过的外层调用（哪个会话的、调用编号），照第一次见到的先后（[`Jobs::rank`]）。
+    outers: Vec<(Option<String>, String)>,
 }
 
 impl Jobs {
@@ -108,7 +117,8 @@ impl Jobs {
         if self.all.iter().any(|job| job.id == started.job) {
             return;
         }
-        self.all.push(Job {
+        let rank = self.rank(None, &started.call_id);
+        let job = Job {
             id: started.job.clone(),
             agent: started.agent,
             title,
@@ -119,7 +129,29 @@ impl Jobs {
             ended: None,
             activity: Activity::default(),
             note: None,
-        });
+            call: started.call_id.clone(),
+            rank,
+        };
+        settle(&mut self.all, job);
+    }
+
+    /// `owner` 会话（主会话是 `None`）的调用 `call` 的外层调用是第几个见到的：经通道办的内层调用（[`Door::outer_of`]）照它的
+    /// 外层调用，别的照它自己。后台命令「派出去了」照派的先后到（回合里一步步跑），它里面派的子代理不管多晚连上通道，都排在后面
+    /// 几条命令派的前面；前台命令里派的，命令跑完以前不会有下一步，第一次见到就是它的先后。
+    ///
+    /// [`Door::outer_of`]: lm2_core::door::Door::outer_of
+    fn rank(&mut self, owner: Option<&str>, call: &str) -> usize {
+        let outer = lm2_core::door::Door::outer_of(call).unwrap_or(call);
+        if let Some(at) = self
+            .outers
+            .iter()
+            .position(|(o, c)| o.as_deref() == owner && c == outer)
+        {
+            return at;
+        }
+        self.outers
+            .push((owner.map(str::to_owned), outer.to_owned()));
+        self.outers.len() - 1
     }
 
     /// 后台命令结束了：交回记着的那一条；不认识的是 `None`。用时照 `duration_ms`，没有的照收到的时刻算。
@@ -191,8 +223,6 @@ impl Jobs {
         self.all.iter_mut().find(|job| job.id == id)
     }
 
-    // 阶段 3 的 shell 集成用（`app/inline.rs`）：1a 没人调。
-    #[allow(dead_code)]
     /// 还没结束的任务有几个（后台命令、子代理都算）：shell 集成等它们都报了才算了结（`app/inline.rs`）。
     pub fn pending(&self) -> usize {
         self.all.iter().filter(|job| job.ended.is_none()).count()
@@ -219,10 +249,16 @@ impl Jobs {
 
     /// 子代理自己又派了一个（TR-1）：`parent` 是派它的那个子会话。后台命令不记；同一个编号又来一次的不重记（同 [`Jobs::start`]）。
     pub fn start_nested(&mut self, parent: &str, started: &JobStart, now: Instant) {
-        if !started.agent || self.nested.iter().any(|job| job.id == started.job) {
+        // 后台命令不记，只记下它的外层调用排在第几（它里面派的子代理照它排）。
+        if !started.agent {
+            self.rank(Some(parent), &started.call_id);
             return;
         }
-        self.nested.push(Job {
+        if self.nested.iter().any(|job| job.id == started.job) {
+            return;
+        }
+        let rank = self.rank(Some(parent), &started.call_id);
+        let job = Job {
             id: started.job.clone(),
             agent: true,
             title: started.title.clone(),
@@ -233,7 +269,10 @@ impl Jobs {
             ended: None,
             activity: Activity::default(),
             note: None,
-        });
+            call: started.call_id.clone(),
+            rank,
+        };
+        settle(&mut self.nested, job);
     }
 
     /// 子代理自己派的那个报回来了（TR-1）：记下怎么结束的，它下面还记着在跑的一起结束（[`Jobs::end_below`]）。不认识的不管。
@@ -281,7 +320,7 @@ impl Jobs {
     }
 
     /// 引擎的任务表说子会话 `session` 的子代理在不在跑（SA-1a，[`crate::core::Push::AgentRunning`]）：「运行中」只照它和
-    /// 「派出去了」「报回来了」，不照子会话推来的「一轮开了」猜。又在跑的只认报完了（`done`、`aborted`）的（同引擎
+    /// 「派出去了」「报回来了」，不照子会话推来的「一轮开了」猜。又在跑的只认报回来过（`done`、`waiting`、`scheduled`、`aborted`）的（同引擎
     /// `lm2_core::jobs::Jobs::agent_resumed`），被停掉的不算；不欠回报的那一轮跑完的照完成算，用时照现在。主会话直接派的、
     /// 一层层往下的都一样。
     pub fn running(&mut self, session: &str, running: bool, now: Instant) {
@@ -289,7 +328,14 @@ impl Jobs {
             return;
         };
         match (running, &job.ended) {
-            (true, Some(e)) if e.reason == "done" || e.reason == "aborted" => job.ended = None,
+            (true, Some(e))
+                if matches!(
+                    e.reason.as_str(),
+                    "done" | "waiting" | "scheduled" | "aborted"
+                ) =>
+            {
+                job.ended = None;
+            }
             (false, None) => {
                 job.ended = Some(Ended {
                     reason: "done".to_owned(),
@@ -325,6 +371,18 @@ impl Jobs {
     }
 }
 
+/// 新记的 `job` 放进 `list`：后台命令放在最后；子代理放在排在它后面的第一个子代理前面（[`Job::rank`]），没有的放在最后。
+fn settle(list: &mut Vec<Job>, job: Job) {
+    let at = match job.agent {
+        true => list.iter().position(|j| j.agent && j.rank > job.rank),
+        false => None,
+    };
+    match at {
+        Some(at) => list.insert(at, job),
+        None => list.push(job),
+    }
+}
+
 /// 记着的时刻 `at`（毫秒）在这一次运行的单调钟上是哪一刻：现在减去「现在的墙上时间 − `at`」；没有的、推不动的照 `now`。
 fn since(at: Option<u64>, now: Instant) -> Instant {
     let Some(at) = at else {
@@ -335,142 +393,4 @@ fn since(at: Option<u64>, now: Instant) -> Instant {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::{Duration, Instant};
-
-    use super::{Jobs, PanelItem};
-    use crate::core::{ChildEnd, JobEnd, JobStart};
-
-    fn started(job: &str, agent: bool) -> JobStart {
-        JobStart {
-            call_id: format!("call_{job}"),
-            job: job.into(),
-            agent,
-            title: format!("做 {job}"),
-            session: agent.then(|| format!("s-{job}")),
-            fork: false,
-            at: None,
-        }
-    }
-
-    #[test]
-    fn commands_list_running_first_and_agents_are_found_by_session() {
-        let now = Instant::now();
-        let mut jobs = Jobs::default();
-        jobs.start(&started("j1", false), "sleep 9".into(), now);
-        jobs.start(&started("j2", true), "做 j2".into(), now);
-        jobs.start(&started("j3", false), "make".into(), now);
-        jobs.start(&started("j1", false), "又来一次".into(), now);
-        assert_eq!(jobs.running_commands(), 2);
-        let end = JobEnd {
-            job: "j1".into(),
-            reason: "exited".into(),
-            exit_code: Some(0),
-            signal: None,
-            duration_ms: Some(1500),
-        };
-        let ended = jobs.end(&end, now).expect("认识");
-        assert_eq!(ended.title, "sleep 9", "同一个编号不重记");
-        assert_eq!(
-            ended.ended.as_ref().map(|e| e.took),
-            Some(Duration::from_millis(1500))
-        );
-        let order = jobs.panel_items(false);
-        assert_eq!(
-            order,
-            [PanelItem::Job("j3".into()), PanelItem::Job("j1".into())],
-            "在跑的在前"
-        );
-        assert_eq!(jobs.running_commands(), 1);
-        assert_eq!(jobs.agent("s-j2").map(|j| j.id.as_str()), Some("j2"));
-        let report = ChildEnd {
-            job: "j2".into(),
-            session: "s-j2".into(),
-            reason: "done".into(),
-            text: "好了".into(),
-            at: None,
-        };
-        assert!(jobs.report(&report, now).is_some_and(|j| j.ended.is_some()));
-        assert!(
-            jobs.end(
-                &JobEnd {
-                    job: "j9".into(),
-                    ..end
-                },
-                now
-            )
-            .is_none(),
-            "不认识的"
-        );
-    }
-
-    /// SA-1a：读回的带着派出去的时刻，读秒照它接着算，不从收到的那一刻算起；报回来的照报的时刻算用时。
-    #[test]
-    fn replayed_jobs_count_from_when_they_were_sent() {
-        let now = Instant::now();
-        let mut jobs = Jobs::default();
-        let mut start = started("j1", true);
-        start.at = Some(lm2_core::store::now_ms() - 90_000);
-        jobs.start(&start, "做 j1".into(), now);
-        let took = jobs.by_id("j1").map(|j| j.elapsed(now).as_secs());
-        assert!(took.is_some_and(|s| (89..=91).contains(&s)), "{took:?}");
-        let report = ChildEnd {
-            job: "j1".into(),
-            session: "s-j1".into(),
-            reason: "done".into(),
-            text: String::new(),
-            at: Some(lm2_core::store::now_ms() - 30_000),
-        };
-        let ended = jobs.report(&report, now).and_then(|j| j.ended.clone());
-        let took = ended.map(|e| e.took.as_secs());
-        assert!(took.is_some_and(|s| (59..=61).contains(&s)), "{took:?}");
-        let later = now + Duration::from_secs(600);
-        assert_eq!(
-            jobs.by_id("j1").map(|j| j.elapsed(later).as_secs()),
-            took,
-            "报完了的不再走"
-        );
-    }
-
-    /// SA-1a：「运行中」只照引擎说的（`running`）：报完了的又在跑、不欠回报的那一轮跑完又照完成算；被停掉的不算回来。
-    #[test]
-    fn only_the_engine_says_whether_an_agent_runs_again() {
-        let now = Instant::now();
-        let mut jobs = Jobs::default();
-        jobs.start(&started("j1", true), "做 j1".into(), now);
-        let report = ChildEnd {
-            job: "j1".into(),
-            session: "s-j1".into(),
-            reason: "done".into(),
-            text: String::new(),
-            at: None,
-        };
-        jobs.report(&report, now);
-        jobs.running("s-j1", true, now);
-        assert!(
-            jobs.agent("s-j1").is_some_and(|j| j.ended.is_none()),
-            "又在跑"
-        );
-        jobs.running("s-j1", false, now + Duration::from_secs(3));
-        let ended = jobs.agent("s-j1").and_then(|j| j.ended.clone());
-        assert_eq!(ended.as_ref().map(|e| e.reason.as_str()), Some("done"));
-        assert_eq!(ended.map(|e| e.took), Some(Duration::from_secs(3)));
-        let stopped = ChildEnd {
-            reason: "stopped".into(),
-            ..report
-        };
-        jobs.report(&stopped, now);
-        jobs.running("s-j1", true, now);
-        assert!(
-            jobs.agent("s-j1").is_some_and(|j| j.ended.is_some()),
-            "被停掉的不算回来"
-        );
-        jobs.tokens("s-j1", 500);
-        jobs.tokens("s-j1", 200);
-        assert_eq!(
-            jobs.agent("s-j1").map(|j| j.activity.tokens),
-            Some(500),
-            "少的不要"
-        );
-    }
-}
+mod tests;

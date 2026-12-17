@@ -111,7 +111,8 @@ pub struct Model {
     pub driver: Option<crate::drivers::Driver>,
     /// 配置里这个模型写的能收哪几种输入（`inputs = ["text", "image"]`）；没写的照模型目录。
     pub inputs: Option<Vec<String>>,
-    /// 配置里这个模型写的思考强度有哪几档（`reasoning = [...]`）；没写的照模型目录。
+    /// 配置里这个模型写的思考强度有哪几档（`reasoning = [...]`）；没写的照模型目录，目录也没有、写了 `effort` 的照接口的常见几档
+    /// （[`crate::models::levels`]）。
     pub reasoning: Option<Vec<String>>,
     /// 配置里这个模型默认的思考强度（`effort`）。
     pub effort: Option<String>,
@@ -133,6 +134,9 @@ pub struct Model {
     /// 这一家这时用不上（配置里没有、推不出地址、key 取不到，`setup/usable.rs`）：旧程序的那一句原话。连供应商要的照样备
     /// （[`crate::turn::Conn`]），回合不发请求，照「没有可用的模型」（`no_model`）结束。
     pub unusable: Option<String>,
+    /// 配置里这一家手写的另配的头（`providers.<编号>.headers`，施工 PH-1，[`crate::models::headers::resolved`]）：引用的密钥、
+    /// 环境变量取好了，种子和这一次请求的几格（施工 PH-3）发的时候再填。写错了的整个不收（界面列「已忽略」）。
+    pub headers: Vec<(String, crate::models::headers::Template)>,
     /// 照模型分级的哪一档取的（引用写成 `@flagship` 这类，[`tier_of`]）：会话记的、界面写的是那一档，请求照这一档这时填的模型发。
     pub tier: Option<&'static str>,
 }
@@ -339,6 +343,11 @@ pub fn resolve(paths: &Paths, doc: &toml::Doc, reference: &str) -> Result<Model,
     if unusable.is_none() && key.is_none() && usable::key_is_a_reference(doc, provider) {
         unusable = Some(usable::no_usable_key(provider));
     }
+    // 手写的头里引用的密钥、环境变量照 key 的取法取（施工 PH-1）：取不到的这一家这一次用不上，同 key 取不到。
+    let headers = crate::models::headers::configured(paths, doc, provider).unwrap_or_else(|why| {
+        unusable.get_or_insert(why);
+        Vec::new()
+    });
     let window = match doc.get(&["providers", provider, "models", name, "window"]) {
         Some(toml::Value::Int(w)) => u64::try_from(*w).ok(),
         _ => None,
@@ -398,6 +407,7 @@ pub fn resolve(paths: &Paths, doc: &toml::Doc, reference: &str) -> Result<Model,
             _ => None,
         },
         unusable,
+        headers,
         tier: None,
     })
 }
@@ -411,6 +421,9 @@ fn temperature(value: Option<&toml::Value>) -> Option<f64> {
     };
     (t.is_finite() && (0.0..=2.0).contains(&t)).then_some(t)
 }
+
+#[cfg(test)]
+mod headers_tests;
 
 #[cfg(test)]
 mod tests {

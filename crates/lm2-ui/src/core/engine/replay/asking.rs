@@ -1,15 +1,13 @@
-//! 日志里问人的两种记录（`ask`、`answer`，阶段 3）读回成推送，同看着问、答的时候交的（`engine/asking.rs`）：答了的在答的那一条
-//! 推「问了」（钟拨回问的时刻）和「定了」「答了」，界面照它写「不允许」那一行（旧日志里问过人的确认，2026-12-05 起不再问人
-//! 确认，RM-1）、「你回答了 N 个问题」，等的那一段不算进用时；
-//! 那一步有了结果还没答的（人又说了一句、打断了）什么都不推。补完了还没答的：会话还在等（切回留在后台、还在等人的会话）
-//! 才推「问了」，界面照旧打开抽屉；会话已经停了的不推（那一次调用已经没人等了）。
+//! 日志里问人的两种记录（`ask`、`answer`，阶段 3）读回成推送：答了的在答的那一条推「问了」（钟拨回问的时刻）和「定了」「答了」，
+//! 界面照它写「不允许」那一行（旧日志里问过人的确认，2026-12-05 起不再问人确认，RM-1）、「你回答了 N 个问题」，等的那一段不算进
+//! 用时；那一步有了结果还没答的（人又说了一句、打断了）、到最后还没答的什么都不推。2026-12-14 起模型不再问人（CT-3b 删了
+//! `ask_user`），这两种记录只有旧日志里有：照原样显示，不开抽屉、不能再答。
 
 use lm2_core::record::read::Record;
-use lm2_core::tools::ask_user;
+use lm2_core::record::{ASK_USER, Question, Response};
 
-use super::super::asking::{answered, asked, asked_questions, decided_push};
-use crate::compat::event::Decision;
-use crate::core::Push;
+use crate::compat::event::{self as ev, Decision};
+use crate::core::{Asking, Push};
 
 /// 读到哪了。
 #[derive(Default)]
@@ -23,7 +21,7 @@ pub(super) struct Asks {
 impl Asks {
     /// 一次回答：记下调 `ask_user` 的几次。
     pub fn calls(&mut self, rec: &Record) {
-        let asking = rec.calls.iter().filter(|c| c.name == ask_user::NAME);
+        let asking = rec.calls.iter().filter(|c| c.name == ASK_USER);
         self.calls
             .extend(asking.map(|c| (c.id.clone(), c.args.clone())));
     }
@@ -35,7 +33,7 @@ impl Asks {
                 return;
             };
             let (_, args) = self.calls.swap_remove(at);
-            let Ok(questions) = ask_user::questions(&args) else {
+            let Some(questions) = lm2_core::record::questions(&args) else {
                 return;
             };
             asked_questions(&rec.id, &questions)
@@ -66,12 +64,67 @@ impl Asks {
         self.open.retain(|(open, ..)| open != id);
         self.calls.retain(|(call, _)| call != id);
     }
+}
 
-    /// 补完了还没答的：问的时刻、「问了」那一条。
-    pub fn left(&mut self) -> Vec<(Option<u64>, Push)> {
-        std::mem::take(&mut self.open)
-            .into_iter()
-            .map(|(_, at, push)| (at, push))
-            .collect()
-    }
+/// 要人确认的那一条（`tool.approval_requested`）：只在读旧日志时推（要人确认的那一套 2026-12-05 去掉了，RM-1）。
+fn asked(id: &str, expires: Option<u64>) -> Asking {
+    Asking::Approval(ev::ApprovalRequested {
+        call_id: id.to_owned(),
+        access: "execute".to_owned(),
+        rule: None,
+        detail: None,
+        expires_at: expires
+            .and_then(|ms| i64::try_from(ms).ok())
+            .and_then(crate::time::Timestamp::from_unix_millis),
+    })
+}
+
+/// 确认定了（`tool.approval_decided`）：同 [`asked`]，只在读旧日志时推。
+fn decided_push(id: &str, decision: Decision, reason: Option<String>) -> Asking {
+    Asking::Decided(ev::ApprovalDecided {
+        call_id: id.to_owned(),
+        decision,
+        reason,
+    })
+}
+
+/// 问的几道题（`question.asked`）。
+fn asked_questions(id: &str, questions: &[Question]) -> Asking {
+    let questions = questions
+        .iter()
+        .map(|q| ev::Question {
+            header: q.header.clone(),
+            question: q.question.clone(),
+            options: q
+                .options
+                .iter()
+                .map(|c| ev::Choice {
+                    label: c.label.clone(),
+                    description: c.description.clone(),
+                    preview: c.preview.clone(),
+                })
+                .collect(),
+            multiple: q.multiple,
+        })
+        .collect();
+    Asking::Asked(ev::QuestionAsked {
+        call_id: id.to_owned(),
+        questions,
+    })
+}
+
+/// 答了（`question.answered`）。
+fn answered(id: &str, answers: &[Response]) -> Asking {
+    let answers = answers
+        .iter()
+        .map(|a| ev::Response {
+            picked: a.picked.clone(),
+            text: a.text.clone(),
+            notes: a.notes.clone(),
+        })
+        .collect();
+    Asking::Answered(ev::QuestionAnswered {
+        call_id: id.to_owned(),
+        answers,
+    })
 }

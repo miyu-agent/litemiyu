@@ -17,13 +17,16 @@ SSE 事件、一段两百字节上下地流，开头先停两秒多。程序在�
 几种回答（[`Server`] 照用户那句话里的标记挑，同 `h114` 原型的 `scen.py`）：
 
 - `〔S3〕`：一轮问答，想一百多字、说一百多字（[`short`]）；
-- `〔S4〕`：一轮带工具，`read` 一个文件、`edit` 改一行、`shell` 跑一条 `grep`，再说一句（[`tool`]）；
+- `〔S4〕`：一轮带工具，`view` 看一个文件、经命令（`tool apply_patch`）改一行、`shell` 跑一条 `grep`，再说一句（[`tool`]；
+  2026-12-14 CT-3d 以前是 `read`、`edit` 两件原生工具，CT-3 删了）；
 - `〔S5〕`：等模型：30 秒什么都不回（连响应头都不回），再照 `〔S3〕` 回；
 - `〔S6〕`：一段长回答，想七千字上下、说两千多字，五十秒上下（[`long`]）；
 - 真实用法那一路（`tools/realwalk.py`，2026-12-07 RL-2）另用的几种：`〔RM〕` 说一段带标题、列表、代码块、表格的 Markdown（几百字，
   这四样一定都有，RL-3）；
-  `〔RA〕` 调一次 `ask_user` 问一道题、拿到回答再说一句；`〔RB〕` 起一条后台命令（`shell` 的 `run_in_background`）再说一句；
-  `〔RG〕` 派一个子代理（它的任务带 `〔S3〕`，照一轮问答回），主会话再说一句；`〔RC〕` 调一次配置里假 MCP 服务的工具（RL-3）。
+  `〔RT〕` 先 `tool list` 看有哪些命令，再在前台跑一条 `tool agent` 派一个子代理、等它报回（任务带 `〔S3〕`），再说一句（CT-3d，
+  替掉原来调一次 `ask_user` 问一道题的 `〔RA〕`，CT-3 删了提问）；`〔RB〕` 起一条后台命令（`shell` 的 `run_in_background`）再说一句；
+  `〔RG〕` 在后台跑一条 `tool agent` 派一个子代理（它的任务带 `〔S3〕`，照一轮问答回），主会话再说一句；`〔RC〕` 经命令调一次配置里
+  假 MCP 服务的工具（`tool bench.echo`，RL-3）。CT-3 起除了 `shell`、`view`、`schedule_wakeup` 都只经命令调。
 另外 `GET /api.json` 回模型目录（RL-3）。
 
 只用标准库；HTTPS（`fake_model.certificates` 现造的 CA），听 `fake_model.REMOTE`，只连本机回环。
@@ -45,7 +48,8 @@ MODEL = "deepseek-v4.1-flash"
 FIRST = (1.8, 2.6)
 # 等模型那一种（`〔S5〕`）先停多久。
 WAIT = 30.0
-TAGS = ("S6", "S5", "S4", "RM", "RA", "RB", "RG", "RC", "S3")
+# 次序定了种子（[`Handler`] 里 `TAGS.index`）：`RT` 占着原来 `RA` 的位置。
+TAGS = ("S6", "S5", "S4", "RM", "RT", "RB", "RG", "RC", "S3")
 
 
 def gap(rng):
@@ -195,26 +199,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if tag == "S4" and step < 3:
             final = False
             if step == 0:
-                events = tool(rng, serial, "call_read", "read", {"file_path": os.path.join(owner.project, "src", "main.rs")})
+                events = tool(rng, serial, "call_read", "view", {"path": os.path.join(owner.project, "src", "main.rs")})
             elif step == 1:
                 path = os.path.join(owner.project, "src", "main.rs")
                 with open(path) as f:
                     old, new = ("// marker 1", "// changed 1") if "// marker 1" in f.read() else ("// changed 1", "// marker 1")
-                events = tool(rng, serial, "call_edit", "edit", {"file_path": path, "edits": [{"old_string": old, "new_string": new}]})
+                patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-{old}\n+{new}\n*** End Patch"
+                events = tool(rng, serial, "call_edit", "shell", {"command": fake_model.patch_command(patch), "description": "改一行"})
             else:
                 events = tool(rng, serial, "call_shell", "shell", {"command": "grep -rn fn src | head -n 40", "description": "列出函数"})
-        elif tag in ("RA", "RB", "RG", "RC") and step < 1:
+        elif tag == "RT" and step < 2:
+            final = False
+            if step == 0:
+                events = tool(rng, serial, "call_list", "shell", {"command": fake_model.tool_command("list"), "description": "有哪些命令"})
+            else:
+                events = tool(rng, serial, "call_agent", "shell", {
+                    "command": fake_model.tool_command("agent", "--description", "看一眼", "〔S3〕请看一眼再说一句"), "description": "看一眼"})
+        elif tag in ("RB", "RG", "RC") and step < 1:
             final = False
             if tag == "RC":
-                events = tool(rng, serial, "call_mcp", fake_model.MCP_TOOL, {"text": "你好"})
-            elif tag == "RA":
-                events = tool(rng, serial, "call_ask", "ask_user", {"questions": [{
-                    "question": "用哪种颜色？", "header": "颜色", "options": [{"label": "紫色"}, {"label": "绿色", "description": "浅"}]}]})
+                events = tool(rng, serial, "call_mcp", "shell", {"command": fake_model.tool_command("bench.echo", "--text", "你好"),
+                                                                 "description": "MCP"})
             elif tag == "RB":
                 events = tool(rng, serial, "call_bg", "shell", {"command": "sleep 300", "description": "后台等着",
                                                                 "run_in_background": True})
             else:
-                events = tool(rng, serial, "call_agent", "subagent", {"description": "查一下", "prompt": "〔S3〕请看一眼再说一句"})
+                events = tool(rng, serial, "call_agent", "shell", {
+                    "command": fake_model.tool_command("agent", "--description", "查一下", "〔S3〕请看一眼再说一句"), "description": "查一下",
+                    "run_in_background": True})
         elif tag == "RM":
             # 一段长一点的回答（RL-3）：真模型常回的那几样都有，标题、列表、代码块、表格各一处，再接一段照 [`markdown`] 轮着来的。
             fixed = ("## 小结\n\n" + inline(rng, 80) + "\n\n- " + inline(rng, 20) + "\n- " + inline(rng, 20) + "\n\n"

@@ -276,9 +276,8 @@ pub struct Date {
     d: u32,
 }
 
-// 测试里造日子用（同 jiff 的 `civil::date`）。
-#[allow(dead_code)]
-/// 照年月日造一天（jiff 的 `civil::date`）。
+/// 照年月日造一天（jiff 的 `civil::date`；测试用）。
+#[cfg(test)]
 pub fn date(y: i16, m: i8, d: i8) -> Date {
     Date {
         y: i64::from(y),

@@ -96,7 +96,8 @@ pub struct Info {
 }
 
 impl Info {
-    /// 看得了图：能收的输入里有 `image`。
+    /// 看得了图：能收的输入里有 `image`（测试用）。
+    #[cfg(test)]
     pub fn sees_images(&self) -> bool {
         self.inputs.is_some_and(|inputs| inputs.has("image"))
     }

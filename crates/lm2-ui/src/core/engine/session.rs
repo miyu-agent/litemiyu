@@ -6,6 +6,7 @@
 
 #[cfg(test)]
 mod barrier_tests;
+mod door;
 mod ops;
 mod point;
 mod rest;
@@ -78,6 +79,7 @@ impl Owner {
 
     /// 叫醒自己的通道（阶段 3 P6，`looping.rs`）。
     pub fn with_wake(mut self, wake: super::looping::Slot) -> Owner {
+        self.open_door(&wake);
         self.wake = Some(wake);
         self
     }
@@ -143,6 +145,8 @@ impl Owner {
                     }
                 }
             }
+            // 经通道排着的调用（CT-1）：闲着时办掉（后台命令里发起的）。
+            self.serve_door();
             // 排着、还没被听到的话、会叫醒她的回报：一轮接一轮开，直到都被听到了。在停下的不开。还有交过来、没办完的换模型、换
             // 思考程度的先去办（收件箱里排在后面）：回答进行中换了模型、这一轮说完了才听到的插话，交给换过的模型、前面带模型那一行
             // （同发行版：换了的到回合开始的挂接点才交上，2026-11-28 帮手四十九）。
@@ -162,6 +166,10 @@ impl Owner {
                 for done in barriers.drain(..) {
                     let _ = done.send(());
                 }
+            }
+            // 子代理压着的那一份（CT-21 甲法）：在跑的都没了、也没有叫醒它的，补交。
+            if !waiting && let Some(role) = &self.ctx.role {
+                role.flush(self.waiting());
             }
             // 闲下来了（阶段 3 P6）：撤回还能不能恢复记给到点的循环看；她自己定节奏的没定下一次的结束，欠着的补交。
             self.ctx.shared().undoable = !self.undone.is_empty();
@@ -271,10 +279,9 @@ impl Owner {
             Ok(()) if cancel.is_cancelled() => None,
             Ok(()) => Some({
                 ended = true;
-                let mut gate = super::asking::UiGate::new(Arc::clone(&self.ctx));
                 // 一轮在跑时你又说了一句：在路上的请求还一个字没回的撤掉重发（`live/said.rs` 叫它）。
                 self.conn.set_supersede(self.ctx.shared().supersede.clone());
-                turn::run_gated(
+                turn::run(
                     &mut self.session,
                     &self.conn,
                     &self.ctx.cwd(),
@@ -287,7 +294,6 @@ impl Owner {
                         }
                         relay.event_in(e, &self.conn);
                     },
-                    Some(&mut gate),
                 )
             }),
             Err(message) => Some(turn::Outcome {
@@ -334,7 +340,10 @@ impl Owner {
         relay.end(outcome.as_ref());
         if let Some(role) = &role {
             let end = outcome.as_ref().map_or(turn::End::Interrupted, |o| o.end);
-            role.report_up(end, self.session.jobs().map_or(0, |j| j.agents_running()));
+            // 排着的经通道来的调用先办掉（CT-3）：后台跑的 `tool agent` 这时才派得出去，才算在跑的子代理。
+            self.serve_door();
+            let scheduled = self.ctx.shared().looping.active();
+            role.report_up(end, self.waiting(), scheduled);
         }
         // 闲下来了（阶段 3 P3）：订着等这个会话的各回一封「空了」，带最近那一轮最后一条有字的回答。
         let idle = {
@@ -375,10 +384,11 @@ impl Owner {
         {}
     }
 
-    /// 跑人用 `!` 打的命令，跑完的样子和输出拼成一块落盘（序号是 `seq`），交「跑完了」。
+    /// 跑人用 `!` 打的命令，跑完的样子和输出拼成一块落盘（序号是 `seq`），交「跑完了」。命令里经通道来的调用当场办，结果在那一块
+    /// 落盘以后接着写（那一块的行号是跑以前定的）。
     fn bang(&mut self, command: &str, seq: u64, cancel: &Cancel) -> Result<(), String> {
-        let live = ops::shell_live(&self.ctx.deliver, seq);
-        let ran = bang::run(command, &self.ctx.cwd(), &|| cancel.is_cancelled(), &live);
+        let cwd = self.ctx.cwd();
+        let (ran, held) = self.run_bang(command, (&cwd, seq), cancel);
         let block = bang::block(command, &ran);
         let written = {
             let mut shared = self.ctx.shared();
@@ -390,6 +400,7 @@ impl Owner {
             shared.deferred = shared.deferred.saturating_sub(1);
             self.session.append(&line)
         };
+        lm2_core::turn::inner::flush(&self.session, held);
         written.map_err(|e| format!("session log not written: {e}"))?;
         push(
             &self.ctx.deliver,

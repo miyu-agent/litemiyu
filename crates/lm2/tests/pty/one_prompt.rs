@@ -60,11 +60,23 @@ fn opened_at_prompt(base_url: &str) -> (Session, Session) {
 fn the_opening_prompt_step_writes_the_one_prompt_in_the_big_window() {
     let server = served(vec![says(&["在。"]); 2]);
     let (_first, session) = opened_at_prompt(&server.base_url);
-    session.wait_for("空（不添加任何内容）", "没改过：内置的那一份是空的");
+    // 首次引导开始时写上了那一句（SY-2，原来这里等的是内置的那一份「空（不添加任何内容）」）。
+    session.wait_for("You are a helpful software engineer.", "写好的那一句");
+    let paths = crate::support::paths::Paths::under(session.data());
+    assert_eq!(
+        std::fs::read_to_string(paths.config.join("prompt.md")).expect("开头就写了"),
+        lm2_core::prompt::own::STARTER
+    );
     session.wait_for("下一步 →", "不改的直接下一步");
     session.shot("opening-prompt-arrive-zh");
     session.press_enter();
     session.wait_for("Ctrl+G 外部编辑器", "写几行字的大窗");
+    session.wait_for("You are a helpful software engineer.", "窗里是那一句");
+    // 清空再写自己的（`Ctrl+U`）。
+    session.press(b"\x15");
+    session.wait_until("清空了", |s| {
+        !s.screen().contains("helpful software engineer")
+    });
     session.type_text("你是一个写 Rust 的助手。");
     session.press_enter();
     session.type_text("回答先给结论😀");
@@ -98,7 +110,6 @@ fn the_opening_prompt_step_writes_the_one_prompt_in_the_big_window() {
     session.press(ESC);
     session.wait_until("窗关上", |s| !s.screen().contains("Ctrl+G 外部编辑器"));
     session.wait_for("你是一个写 Rust 的助手。！ 回答", "格子里一行写");
-    let paths = crate::support::paths::Paths::under(session.data());
     let written = format!(
         "你是一个写 Rust 的助手。！\n回答先给结论和理由😀\n{long}尾😀粘贴的第一行\n粘贴的第二行🙂"
     );
@@ -125,9 +136,9 @@ fn the_opening_prompt_step_writes_the_one_prompt_in_the_big_window() {
     session.wait_for("在。", "回了");
     session.wait_until("请求到了", |_| system_for(&server, "你好").is_some());
     let system = system_for(&server, "你好").expect("刚等到");
-    assert!(
-        system.starts_with(&format!("{written}\n\n")),
-        "系统提示以这一份开头：{system}"
+    assert_eq!(
+        system, written,
+        "系统提示就是这一份（SY-1：别的都在头一句前面）"
     );
     // 配置界面「提示词」那一行：回车看到的是同一份全文；`d` 恢复成内置的。
     session.type_text("/config");

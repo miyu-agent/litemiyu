@@ -102,14 +102,9 @@ When the footer shows this, the latest request was larger than the model's conte
 
 ### The AI says a command was "not run"
 
-- A foreground `sleep` in the command waited 30 seconds or longer, so the whole command was not run. The AI usually moves the command to the background instead.
-- A step that shows `not run: would …` in an earlier session is a command that an older version of LiteMiyu blocked. The current version no longer blocks commands by what they contain.
+A step that shows `not run: would …` in an earlier session is a command that an older version of LiteMiyu blocked. The current version no longer blocks commands by what they contain.
 
 See [Tools and permissions](tools.md).
-
-### The AI cannot read LiteMiyu's configuration file
-
-The AI's tools cannot read or write LiteMiyu's own data directories. This is deliberate and keeps your keys from leaking. To change settings, use `/config` or edit the file yourself.
 
 ## Shell integration
 

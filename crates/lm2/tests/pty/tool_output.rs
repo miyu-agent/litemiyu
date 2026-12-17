@@ -39,7 +39,7 @@ fn file() -> String {
 #[test]
 fn a_long_tool_output_opens_the_same_live_and_after_reopening() {
     let server = served(vec![
-        calls("read", r#"{"file_path":"big.txt"}"#),
+        calls("view", r#"{"path":"big.txt"}"#),
         says(&["读完了。"]),
     ]);
     let text = file();
@@ -69,7 +69,7 @@ fn a_long_tool_output_opens_the_same_live_and_after_reopening() {
 #[test]
 fn a_read_below_project_notes_gives_the_model_no_notes_and_opens_as_read() {
     let server = served(vec![
-        calls("read", r#"{"file_path":"sub/big.txt"}"#),
+        calls("view", r#"{"path":"sub/big.txt"}"#),
         says(&["读完了。"]),
     ]);
     let text = file();

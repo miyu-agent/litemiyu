@@ -175,7 +175,7 @@ mod tests {
         let f = Fixture::new();
         let mut t = Transcript::default();
         let texts = f.config.text();
-        let words = crate::compat::schedule::autonomous().expect("编进程序了");
+        let words = lm2_core::schedule::autonomous();
         for (seq, text) in [(3, format!("{words}\n")), (9, format!("{words} 再看一眼"))] {
             let woke = Push::Woke {
                 seq,

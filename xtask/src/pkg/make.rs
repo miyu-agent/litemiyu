@@ -114,17 +114,11 @@ pub(super) fn rpm_spec(version: &str, epoch: u64, maintainer: &str) -> String {
          install -D -m 0644 %{_sourcedir}/LICENSE %{buildroot}/usr/share/licenses/litemiyu/LICENSE\n\
          install -D -m 0644 %{_sourcedir}/THIRD-PARTY-LICENSES.txt %{buildroot}/usr/share/licenses/litemiyu/THIRD-PARTY-LICENSES.txt\n",
     );
-    // 随程序带的技能（WS-2b）：压缩包里的 `skills/web/…` 放进 `/usr/share/litemiyu/`，`SKILL.md` 里的 `{dir}` 换成它装到的
-    // 文件夹（同 deb、pacman 的 [`Unpacked::bytes`]）。
-    for file in dist::SKILLS {
+    // 随程序装的工具（CT-10）：压缩包里的 `tools/web` 原样放进 `/usr/share/litemiyu/`，可执行。
+    for file in dist::TOOLS {
         spec.push_str(&format!(
-            "install -D -m 0644 %{{_sourcedir}}/{file} %{{buildroot}}/usr/share/litemiyu/{file}\n"
+            "install -D -m 0755 %{{_sourcedir}}/{file} %{{buildroot}}/usr/share/litemiyu/{file}\n"
         ));
-        if let Some(dir) = file.strip_suffix("/SKILL.md") {
-            spec.push_str(&format!(
-                "sed -i 's|{{dir}}|/usr/share/litemiyu/{dir}|g' %{{buildroot}}/usr/share/litemiyu/{file}\n"
-            ));
-        }
     }
     spec.push_str(
         "\n\
@@ -135,15 +129,15 @@ pub(super) fn rpm_spec(version: &str, epoch: u64, maintainer: &str) -> String {
          %license %attr(0644,root,root) /usr/share/licenses/litemiyu/LICENSE\n\
          %license %attr(0644,root,root) /usr/share/licenses/litemiyu/THIRD-PARTY-LICENSES.txt\n",
     );
-    for dir in dist::SKILL_DIRS {
+    for dir in dist::TOOL_DIRS {
         spec.push_str(&format!(
             "%dir %attr(0755,root,root) /usr/share/litemiyu/{dir}\n"
         ));
     }
     spec.push_str("%dir %attr(0755,root,root) /usr/share/litemiyu\n");
-    for file in dist::SKILLS {
+    for file in dist::TOOLS {
         spec.push_str(&format!(
-            "%attr(0644,root,root) /usr/share/litemiyu/{file}\n"
+            "%attr(0755,root,root) /usr/share/litemiyu/{file}\n"
         ));
     }
     // rpmlint 没有它报错（`no-changelogname-tag`）。日期照打包的时刻，星期要和日期对得上，rpm 自己核对。

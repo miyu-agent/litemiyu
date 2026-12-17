@@ -40,8 +40,6 @@ pub(super) enum Place {
     Settings(crate::settings::PastePlace),
     /// 输入历史列表的搜索。
     History,
-    /// 抽屉：哪一次调用的、第几页、在不在写字。
-    Drawer(String, usize, bool),
     /// `/model`、会话列表的搜索。
     List(Option<super::Panel>),
     /// 这个会话的输入框。
@@ -69,9 +67,6 @@ impl App {
         if self.typing.history.open {
             return Place::History;
         }
-        if let Some(d) = self.talk.drawers.current.as_ref() {
-            return Place::Drawer(d.call_id.clone(), d.tab, self.talk.drawers.editing());
-        }
         if self.list_search_open() {
             return Place::List(self.boxes.panel.clone());
         }
@@ -84,8 +79,8 @@ impl App {
             return;
         }
         let place = self.clip_place();
-        // 输入框、抽屉里答题时正在写字的收文件、图片；别处只收字。
-        let text_only = !matches!(&place, Place::Input(_) | Place::Drawer(_, _, true));
+        // 输入框收文件、图片；别处只收字。
+        let text_only = !matches!(&place, Place::Input(_));
         // 剪贴板里的图直接写进暂存的目录里的一个文件（CF-2），不经这个进程的内存；应急模式放内存里的不给。
         let spool = (!text_only).then(|| self.staging().spool()).flatten();
         let (send, got) = mpsc::channel();

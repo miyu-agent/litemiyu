@@ -48,7 +48,6 @@ impl App {
         fresh.link = self.talk.transcript.link.clone();
         fresh.keep_footer_model(shown);
         self.talk.transcript = fresh;
-        self.talk.drawers = Default::default();
         self.talk.looping = None;
         self.talk.loops = None;
         self.talk.preset = None;

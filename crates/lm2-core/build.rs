@@ -1,4 +1,4 @@
-// 把 `assets/tools-0b.json` 里每件工具的 `parameters` 在编的时候压成 `tool_schemas.rs`：只留 `json::repair` 用到的 `type`、
+// 把 `assets/tools-0b.json`、`assets/old-tools.json` 里每件工具的 `parameters` 在编的时候压成 `tool_schemas.rs`：只留 `json::repair` 用到的 `type`、
 // `properties`、`items`，按工具名排好（同名的照头一件，同原来 `schema_of` 的 `find`）。读法和 `tools/json.rs` 的 `Schema` 一致。
 use std::fmt::Write as _;
 use std::fs;
@@ -225,31 +225,35 @@ fn emit_schema(v: &JVal, out: &mut String) {
 fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     let out = std::env::var("OUT_DIR").expect("OUT_DIR");
-    let path = Path::new(&manifest).join("assets/tools-0b.json");
-    println!("cargo::rerun-if-changed={}", path.display());
-    let raw = fs::read_to_string(&path).expect("tools-0b.json readable");
-    let parsed = JParser::parse(&raw).expect("tools-0b.json valid json");
-    let JVal::Arr(items) = parsed else {
-        panic!("tools-0b.json must be array");
-    };
     let mut entries: Vec<(String, String)> = Vec::new();
-    for tool in &items {
-        let Some(obj) = j_obj(tool) else { continue };
-        let Some(func) = j_get(obj, "function").and_then(j_obj) else {
-            continue;
+    // 交给模型的工具说明；`old-tools.json` 是 CT-3b 删掉的几件（`read`、`write`、`edit`、`ask_user`）的参数格式，只为照旧规整旧日志里
+    // 它们的调用参数（`tools::canonical`），不交给模型。
+    for file in ["assets/tools-0b.json", "assets/old-tools.json"] {
+        let path = Path::new(&manifest).join(file);
+        println!("cargo::rerun-if-changed={}", path.display());
+        let raw = fs::read_to_string(&path).expect("tool list readable");
+        let parsed = JParser::parse(&raw).expect("tool list is valid json");
+        let JVal::Arr(items) = parsed else {
+            panic!("tool list must be an array");
         };
-        let Some(name) = j_get(func, "name").and_then(j_str) else {
-            continue;
-        };
-        let Some(params) = j_get(func, "parameters") else {
-            continue;
-        };
-        if entries.iter().any(|(n, _)| n == name) {
-            continue;
+        for tool in &items {
+            let Some(obj) = j_obj(tool) else { continue };
+            let Some(func) = j_get(obj, "function").and_then(j_obj) else {
+                continue;
+            };
+            let Some(name) = j_get(func, "name").and_then(j_str) else {
+                continue;
+            };
+            let Some(params) = j_get(func, "parameters") else {
+                continue;
+            };
+            if entries.iter().any(|(n, _)| n == name) {
+                continue;
+            }
+            let mut expr = String::new();
+            emit_schema(params, &mut expr);
+            entries.push((name.to_owned(), expr));
         }
-        let mut expr = String::new();
-        emit_schema(params, &mut expr);
-        entries.push((name.to_owned(), expr));
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let mut code = String::from("const TOOL_SCHEMAS: &[(&str, &json::Schema)] = &[\n");

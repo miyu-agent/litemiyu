@@ -250,11 +250,12 @@ impl Ui {
             after,
             upto,
             texts,
+            workdir,
         } = command
         else {
             panic!("要的不是改过的文件：{command:?}");
         };
-        let mut lookup = crate::transcript::Lookup::new(texts, path.clone());
+        let mut lookup = crate::transcript::Lookup::new(texts, path.clone()).within(workdir);
         for push in replayed(&self.slice(&session, after, upto)) {
             lookup.push(push);
         }
@@ -462,8 +463,7 @@ fn a_selection_across_rows_shed_and_read_back_copies_the_same_text() {
 }
 
 mod asides;
-// 切进子会话看（两条），关着等阶段 3 的子代理（P1）：新日志里还没有子会话的那一套。
-#[cfg(any())]
+// 切进子会话看（两条）。
 mod child;
 mod files;
 mod held;

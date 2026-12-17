@@ -7,7 +7,7 @@
 use std::io::{Read, Write};
 use std::time::Duration;
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, says, spawns};
 use crate::support::Session;
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -41,8 +41,7 @@ fn answer(body: &str) -> Vec<(String, Duration)> {
     } else if tool {
         at_once(says(&["派出去了。"]))
     } else {
-        at_once(calls(
-            "subagent",
+        at_once(spawns(
             r#"{"description":"Slow it","prompt":"Wait for the go file, then talk."}"#,
         ))
     }

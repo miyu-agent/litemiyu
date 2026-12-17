@@ -13,7 +13,6 @@ impl Transcript {
                 self.session = Some(session);
             }
             // 回答被拒归抽屉（`app/asking.rs`）。
-            Update::AnswerRefused { .. } => {}
             Update::Failed(reason) => {
                 self.link = Link::Down(texts.core_failed.replace("{reason}", &texts.why(&reason)));
             }
@@ -40,7 +39,6 @@ impl Transcript {
             | Update::Loops(_)
             | Update::LoopNow(_)
             | Update::Child { .. }
-            | Update::ChildBehind
             | Update::Meter { .. }
             | Update::EarlierAgents { .. }
             | Update::AgentsNow { .. }
@@ -88,6 +86,23 @@ impl Transcript {
             | Push::AgentRunning { .. } => {}
             // 你发的话照先后落盘：配给最早那句还没有序号的。
             Push::UserMessage(seq) => self.stamped(seq),
+            // 经通道办的内层调用（CT-1d）：外层那一步、`!` 命令下面写一行。
+            Push::Inner {
+                call,
+                shell,
+                id,
+                name,
+                args,
+                cwd,
+            } => self.inner((&call, shell), id, name, (args, cwd)),
+            Push::InnerDone {
+                call,
+                shell,
+                id,
+                status,
+                text,
+                said,
+            } => self.inner_done((&call, shell), &id, (status, text, said)),
             Push::Withdrawn(seqs) => self.withdraw(&seqs),
             Push::Unreverted(turns) => self.unreverted(&turns),
             Push::Reverted { turns, seq, cause } => {
@@ -132,9 +147,7 @@ impl Transcript {
             Push::Said { seq, text } => self.said(seq, text),
             Push::Woke { seq, text, looping } => {
                 // 光打 `/loop` 开的循环交进来的是出厂的那一句（LM-44）：照原文认出来。
-                let auto = looping
-                    && crate::compat::schedule::autonomous()
-                        .is_ok_and(|words| words == text.trim());
+                let auto = looping && lm2_core::schedule::autonomous() == text.trim();
                 let woke = match (looping, auto) {
                     (_, true) => Woke::Auto,
                     (true, false) => Woke::Loop,
@@ -164,7 +177,6 @@ impl Transcript {
                 }
             }
             push @ Push::ToolResult { .. } => self.tool_result(push),
-            Push::ToolProgress { call_id, text } => self.tool_progress(&call_id, &text),
             Push::Usage(usage) => self.used(usage),
             Push::Sent {
                 seen,
@@ -188,7 +200,6 @@ impl Transcript {
             Push::Limits(limits) => self.limits = limits,
             // 确认、提问归抽屉（`app/asking.rs`），正文里的结果由那边写；这里只记等人的那几段（`waited.rs`）。
             Push::Asking(asking) => self.person_asked(&asking),
-            Push::Compactable(on) => self.cache.compactable = Some(on),
             Push::Speed { output, ms } => self.sped(output, ms),
             Push::Cut(cuts) => self.cut(&cuts),
             Push::CallFailed(error) => self.call_failed(error),
@@ -207,6 +218,21 @@ impl Transcript {
             // 别处来的话、「空了告诉我」那一行要来处的名字，界面那一头写（`app/peers.rs`）。
             Push::Foreign { .. } | Push::PeerIdle { .. } => {}
             Push::CommandRan => self.settle(),
+            Push::ToolsChanged {
+                name,
+                path,
+                project: _,
+                added,
+            } => {
+                let (line, mark, tone) = match added {
+                    true => (&texts.tool_added, &texts.jobs.ok_mark, MarkTone::Good),
+                    false => (&texts.tool_removed, &texts.jobs.stop_mark, MarkTone::Quiet),
+                };
+                let text = line.replace("{name}", &name);
+                // 一轮进行中发现的也单独一行（CT-4d，项目主人 12-14 定）：照后台回报记进时间线的话，收起时只数成「1 条回报」，
+                // 要点开才看得到；切开这一段时间线也要让人一眼看到。闲着时发现的原来就是单独一行，不变。
+                self.marked_line(mark.clone(), tone, text, path);
+            }
             Push::LoopStopped => {
                 self.settle();
                 self.push(Kind::Note, texts.loop_stopped.clone());

@@ -18,6 +18,10 @@ fn main() -> ExitCode {
     if let Some(code) = lm2_core::new_session_trampoline() {
         return code;
     }
+    // `litemiyu tool …`（CT-1，`cli/tool.rs`）：经会话的通道调工具，一下就完；放在跳板后面、别的事前面，不切代码段、不读配置。
+    if let Some(code) = cli::tool::entry() {
+        return code;
+    }
     // 把代码段的映射切成小段（VS-1，`lm2-macmem/src/split.rs`）：缺页时内核一次映射进来的出不了一段，常驻的代码只剩真碰到的
     // 那几段。要在别的线程起来以前；放在跳板后面：跳板马上 `exec`，切了也白切。没切成就照原样跑。
     #[cfg(any(target_os = "linux", target_os = "android"))]

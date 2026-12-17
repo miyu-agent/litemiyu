@@ -22,18 +22,19 @@ impl Settings {
 
     /// 现在有的内置工具（连给人看的名字）、配置里的 MCP 服务、找得到的技能（[`rules::known`]）。
     #[optimize(size)]
-    pub(super) fn known(&self) -> Known {
+    pub(crate) fn known(&self) -> Known {
         rules::known(
             &self.snapshot,
             &self.texts,
             &self.language,
             self.service.paths(),
+            &self.bundled,
         )
     }
 
     /// 开着的窗在编辑的那一张（照这一刻的配置）；窗没开、预设没有了的是 `None`。
     #[optimize(size)]
-    pub fn preset_form(&self) -> Option<(&Form, PresetPin)> {
+    pub fn preset_form(&self) -> Option<(&Form, Pin)> {
         let form = self.presets.as_ref()?.form.as_ref()?;
         let pin = rules::pin(&self.presets_listed(), &form.name, form.view)?;
         Some((form, pin))

@@ -10,8 +10,8 @@ use super::{
     usable,
 };
 use crate::compat::config::Value;
-use crate::compat::presets::{DEFAULT, Listed, PresetPin};
-use crate::compat::settings::presets::{FACTS, MEMORY, OLD_MEMORY, feature_key, unlisted_key};
+use crate::compat::presets::{DEFAULT, Listed, Pin};
+use crate::compat::settings::presets::{FACTS, MEMORY, OLD_MEMORY, feature_key, on, unlisted_key};
 use crate::compat::settings::{Edit, Settings as Service, Snapshot};
 use crate::settings::presets::{FACTS as FACTS_GROUP, MEMORY as MEMORY_GROUP, MISSING, listed};
 use crate::settings::texts::Texts;
@@ -68,8 +68,8 @@ fn zh() -> Texts {
     Texts::load("zh").expect("编进程序的字")
 }
 
-/// 默认预设是「只读📖」：只开 read、关掉 shell，名单里写着一件已经没有的工具；另有一张全开的 web。
-const MINE: &str = "[sessions]\ndefault = \"只读📖\"\n\n[presets.\"只读📖\"]\nunlisted = \"off\"\n\n[presets.\"只读📖\".features]\nread = true\nshell = false\nold_tool = true\n\n[presets.web]\nunlisted = \"on\"\n";
+/// 默认预设是「只读📖」：只开 view、关掉 history，名单里写着一件已经没有的工具；另有一张全开的 web。
+const MINE: &str = "[sessions]\ndefault = \"只读📖\"\n\n[presets.\"只读📖\"]\nunlisted = \"off\"\n\n[presets.\"只读📖\".features]\nview = true\nhistory = false\nold_tool = true\n\n[presets.web]\nunlisted = \"on\"\n";
 
 #[test]
 fn names_are_refused_for_the_same_reasons_and_with_the_same_words() {
@@ -149,12 +149,13 @@ fn a_new_preset_is_all_on_unless_it_starts_from_no_features() {
     for (base, unlisted) in [(None, "on"), (Some("full"), "on"), (Some("bare"), "off")] {
         let (name, edits) = created(&listed, "  笔记✍️ ", base).expect("收");
         assert_eq!(name, "笔记✍️");
+        // CT-3（2026-12-14 项目主人定）：设置页不给 shell 的开关，新建的明着写开着。
         assert_eq!(
             edits,
-            [Edit::Set(
-                unlisted_key("笔记✍️"),
-                Value::Text(unlisted.into())
-            )],
+            [
+                Edit::Set(unlisted_key("笔记✍️"), Value::Text(unlisted.into())),
+                Edit::Set(feature_key("笔记✍️", "shell"), Value::Bool(true))
+            ],
             "{base:?}"
         );
         let text = scratch.after(&edits);
@@ -252,7 +253,7 @@ fn built_in_presets_can_only_be_viewed() {
     let bare = pin(&listed, "bare", true).expect("只看");
     assert!(!bare.unlisted);
     assert!(
-        FACTS.iter().chain([&MEMORY]).all(|key| !bare.on(key)),
+        FACTS.iter().chain([&MEMORY]).all(|key| !on(&bare, key)),
         "环境、记忆也关"
     );
     assert_eq!(pin(&listed, "web", true), pin(&listed, "web", false));
@@ -278,7 +279,7 @@ fn a_broken_config_refuses_everything_with_the_line_and_column() {
 }
 
 /// 「只读📖」的窗里那一块，配置另带一个 MCP 服务（全局关着）和一个技能。
-fn mine_tree(scratch: &Scratch) -> (PresetPin, super::Tree) {
+fn mine_tree(scratch: &Scratch) -> (Pin, super::Tree) {
     let snapshot = scratch.snapshot();
     let listed = presets_of(&snapshot);
     let skill = scratch.paths().skills().join("notes");
@@ -288,7 +289,7 @@ fn mine_tree(scratch: &Scratch) -> (PresetPin, super::Tree) {
         "---\nname: notes\ndescription: Keeps notes.\nmetadata:\n  display_name_zh: 记笔记\n---\nbody\n",
     )
     .unwrap();
-    let known = known(&snapshot, &zh(), "zh", &scratch.paths());
+    let known = known(&snapshot, &zh(), "zh", &scratch.paths(), &[]);
     let pin = pin(&listed, "只读📖", false).expect("有");
     let tree = tree(&known, &pin, &snapshot.resolved.values());
     (pin, tree)
@@ -308,9 +309,9 @@ fn the_tree_lists_five_groups_and_what_is_gone() {
             .unwrap_or_else(|| panic!("{id}"))
             .clone()
     };
-    assert_eq!(tree.tally(0), (1, 12), "unlisted 关着，只开 read");
-    assert!(!get("shell").on);
-    assert!(!get("shell").shown.is_empty(), "工具有给人看的名字");
+    assert_eq!(tree.tally(0), (1, 9), "unlisted 关着，只开 view");
+    assert!(!get("history").on);
+    assert!(!get("history").shown.is_empty(), "工具有给人看的名字");
     let files = get("mcp-files");
     assert_eq!(
         (files.name.as_str(), files.group, files.global_off, files.on),
@@ -321,7 +322,11 @@ fn the_tree_lists_five_groups_and_what_is_gone() {
         (notes.name.as_str(), notes.shown.as_str(), notes.global_off),
         ("notes", "记笔记", false)
     );
-    assert_eq!(tree.tally(FACTS_GROUP), (7, 7), "环境信息没写的开着");
+    assert_eq!(
+        tree.tally(FACTS_GROUP),
+        (8, 8),
+        "环境信息没写的开着（EG-1 起八项）"
+    );
     assert_eq!(get(MEMORY).shown, "记忆");
     let gone = get("old_tool");
     assert!(gone.missing && gone.on && gone.group == MISSING);
@@ -342,12 +347,12 @@ fn one_switch_per_group_writes_what_the_terminal_writes() {
     let key = |id: &str| feature_key(name, id);
     // 内置工具、MCP、技能：写成和现在相反的。
     assert_eq!(
-        toggled(name, &get("shell")),
-        [Edit::Set(key("shell"), Value::Bool(true))]
+        toggled(name, &get("history")),
+        [Edit::Set(key("history"), Value::Bool(true))]
     );
     assert_eq!(
-        toggled(name, &get("read")),
-        [Edit::Set(key("read"), Value::Bool(false))]
+        toggled(name, &get("view")),
+        [Edit::Set(key("view"), Value::Bool(false))]
     );
     assert_eq!(
         toggled(name, &get("mcp-files")),
@@ -387,9 +392,9 @@ fn one_switch_per_group_writes_what_the_terminal_writes() {
         toggled(name, &get("old_tool")),
         [Edit::Unset(key("old_tool"))]
     );
-    let text = scratch.after(&toggled(name, &get("shell")));
+    let text = scratch.after(&toggled(name, &get("history")));
     assert!(
-        text.contains("shell = true") && !text.contains("shell = false"),
+        text.contains("history = true") && !text.contains("history = false"),
         "{text}"
     );
 }
@@ -405,8 +410,8 @@ fn ctrl_a_opens_everything_unless_everything_is_already_open() {
         edits[0],
         Edit::Set(unlisted_key(name), Value::Text("on".into()))
     );
-    assert!(edits.contains(&Edit::Unset(feature_key(name, "shell"))));
-    assert!(edits.contains(&Edit::Unset(feature_key(name, "read"))));
+    assert!(edits.contains(&Edit::Unset(feature_key(name, "history"))));
+    assert!(edits.contains(&Edit::Unset(feature_key(name, "view"))));
     assert!(
         !edits
             .iter()

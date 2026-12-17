@@ -5,9 +5,7 @@
 use std::cell::Cell;
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Block;
 use unicode_width::UnicodeWidthStr;
 
 use super::App;
@@ -101,7 +99,6 @@ impl App {
         !self.answering_inline()
             && !transcript.busy()
             && (!jobs || self.talk.jobs.pending() == 0)
-            && !self.talk.drawers.open()
             && self.talk.takeback.is_none()
             && !transcript.entries.iter().any(|entry| entry.queued)
     }
@@ -141,12 +138,7 @@ impl App {
         let _ignored = self.typing.input.key(key);
     }
 
-    /// 抽屉开着的时候按的一个键：归抽屉（同全屏）。
-    pub fn drawer_key_inline(&mut self, key: crate::term::event::KeyEvent) {
-        self.drawer_key(key);
-    }
-
-    /// 粘贴来的一段字：照全屏的粘贴办（长的收成块；抽屉在写字的归它）。
+    /// 粘贴来的一段字：照全屏的粘贴办（长的收成块）。
     pub fn paste_inline(&mut self, text: &str) {
         self.paste(text);
     }
@@ -242,11 +234,6 @@ impl App {
         drop(self.typing.input.take_edit());
     }
 
-    /// 有抽屉开着。
-    pub fn asking_inline(&self) -> bool {
-        self.talk.drawers.open()
-    }
-
     /// 活动区最下面的输入那几行，`width` 是终端的宽：排着、还没随请求发出的话各一行暗色的，下面是输入框里的字（照全屏输入框
     /// 排，前面是提示符）。另交回光标在第几行、第几列（坑 P9：没打字的时候也有这一行、光标停在这里，输入法的候选框一开始
     /// 就在对的地方）。`after` 同 [`App::lay_inline`]。
@@ -309,48 +296,6 @@ impl App {
             u16::try_from(lead + column).unwrap_or(u16::MAX),
         );
         (lines, at)
-    }
-
-    /// 开着的抽屉画成一块（`width` 宽，最高 `most` 行，连边框）：一个暗色的圆角框，里面照全屏的画法画（`ui/drawer`）。
-    /// 另交回里面写字的那一格在这一块的第几行、第几列（坑 P10：输入法的候选框跟着它）；没在写字的没有。没有抽屉的是
-    /// `None`。
-    pub fn drawer_inline(
-        &mut self,
-        width: u16,
-        most: u16,
-    ) -> Option<(Buffer, Option<(usize, u16)>)> {
-        let texts = &self.config.text().drawer;
-        let look = &self.config.layout.drawer_preview;
-        let vim = self.config.layout.vim;
-        let drawer = self.talk.drawers.current.as_mut()?;
-        // 左右各一条边线、一格空。
-        let inner = width.saturating_sub(4).max(1);
-        let rows =
-            crate::ui::drawer_rows(drawer, texts, look, inner, most.saturating_sub(2).max(1))
-                .max(1);
-        let frame = Rect::new(0, 0, width, rows + 2);
-        let mut buffer = Buffer::empty(frame);
-        let mut caret = crate::caret::Caret::default();
-        {
-            let mut canvas = crate::ui::Frame::new(&mut buffer);
-            canvas.render_widget(
-                Block::bordered()
-                    .border_set(crate::sheet::read(|sheet| sheet.frame.input.set()))
-                    .border_style(crate::theme::dim()),
-                frame,
-            );
-            crate::ui::draw_drawer(
-                &mut canvas,
-                (Rect::new(2, 1, inner, rows), 0),
-                drawer,
-                texts,
-                look,
-                vim,
-                &mut caret,
-            );
-        }
-        let at = caret.shown.then(|| (usize::from(caret.at.y), caret.at.x));
-        Some((buffer, at))
     }
 
     /// 编号在 `after` 以后的正文排成行，照全屏界面的排法（`ui/rows.rs` 的 `entry_rows`），内容宽 `width`（调的一方照终端

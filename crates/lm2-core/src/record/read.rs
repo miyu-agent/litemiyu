@@ -28,6 +28,11 @@ pub enum Kind {
     Loop,
     /// 会话当中换了预设（2026-11-30，`store/preset.rs`）：预设本身照 [`crate::store::preset_of`] 读。
     Preset,
+    /// 经通道来的内层调用的结果（CT-1，[`super::inner_pieces`]）：外层调用的编号在 [`Record::parent`]，别的格同 `tool`。拼请求不带，
+    /// 界面照它在外层那一步下面写一行（CT-1d）。
+    Inner,
+    /// 不进对话的一次请求花掉的（SU-1，[`super::spent`]）。
+    Spent,
     /// 认不出的（新版本才有的）：不画。
     #[default]
     Other,
@@ -132,7 +137,7 @@ pub struct Record {
     pub hazard: String,
     pub expires: Option<u64>,
     pub decision: String,
-    pub answers: Vec<crate::tools::ask_user::Response>,
+    pub answers: Vec<super::Response>,
     /// 你说的话里后台任务表写下的那几句（阶段 3 P2）。
     pub job: Option<JobNote>,
     /// 别的会话发来的话（阶段 3 P1、P3）：发话的会话。
@@ -146,6 +151,13 @@ pub struct Record {
     pub typed: Option<String>,
     pub on: bool,
     pub closed: bool,
+    /// 内层调用的外层调用的编号（CT-1）：人用 `!` 打的命令里的是空的。
+    pub parent: String,
+    /// 内层调用的参数原文（CT-5，`inner` 那一条的 `args`）：CT-5 以前记的、别的种类没有，是空的。
+    pub args: String,
+    /// 内层调用时 shell 所在的目录（CT-9d，`inner` 那一条的 `cwd`）：参数里的相对路径照它算。没记的（CT-9d 以前的、命令没交的）是
+    /// 空的，照会话的工作目录。
+    pub cwd: String,
 }
 
 impl Record {
@@ -182,6 +194,8 @@ impl Record {
                         "answer" => Kind::Answer,
                         "loop" => Kind::Loop,
                         "preset" => Kind::Preset,
+                        "inner" => Kind::Inner,
+                        "spent" => Kind::Spent,
                         // 派它的那一轮撤掉了的回报（阶段 3 P2）：照你说的那一种读（界面照样画），拼请求不带。
                         "job" => Kind::User,
                         _ => Kind::Other,
@@ -219,6 +233,8 @@ impl Record {
                     timing.seen = r.u64()?;
                 }
                 "first" => timing.first = Some(r.u64()?),
+                "bound" => timing.bound = Some(r.string()?),
+                "alone" => timing.alone = r.bool()?,
                 "ms" => {
                     let ms = r.u64()?;
                     timing.ms = ms;
@@ -232,6 +248,9 @@ impl Record {
                     }
                     Ok(())
                 })?,
+                "parent" => r.string_into(&mut rec.parent)?,
+                "args" if !light => r.string_into(&mut rec.args)?,
+                "cwd" if !light => r.string_into(&mut rec.cwd)?,
                 "id" => r.string_into(&mut rec.id)?,
                 "name" => r.string_into(&mut rec.name)?,
                 "ok" => rec.ok = r.bool()?,
@@ -292,7 +311,7 @@ impl Record {
                 // 给人看的原话（阶段 3 P1：子会话里人说的话，`text` 是包了标签交给模型的那一块）：界面照它画。
                 "shown" => shown = Some(r.string()?),
                 "answers" => r.array(&mut |r| {
-                    let mut a = crate::tools::ask_user::Response::default();
+                    let mut a = super::Response::default();
                     r.object(&mut |k, r| match k {
                         "picked" => r.array(&mut |r| r.string().map(|p| a.picked.push(p))),
                         "text" => r.string().map(|t| a.text = Some(t)),
@@ -436,6 +455,7 @@ mod tests {
             first: Some(20),
             ms: 900,
             spans: vec![(0, 20, 300), (1, 310, 800), (2, 810, 890)],
+            ..Timing::default()
         };
         let back =
             Record::parse(&assistant_timed(&reply, "p/m", Some(&timing)), false).expect("读得懂");

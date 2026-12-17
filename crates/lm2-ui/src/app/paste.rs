@@ -81,8 +81,6 @@ impl App {
             self.typing
                 .history
                 .type_text(&text.replace(['\r', '\n'], " "));
-        } else if self.talk.drawers.open() {
-            self.drawer_paste(text);
         } else if !self.paste_into_list(text) {
             self.typing.input.paste(text);
         }
@@ -178,11 +176,7 @@ impl App {
         match staged {
             Ok(path) => {
                 let label = &self.config.text().image_label;
-                // 抽屉里正在写字的放进那一处（2026-11-28）。
-                let drawer = self.talk.drawers.current.as_mut();
-                if !drawer.is_some_and(|d| d.attach_image(path.clone(), label)) {
-                    self.typing.input.attach_image(path, label);
-                }
+                self.typing.input.attach_image(path, label);
             }
             Err(error) => {
                 let reason = self.config.text().why(&error.to_string());
@@ -214,12 +208,6 @@ impl App {
 
     /// 输入框里的图片块照正文里已有几张接着编号（每一帧画之前，「输入框」第 12 条：整个会话一直往下排）。
     pub fn renumber_images(&mut self) {
-        // 抽屉里写字处的图片块另从 1 数（2026-11-28，[`crate::drawer::Drawer::renumber`]）。
-        if let Some(d) = self.talk.drawers.current.as_mut()
-            && d.has_images()
-        {
-            d.renumber(&self.config.text().image_label);
-        }
         // 每一帧都走这里（`main.rs` 的 `frame`）：没有图片块的不往下走。往下要读整份界面的字（`Config::text`，起一条线程
         // 拆一大张表）：原来不管有没有图片块都先读，启动到画出输入框多了 0.6 ms，空闲多占几十 kB（LM-28 带进来的，
         // 2026-11-22 量出来）。
@@ -281,17 +269,7 @@ impl App {
             None => false,
         };
         let label = &config.text().image_label;
-        // 抽屉里正在写字的收进那一处（2026-11-28）。
-        let field = self
-            .talk
-            .drawers
-            .current
-            .as_mut()
-            .and_then(crate::drawer::Drawer::field_mut);
-        let pasted = match field {
-            Some(field) => field.paste_files(text, block, label, image),
-            None => self.typing.input.paste_files(text, block, label, image),
-        };
+        let pasted = self.typing.input.paste_files(text, block, label, image);
         if let (Some(name), Some(words)) = (over, words) {
             self.hint(words.file_over_limit.replace("{name}", &name), false);
         }

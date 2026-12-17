@@ -14,14 +14,19 @@ use lm2_testkit::{Piece, Reply};
 use crate::cli::{Home, Input, serve, stream};
 use crate::replies::{calls, says};
 use crate::support::{Session, served};
+use crate::tool_guide::GUIDE;
 
-/// 一次请求的系统提示和别的消息：(角色, 内容)。
-fn messages(body: &str) -> (String, Vec<(String, String)>) {
+/// 一次请求的系统提示（没有 system 那一条的是 `None`，SY-3：提示词是空的不发）和别的消息：(角色, 内容)。
+fn messages(body: &str) -> (Option<String>, Vec<(String, String)>) {
     let json: serde_json::Value = serde_json::from_str(body).expect("请求体是 JSON");
     let all = json["messages"].as_array().expect("有消息");
-    let system = all[0]["content"].as_str().unwrap_or_default().to_owned();
-    let rest = all[1..]
+    let system = all
         .iter()
+        .find(|m| m["role"] == "system")
+        .map(|m| m["content"].as_str().unwrap_or_default().to_owned());
+    let rest = all
+        .iter()
+        .filter(|m| m["role"] != "system")
         .map(|m| {
             (
                 m["role"].as_str().unwrap_or_default().to_owned(),
@@ -44,7 +49,16 @@ fn memory_block(folder: &std::path::Path, index: &str) -> String {
         .replace("{index}", index)
 }
 
-const SKILL_CREATOR: &str = "- skill-creator: Write a new LiteMiyu skill or change one. Use when asked to make, write or improve a skill (写技能、做个技能).";
+/// 工作目录 `work` 的项目记忆那一块（`resources/core/memory/project.txt`，PM-1），目录是空的。
+fn project_block(data: &std::path::Path, work: &std::path::Path) -> String {
+    let (root, folder) = lm2_core::project::memory_folder(data, work);
+    include_str!("../../../../resources/core/memory/project.txt")
+        .replace("{folder}", &folder.display().to_string())
+        .replace("{root}", &root.display().to_string())
+        .replace("{index}", "(empty)")
+}
+
+const SKILL_CREATOR: &str = "- skill-creator: Write a new LiteMiyu skill or change one.";
 
 #[test]
 fn skills_and_memory_reach_the_model_like_the_release_and_project_docs_do_not() {
@@ -78,26 +92,27 @@ fn skills_and_memory_reach_the_model_like_the_release_and_project_docs_do_not() 
     let (system, first) = messages(&talks[0]);
     let cache = home.data.join("cache/skills/skill-creator/SKILL.md");
     let notes = skills.join("notes/SKILL.md");
-    // 出厂不带提示词（2026-11-27 项目主人定去掉原来那一句），系统提示从技能列表开始；发行版在它前面还有那一句和一个空行。
-    assert!(
-        system.starts_with(&format!(
-            "Skills you can use, each with its instructions in the file:\n- notes: Keeps short notes in a file. ({})\n{SKILL_CREATOR} ({})\n\nRelative paths",
-            notes.display(),
-            cache.display()
-        )),
-        "{system}"
+    // 出厂不带提示词（2026-11-27 项目主人定去掉原来那一句），不发 system 那一条（SY-3；SY-1：技能列表、本机、版本在头一句前面）。
+    assert_eq!(system, None);
+    let listing = format!(
+        "Skills you can use, each with its instructions in the file:\n- notes: Keeps short notes in a file. ({})\n{SKILL_CREATOR} ({})\n",
+        notes.display(),
+        cache.display()
     );
-    // 项目说明不带（发行版在环境说明后面、记忆前面带着仓库根的 `AGENTS.md`、工作目录的 `CLAUDE.md`）。
-    let memory = memory_block(&home.data.join("data/memory"), "- [A](a.md) — a");
+    // 项目说明不带（发行版在环境说明后面、记忆前面带着仓库根的 `AGENTS.md`、工作目录的 `CLAUDE.md`）。技能列表接在记忆后面；
+    // 环境说明和记忆之间是工具使用教学（EG-1）。
+    let memory = memory_block(&home.data.join("data/memory"), "- [A](a.md) — a")
+        + &project_block(&home.data.join("data"), &home.work);
     assert!(
-        first[0]
-            .1
-            .ends_with(&format!("effort=\"default\"/>\n{memory}你好")),
+        first[0].1.starts_with("The local machine runs ")
+            && first[0].1.ends_with(&format!(
+                "effort=\"default\"/>\n{GUIDE}{memory}{listing}你好"
+            )),
         "{}",
         first[0].1
     );
-    assert!(!system.contains("rules.") && !first[0].1.contains("rules."));
-    // 第二次：系统提示照头一句定下的那一份；技能列表交新的；记忆的目录不再带；改过的 `AGENTS.md` 也不带。
+    assert!(!first[0].1.contains("rules."));
+    // 第二次：系统提示照旧；技能列表交新的；记忆的目录不再带；改过的 `AGENTS.md` 也不带。
     let (system2, second) = messages(&talks[1]);
     assert_eq!(system2, system);
     let changed = format!(
@@ -118,8 +133,8 @@ fn skills_and_memory_reach_the_model_like_the_release_and_project_docs_do_not() 
 #[test]
 fn project_docs_of_subfolders_no_longer_follow_the_tool_result() {
     let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"sub/deep/a.txt"}"#)),
-        stream(calls("read", r#"{"file_path":"sub/deep/a.txt"}"#)),
+        stream(calls("view", r#"{"path":"sub/deep/a.txt"}"#)),
+        stream(calls("view", r#"{"path":"sub/deep/a.txt"}"#)),
         stream(says(&["好"])),
     ]);
     let home = Home::new(Some(&server.base_url));
@@ -144,7 +159,7 @@ fn project_docs_of_subfolders_no_longer_follow_the_tool_result() {
 #[test]
 fn agents_md_pointing_at_dev_zero_or_a_fifo_is_never_read() {
     let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"sub/a.txt"}"#)),
+        stream(calls("view", r#"{"path":"sub/a.txt"}"#)),
         stream(says(&["好"])),
     ]);
     let home = Home::new(Some(&server.base_url));
@@ -269,9 +284,13 @@ fn compaction_is_prepared_in_the_background_and_swapped_in_at_the_line() {
         "{fourth:?}"
     );
     let last = &fourth.last().expect("有").1;
+    // SY-1：压完补的那几行还有本机、版本两行（在前）和技能列表（在后，原来在系统提示里，压缩拿不走）；EG-1 起模型那一行后面
+    // 还有工具使用教学（压缩拿走了的补回来）。
     assert!(
-        last.starts_with("<env ")
-            && last.ends_with("<model provider=\"fake\" name=\"m1\" effort=\"default\"/>\n第四句"),
+        last.starts_with("The local machine runs ")
+            && last.contains(".\n<env ")
+            && last.contains(&format!("<model provider=\"fake\" name=\"m1\" effort=\"default\"/>\n{GUIDE}Skills you can use, each with its instructions in the file:\n"))
+            && last.ends_with(")\n第四句"),
         "压完的头一次请求补那几行：{last}"
     );
 }

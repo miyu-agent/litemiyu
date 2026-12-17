@@ -20,6 +20,25 @@ pub const BUILTIN: &str = include_str!(concat!(
     "/../../resources/core/prompt.md"
 ));
 
+/// 首次引导开始时写进 `prompt.md` 的那一句（`resources/core/prompt-starter.md`，末尾没有换行；2026-12-13 项目主人：「prompt.md
+/// 生成时默认写上这一句，这样 oobe 的时候用户可以自己修改这一句，他们会看到这一句」，SY-2）。内置的那一份照旧是空的：没走过
+/// 首次引导的（以前就配好的人）不受影响。CT-22、CT-24 在后面接过的两段（等后台结果、找工具）2026-12-17 起挪进了预设「注入环境
+/// 信息」里的「工具使用教学」（EG-1，`resources/core/facts/tool-guide.txt`），这里恢复成一句。
+pub const STARTER: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../resources/core/prompt-starter.md"
+));
+
+/// 首次引导开始时（SY-2）：还没有 `prompt.md` 的（从来没改过，或者恢复成了内置的）写上 [`STARTER`]；已经有的（连空文件）
+/// 一个字不动。交回写了没有。
+pub fn seed(config: &Path) -> io::Result<bool> {
+    if changed(config) {
+        return Ok(false);
+    }
+    save(config, STARTER)?;
+    Ok(true)
+}
+
 /// 现在生效的全文（`config` 是配置目录）：有 `prompt.md` 的照它，没有的照内置的，读不了的是空的。
 pub fn current(config: &Path) -> String {
     current_against(config, BUILTIN)
@@ -95,6 +114,24 @@ mod tests {
         drop(std::fs::remove_dir_all(&dir));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// 首次引导开始时（SY-2）：没有 `prompt.md` 的写上那一句（末尾没有换行），以后照它；已经有的（写过字的、空文件）一个字不动；
+    /// 写上的那一句和内置的（空的）不一样，存下来不会被当成「没改过」去掉。
+    #[test]
+    fn the_opening_seeds_the_starter_only_when_there_is_no_prompt_md() {
+        assert_eq!(STARTER, "You are a helpful software engineer.");
+        let dir = scratch("seed");
+        assert!(seed(&dir).unwrap());
+        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), STARTER);
+        assert_eq!(current(&dir), STARTER);
+        assert!(!seed(&dir).unwrap(), "有了就不再写");
+        save(&dir, "我自己写的😀").unwrap();
+        assert!(!seed(&dir).unwrap());
+        assert_eq!(current(&dir), "我自己写的😀");
+        std::fs::write(dir.join(FILE), "").unwrap();
+        assert!(!seed(&dir).unwrap(), "空文件也算写过");
+        assert_eq!(current(&dir), "");
     }
 
     /// 没改过的跟着内置的那一份（内置的换了也跟着换）；存一份不一样的才有 `prompt.md`，以后内置的再换也照它；改回和内置的一样

@@ -83,12 +83,14 @@ litemiyu ask "What does this project do"
 | `--model <name>` | Use this model, written as `provider/model`, or a model tier such as `@lite` (see [Model tiers](models.md#model-tiers)); a continued session keeps it |
 | `--preset <preset>` | Use the given preset (new sessions only) |
 | `--bare` | Use the `No features` preset, no tools; same as `--preset bare` (new sessions only) |
-| `--yes` | Questions the AI asks you are returned as "no answer"; in rescue mode it also means someone is present, see [Questions and --yes](#questions-and---yes) |
+| `--yes` | In rescue mode, means someone is present, see [Rescue mode and --yes](#rescue-mode-and---yes); outside rescue mode it has no effect and is kept so existing scripts still work |
 | `--timeout <time>` | Maximum time to wait, for example `30s`, `10m`, `1h` |
 | `--max-steps <n>` | Maximum number of model requests |
 | `--rescue`, `--base-url`, `--api` | Rescue mode; see [Rescue mode](rescue.md) |
 
 `--file` only writes the file's absolute path into the message; the AI reads the file with its tools. The file's content is not put into the message.
+
+A session continued with `-c` or `-s` keeps the effort last picked with `/effort` in the full-screen interface; a subagent's session keeps the effort set when it was started, see [Model tiers](models.md#model-tiers).
 
 ### Output: terminal versus pipe
 
@@ -185,16 +187,15 @@ if ! litemiyu ask --timeout 10m "Run the tests and fix any failures" > report.md
 fi
 ```
 
-### Questions and --yes
+### Rescue mode and --yes
 
-Nobody can answer a question while `ask` runs. So:
+In [rescue mode](rescue.md) (`--rescue`), `--yes` means someone is present: the AI can use scheduled wakeup (`schedule_wakeup`). Without it, the AI cannot use this tool. Outside rescue mode, `--yes` has no effect.
 
-- When the AI asks you something with `ask_user`, without `--yes` the AI is told that nobody can answer questions here; with `--yes`, each question is returned to the AI as "no answer". Either way, the AI decides how to go on.
-- In [rescue mode](rescue.md) (`--rescue`), `--yes` means someone is present: the AI can use the question (`ask_user`) and scheduled wakeup (`schedule_wakeup`) tools. Without it, the AI cannot use these two tools.
+When the AI needs to ask you something, it asks in its reply. Nobody can answer on the spot while `ask` runs; you can answer by saying one more thing in the same session with `-s`.
 
 ### Background commands and subagents
 
-If the AI started subagents or background commands during the turn, `ask` waits until all of them have reported and the AI has given its final reply before exiting. While it waits, standard error shows `· Waiting for 1 subagent to report… (Ctrl+C stops waiting)`.
+If the AI started subagents or background commands during the turn, `ask` waits until all of them have reported and the AI has given its final reply before exiting. While it waits, standard error shows `· Waiting for 1 subagent to report… (Ctrl+C stops waiting)`. Once a subagent has left a message for the session above it and handed back a waiting report (`reason="waiting"`, see [A subagent waiting for a reply](agents.md#a-subagent-waiting-for-a-reply)), `ask` no longer waits for it.
 
 ### Talking to a running session
 
@@ -212,7 +213,6 @@ A few things differ from an ordinary `ask` in this case:
 |---|---|
 | Pace of the output | The answer arrives piece by piece (each piece once the AI has finished it), not character by character. All three output formats work |
 | `Ctrl+C`, `--timeout` | They only stop the waiting. A message already handed to the window is still processed by the session there |
-| Questions from the AI | They are answered by the person at that window; `ask` cannot answer them, and `--yes` has no effect |
 | `--model`, `--max-steps` | They have no effect; the session keeps the window's settings |
 
 If you pass an option that has no effect, `ask` only prints a notice on standard error; it does not exit with an error.
@@ -273,7 +273,9 @@ litemiyu help acp
 | `LITEMIYU_HOME` | Puts configuration, data, cache and state all under this directory; see [Where your data lives](data.md) |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | Change the location of each of the four kinds of files |
 | `LITEMIYU_CATALOG_UPDATE` | Set to `false` to never download the model catalog |
+| `LITEMIYU_TOOL_PATH` | More tools directories, as absolute paths separated by colons; see [Tools and permissions](tools.md#the-tools-directory-commands-you-add) |
 | `LITEMIYU_RESCUE_BASE_URL`, `LITEMIYU_RESCUE_MODEL`, `LITEMIYU_RESCUE_API`, `LITEMIYU_RESCUE_API_KEY` | The rescue provider; see [Rescue mode](rescue.md) |
 | `VISUAL`, `EDITOR` | The editor used by `Ctrl+G` and for editing the prompt |
 | `NO_COLOR` | When set, the steps printed by `ask` are not colored |
+| `LITEMIYU_COLOR` | Sets how many colors the full-screen interface uses: `truecolor` (or `24bit`), `256`, `16`, or `none` (no color); any other value counts as `256`. When it is not set, the terminal decides; when `NO_COLOR` is set, `NO_COLOR` wins |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | With the interface language set to `Follow the system`, these decide between Chinese and English |

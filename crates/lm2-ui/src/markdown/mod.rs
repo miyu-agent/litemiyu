@@ -15,6 +15,7 @@ mod links;
 mod paths;
 mod pieces;
 mod scripts;
+mod sink;
 mod split;
 mod table;
 
@@ -27,6 +28,7 @@ pub use inline::Folded;
 use inline::{Piece, fold};
 pub use kit::{Kit, Labels};
 pub use scripts::ScriptTable;
+pub use sink::Sink;
 pub use split::Stream;
 use table::TableState;
 
@@ -94,6 +96,8 @@ struct Renderer<'a> {
     /// 收走的 `<svg>` 在原文里的范围：里面的事件跳过。
     skip: Option<(usize, usize)>,
     out: Vec<MdLine>,
+    /// 排出来一行交一行的那一方和交到了哪里（`sink.rs`）。
+    spill: sink::Spill<'a>,
     containers: Vec<Container>,
     /// 每一层列表：有序的记着下一个数，无序的是 `None`。
     lists: Vec<Option<u64>>,
@@ -349,7 +353,7 @@ impl Renderer<'_> {
                     let lines = table::render(&t.head, &t.rows, &t.aligns, self.room());
                     for folded in lines {
                         let lead = self.lead(true);
-                        self.out.push(MdLine {
+                        self.put(MdLine {
                             lead,
                             folded,
                             copy: true,
@@ -451,7 +455,7 @@ impl Renderer<'_> {
                 let pad = usize::from(room).saturating_sub(used) / 2;
                 lead.push(Span::raw(" ".repeat(pad)));
             }
-            self.out.push(MdLine {
+            self.put(MdLine {
                 lead,
                 folded,
                 copy,
@@ -479,15 +483,6 @@ impl Renderer<'_> {
         } else {
             self.containers.pop();
         }
-    }
-
-    fn finish(mut self) -> Vec<MdLine> {
-        self.flush();
-        self.close_all_details();
-        while self.out.last().is_some_and(MdLine::is_blank) {
-            self.out.pop();
-        }
-        self.out
     }
 }
 

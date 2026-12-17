@@ -208,7 +208,8 @@ fn stream_in(
             if target.is_file() {
                 fs::remove_file(&tmp)
             } else {
-                fs::rename(&tmp, &target)
+                // 丢了的那张图重新存进来（FL-7）：不再当它不在。
+                fs::rename(&tmp, &target).inspect(|()| crate::drivers::gone::forget(&target))
             }
         });
     placed.map_err(|_| unreadable())?;

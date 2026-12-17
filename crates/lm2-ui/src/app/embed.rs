@@ -131,8 +131,9 @@ impl App {
             return;
         };
         let startup = crate::settings::startup::read(&table, |name| std::env::var(name).ok());
-        if startup.language != self.config.language
-            && let Ok(config) = crate::config::Config::load(&startup.language, true)
+        // 手动选了和系统一样的语言（或者改回自动）也换：收起那一行的说法照是不是自动挑（CT-9g）。
+        if (startup.language != self.config.language || startup.auto != self.config.auto)
+            && let Ok(config) = crate::config::Config::load(&startup.language, startup.auto)
         {
             self.config = config;
             self.link.core.language(self.config.language.code());
@@ -140,6 +141,7 @@ impl App {
         crate::settings::prefs::apply(&mut self.config, |key| startup.tui(key));
         // 有配置文件、里面没有默认的聊天模型了（删一家供应商、一个模型时连带清掉了，DP-1）：底栏不再写它。
         if startup.chat.is_some() || startup.configured {
+            self.link.default_effort.clone_from(&startup.effort);
             self.chat_configured(startup.chat.clone());
         }
         self.link.default_preset = startup.preset.clone();

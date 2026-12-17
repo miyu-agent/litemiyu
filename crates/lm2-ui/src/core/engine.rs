@@ -16,17 +16,15 @@
 //! `session/ops.rs`），导出（`export.rs`）、文件修改那一页要的那几步（`reading.rs`）在这条线程上照日志读。
 //!
 //! 块四（模型和用量，T16～T21）：说话带图、`/model`、`/effort`、换模型、记成默认、第一句话以后取模型目录（`choose.rs`、
-//! `models.rs`）。块五的命令（配置界面、预设……）照旧回「还没有接上」（`later.rs`）。对话只存一份：在日志里；引擎线程、
+//! `models.rs`）。对话只存一份：在日志里；引擎线程、
 //! 会话线程都不另存整段对话（第四节第 3 条，红线第 7、9 条）。阶段 3：模型问人（`asking.rs`）：会话线程跑回合时停下等，界面开抽屉，答的经这条线程交过去。
 
 mod activity;
-mod asking;
 mod checkup;
 mod children;
 mod choose;
 mod export;
 mod handover;
-mod later;
 mod listing;
 mod live;
 mod looping;
@@ -65,7 +63,6 @@ pub fn spawn(
 ) -> (mpsc::Sender<Command>, mpsc::Receiver<()>, Arc<Brake>) {
     let (commands, inbox) = mpsc::channel::<Command>();
     let (ends, ended) = mpsc::channel::<()>();
-    let not_yet = crate::later::not_yet(language, "2");
     let language = language.to_owned();
     let told = deliver.clone();
     let brake = Arc::new(Brake::default());
@@ -78,7 +75,6 @@ pub fn spawn(
             let mut engine = Engine {
                 activity,
                 deliver,
-                not_yet,
                 language,
                 live: None,
                 parked: Vec::new(),
@@ -117,8 +113,6 @@ pub fn spawn(
 /// 引擎线程记着的。
 struct Engine {
     deliver: Deliver,
-    /// 「还没有接上（阶段 2）」。
-    not_yet: String,
     /// 界面语言（导出的 Markdown 照它写）。
     language: String,
     /// 正在说话的会话：第一句话以前、`/new` 以后没有。
@@ -186,11 +180,6 @@ impl Engine {
             return;
         };
         match command {
-            Command::Begin => {
-                if let Err(message) = self.ensure() {
-                    self.report(Update::Failed(message));
-                }
-            }
             Command::Send {
                 text,
                 images,
@@ -232,17 +221,11 @@ impl Engine {
                 Some(live) => live.hand(Job::Unrevert),
                 None => self.refused("nothing_to_unrevert"),
             },
-            Command::Redo { text, .. } => match &self.live {
-                Some(live) if live.running() => self.report(Update::Unsent {
-                    reason: Some("turn_running".to_owned()),
-                    message: "turn_running".to_owned(),
-                }),
-                Some(live) => live.hand_held(Job::Redo(text)),
-                None => self.report(Update::Unsent {
-                    reason: Some("not_redoable".to_owned()),
-                    message: "not_redoable".to_owned(),
-                }),
-            },
+            Command::Redo {
+                text,
+                images,
+                pasted,
+            } => self.redo(text, images, pasted),
             Command::Clear => match &self.live {
                 Some(live) if live.running() => self.refused("turn_running"),
                 Some(live) => live.hand_held(Job::Clear),
@@ -260,7 +243,8 @@ impl Engine {
                 after,
                 upto,
                 texts,
-            } => self.changes(session, path, (after, upto), texts),
+                workdir,
+            } => self.changes(session, path, (after, upto), (texts, workdir)),
             // 栅栏（shell 集成收尾前）：交给会话的事都在会话线程上办，栅栏跟着排在它们后面（会话线程办到它时回一声：交给它的
             // 都办完了，推送都交过了，接着开的一轮也跑完了）。没有会话的引擎线程当场回。
             Command::Barrier(done) => match &self.live {
@@ -325,12 +309,6 @@ impl Engine {
                     live.workspace(cwd);
                 }
             }
-            Command::Answer {
-                session,
-                call,
-                answer,
-                images,
-            } => self.answer(&session, call, answer, images),
             // 后台面板（阶段 3 P2）：读一条的输出、人停一条。没有会话的读不到、没有可停的。
             Command::JobOutput(job) => {
                 let text = self.live.as_ref().and_then(|live| live.job_output(&job));
@@ -344,11 +322,6 @@ impl Engine {
                 // 孙辈（TR-1）主会话的表里没有：照派它的那一张停（`children.rs`）。
                 if let Some(refused) = children::stop_job(self.live.as_ref(), &self.kids, &job) {
                     self.report(refused);
-                }
-            }
-            other => {
-                if let Some(update) = later::answer(other, &self.not_yet) {
-                    self.report(update);
                 }
             }
         }
@@ -449,6 +422,7 @@ impl Engine {
 
     /// 换走正在说话的会话（`/new`、打开别的）：在忙的关上闸、留在后台接着跑（T10），闲着的关掉。只读打开的放下。
     fn leave(&mut self) {
+        self.pending = choose::Pending::default();
         self.view = None;
         self.unview();
         let Some(live) = self.live.take() else {

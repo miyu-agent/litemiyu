@@ -18,7 +18,7 @@ const PIXEL: &[u8] = &[
 fn an_image_read_by_a_blind_model_is_described_by_the_vision_model() {
     // 转述的请求不带工具：假服务器当它是旁路的，回一句「题」，所以转述就是「题」。
     let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"img.png"}"#)),
+        stream(calls("view", r#"{"path":"img.png"}"#)),
         stream(says(&["看到了"])),
     ]);
     let home = Home::new(None);

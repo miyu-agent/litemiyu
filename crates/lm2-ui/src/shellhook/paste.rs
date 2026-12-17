@@ -89,7 +89,7 @@ pub(super) fn config() -> Result<Config, String> {
     let env = |name: &str| std::env::var(name).ok();
     let table = crate::language::LanguageTable::builtin()?;
     let startup = crate::settings::startup::read(&table, env);
-    let mut config = Config::load(&startup.language, true)?;
+    let mut config = Config::load(&startup.language, startup.auto)?;
     crate::settings::prefs::apply(&mut config, |key| startup.tui(key));
     Ok(config)
 }

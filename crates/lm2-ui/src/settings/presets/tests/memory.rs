@@ -4,8 +4,8 @@
 
 use super::*;
 
-/// 只开 `shell`、记忆的索引关着的预设（PS-1 落盘的写法，2026-11-28 到这一步之间存的）。
-const OLD: &str = "[presets.cmd]\nunlisted = \"off\"\n\n[presets.cmd.features]\nshell = true\nenv-memory = false\n";
+/// 只开 `view`、记忆的索引关着的预设（PS-1 落盘的写法，2026-11-28 到这一步之间存的）。
+const OLD: &str = "[presets.cmd]\nunlisted = \"off\"\n\n[presets.cmd.features]\nview = true\nenv-memory = false\n";
 
 fn open(settings: &mut Settings) {
     enter(settings);
@@ -36,7 +36,11 @@ fn the_memory_group_reads_the_old_key_and_saves_the_new_one() {
         "排在注入环境信息后面，没有「已经没有」那一组"
     );
     assert_eq!(tree.tally(MEMORY), (0, 1), "旧的键读进来是关着");
-    assert_eq!(tree.tally(FACTS), (7, 7), "注入环境信息里没有记忆的索引了");
+    assert_eq!(
+        tree.tally(FACTS),
+        (8, 8),
+        "注入环境信息里没有记忆的索引了（EG-1 起多了工具使用教学，八项）"
+    );
     assert!(tree.find("env-memory").is_none());
     let memory = feature(&settings, "memory");
     assert_eq!((memory.shown.as_str(), memory.group), ("记忆", MEMORY));
@@ -47,7 +51,7 @@ fn the_memory_group_reads_the_old_key_and_saves_the_new_one() {
     assert!(feature(&settings, "memory").on);
     let text = config(&paths);
     assert!(!text.contains("memory"), "{text}");
-    assert!(text.contains("shell = true"), "{text}");
+    assert!(text.contains("view = true"), "{text}");
     // 再关：写新的键。
     press(&mut settings, KeyCode::Char(' '));
     assert!(!feature(&settings, "memory").on);
@@ -59,12 +63,12 @@ fn the_memory_group_reads_the_old_key_and_saves_the_new_one() {
     // `Ctrl+A`（停在这一组里也一样，对整个窗）：工具有没开的、记忆关着，全开；记忆的键去掉。
     all(&mut settings);
     assert!(feature(&settings, "memory").on);
-    assert_eq!(settings.preset_tree().tally(0), (12, 12), "工具也全开");
+    assert_eq!(settings.preset_tree().tally(0), (9, 9), "工具也全开");
     assert!(!config(&paths).contains("memory"));
     // 再按：都开着，全关，记忆写 `false`。
     all(&mut settings);
     assert!(!feature(&settings, "memory").on);
-    assert_eq!(settings.preset_tree().tally(0), (0, 12));
+    assert_eq!(settings.preset_tree().tally(0), (0, 9));
     assert!(config(&paths).contains("memory = false"));
 }
 

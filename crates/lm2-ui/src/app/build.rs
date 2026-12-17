@@ -25,6 +25,7 @@ impl App {
                 core,
                 human: Human::default(),
                 default_chat: None,
+                default_effort: None,
                 next_preset: None,
                 default_preset: None,
             },

@@ -11,7 +11,7 @@ use crate::input::wrap_words;
 use crate::theme;
 use crate::transcript::Entry;
 
-/// 排成的行：第一行是那一句「你回答了 N 个问题」，下面一道一行（`report_into` 写好的字）。
+/// 排成的行：第一行是那一句「你回答了 N 个问题」，下面一道一行（`app/asking.rs` 的 `write` 写好的字）。
 pub fn rows(entry: &Entry, ctx: &Ctx) -> Vec<Row> {
     let bar = Span::styled(ctx.config.layout.user_bar.clone(), theme::dim());
     let mut out = vec![ctx.row(bar.clone(), Vec::new())];

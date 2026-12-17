@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use super::common::{self, Call, Cursor, Entry, Kind, Line};
+use super::replay::Replay;
 use crate::drivers::{Frame, Item, Items, Media, media};
 
 /// 打点的写法，一份请求里只有这一种：接在一块的最后一格后面。
@@ -25,8 +26,17 @@ pub(super) fn write(
     items: &mut dyn Items,
     out: &mut dyn Write,
 ) -> io::Result<()> {
-    let mut plan = Wire::new(None, media, [None, None]);
+    // 思考块回传哪几条（CT-7a1，[`Replay`]）：头一遍边排边定；定下的和头一遍做的不一样的（过期的不是最前面连续的一段、后面有
+    // 一条重发时一个思考块都没带的）照定下的再排一遍。
+    let bound = format!("\"{}\"", super::binding::fingerprint(frame));
+    let replay = Replay::new(frame, bound.as_bytes());
+    let mut plan = Wire::new(None, media, [None, None], replay.clone());
     items.each(&mut |item| plan.item(item))?;
+    let settled = replay.settled(&plan.replay);
+    if plan.replay.differs(&settled) {
+        plan = Wire::new(None, media, [None, None], settled.clone());
+        items.each(&mut |item| plan.item(item))?;
+    }
     let marks = [plan.previous, plan.latest()];
     let called = plan.called;
     out.write_all(br#"{"model":"#)?;
@@ -66,7 +76,7 @@ pub(super) fn write(
         out.write_all(b"]")?;
     }
     out.write_all(br#","messages":["#)?;
-    let mut wire = Wire::new(Some(&mut *out), media, marks);
+    let mut wire = Wire::new(Some(&mut *out), media, marks, settled);
     items.each(&mut |item| wire.item(item))?;
     wire.close()?;
     out.write_all(br#"],"stream":true"#)?;
@@ -115,6 +125,8 @@ struct Wire<'o, 'm> {
     previous: Option<(usize, usize)>,
     /// 历史里有工具调用。
     called: bool,
+    /// 思考块回传哪几条。
+    replay: Replay<'m>,
 }
 
 impl<'o, 'm> Wire<'o, 'm> {
@@ -122,6 +134,7 @@ impl<'o, 'm> Wire<'o, 'm> {
         out: Option<&'o mut dyn Write>,
         media: &'m Media<'m>,
         marks: [Option<(usize, usize)>; 2],
+        replay: Replay<'m>,
     ) -> Wire<'o, 'm> {
         Wire {
             out,
@@ -133,6 +146,7 @@ impl<'o, 'm> Wire<'o, 'm> {
             markable: None,
             previous: None,
             called: false,
+            replay,
         }
     }
 
@@ -224,7 +238,7 @@ impl<'o, 'm> Wire<'o, 'm> {
         let line = common::line(raw)?;
         match line.kind {
             Kind::User => self.user(&line, item),
-            Kind::Assistant => self.assistant(&line),
+            Kind::Assistant => self.assistant(&line, raw),
             Kind::Tool => self.tool(&line),
         }
     }
@@ -277,8 +291,8 @@ impl<'o, 'm> Wire<'o, 'm> {
     }
 
     /// 回答：照 `kept` 记的先后写带签名的思考、加密的思考、正文、调用；没有 `kept`（别家的、没有思考的）写正文、调用，思考
-    /// 不写（发回去这一家报 400）。
-    fn assistant(&mut self, line: &Line<'_>) -> io::Result<()> {
+    /// 不写（发回去这一家报 400）。思考块回传不回传照 [`Replay`]。
+    fn assistant(&mut self, line: &Line<'_>, raw: &[u8]) -> io::Result<()> {
         let calls = common::calls(line.calls)?;
         self.called |= !calls.is_empty();
         let text = Cursor::new(line.text).s;
@@ -289,8 +303,13 @@ impl<'o, 'm> Wire<'o, 'm> {
             steps.extend((0..calls.len()).map(Step::Call));
             steps
         });
+        let thinks = steps
+            .iter()
+            .any(|step| matches!(step, Step::Thinking(..) | Step::Redacted(_)));
+        let replayed = self.replay.keep(raw, thinks);
         for step in steps {
             match step {
+                Step::Thinking(..) | Step::Redacted(_) if !replayed => {}
                 Step::Thinking(r, e) => {
                     let Entry::Reasoning {
                         signature: Some(signature),

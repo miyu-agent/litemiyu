@@ -35,15 +35,21 @@ pub(super) fn pinned_now(deliver: &Deliver, chosen: &lm2_core::presets::Chosen) 
 
 /// 经 `deliver` 交限额、用的模型、思考强度。
 pub(super) fn tell_model(deliver: &Deliver, now: &Now) {
-    push(deliver, Push::Limits(now.limits));
-    push(
-        deliver,
+    for one in model_pushes(now) {
+        push(deliver, one);
+    }
+}
+
+/// 限额、用的模型、思考强度那两条（[`tell_model`]；切进子会话时另交给看着它的那一份，`viewing.rs`）。
+pub(super) fn model_pushes(now: &Now) -> [Push; 2] {
+    [
+        Push::Limits(now.limits),
         Push::ModelChanged {
             endpoint: Some(now.provider.clone()),
             model: Some(now.model.clone()),
             limits: Some(now.limits),
             reference: Some(now.reference.clone()),
-            effort: now.effort.clone(),
+            effort: now.held.clone(),
         },
-    );
+    ]
 }

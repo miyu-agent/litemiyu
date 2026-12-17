@@ -428,7 +428,17 @@ fn fingerprint(i: usize, entry: &Entry, ctx: &Ctx) -> Option<u64> {
     if let Some(segment) = &entry.segment {
         (segment.finished, segment.open, segment.steps.len()).hash(&mut h);
         for step in &segment.steps {
-            (step.took, step.open).hash(&mut h);
+            (step.took, step.open, step.inner.len()).hash(&mut h);
+            // 内层调用（CT-5）：每一步有了结果、拆开了，画的不一样。
+            for one in &step.inner {
+                one.took.hash(&mut h);
+                if let StepKind::Tool {
+                    name, state, said, ..
+                } = &one.kind
+                {
+                    (name, one.args_len(), said.is_some(), discriminant(state)).hash(&mut h);
+                }
+            }
             match &step.kind {
                 StepKind::Thought { text } => text.len().hash(&mut h),
                 StepKind::Tool {

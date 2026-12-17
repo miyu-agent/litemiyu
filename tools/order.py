@@ -37,7 +37,7 @@
    - 空闲：新的数据目录，起来、闲着，不敲字（量尺第 1 条）；
    - 说一句：另一个新的数据目录，起来、说「你好」、等回完、闲一会儿；同一个数据目录再起一次、再说一句（第二次起来读的是
      抽出来的小文件，不扫整份目录，走的路不一样）；
-   - 拟真剧本：`bench/realuse.py` 的假模型和小项目，跑几轮，每轮想一想、调几回工具（真跑 `read`、`shell`、`edit`、`write`）、
+   - 拟真剧本：`bench/realuse.py` 的假模型和小项目，跑几轮，每轮想一想、调几回工具（真跑 `view`、`shell`，在 `shell` 里经 `tool apply_patch` 改一行、用 `cat >` 写新文件）、
      再回一段话。
    后面还有几段，各自新的数据目录、排在最后（前面几段跑到的先后不变）：ACP 说一句（帮手十七）；配了一个标准输入输出的 MCP 服务
    （`bench/fake_mcp.sh`）说一句、再让模型调一次它的工具（帮手十九）；（原来第 ⑥ 段是默认模型交给 ACP agent 说一句、
@@ -47,8 +47,9 @@
    里放好技能和记忆的目录 `MEMORY.md`，说一句（[`put_notes`]）；应急模式（`--rescue`）起来
    闲着、说一句（后五段是帮手二十九加的，2026-11-26）；起来、说一句、收到 SIGTERM 退出，起来、说一句、按 Ctrl+D 退出（最后这两段
    是帮手四十七加的，2026-11-27：前面几段都是被杀掉的，退出、收尾的函数一个都没录到）；起来、说一句，开一次设置页（`/config`，
-   翻两页、关上）；起来、说一句，依次开、关帮助、模型列表、会话列表、改过的文件那一页；说一句让假模型调一次 `ask_user`，在抽屉里
-   答一次（最后这三段是帮手六十二加的，2026-11-28：前面几段一个斜杠命令都没敲过，头一次敲 `/` 弹出命令列表就多进来 740 kB 代码，
+   翻两页、关上）；起来、说一句，依次开、关帮助、模型列表、会话列表、改过的文件那一页；说一句让假模型经命令 `tool apply_patch` 改一次
+   文件、再用 `view` 看一次（最后这三段是帮手六十二加的，2026-11-28，最后一段原来是在抽屉里答一次 `ask_user` 的提问，CT-3 删了提问，
+   2026-12-14 CT-3d 换成这一段：前面几段一个斜杠命令都没敲过，头一次敲 `/` 弹出命令列表就多进来 740 kB 代码，
    开设置页多进来 1.6 MB，`bench/coldpath.py`）。
    几段都连本机的 HTTPS 假服务器（现造的临时 CA），缓存里有模型目录（`catalog.py` 造的那一份），同量尺一样。只录明文的话
    TLS 那一路（rustls、ring、读证书库）一个都不在清单里；没有模型目录的话读目录那一路不在清单里。说一句的那一段假服务器等
@@ -220,7 +221,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "bench"))
-import fake_ask  # noqa: E402
+import fake_patch  # noqa: E402
 import fake_model  # noqa: E402
 import pace  # noqa: E402
 import pty_run  # noqa: E402
@@ -909,8 +910,9 @@ def seg_shell(binary, pipe, root, settle, turns):
 # 下面几段是帮手二十九加的（2026-11-26），同样排在最后、各自新的数据目录：帮手二十五到二十八量到这几样跑着时比说一句多出几百
 # kB 到 1 MB 多，大头是这几路的代码页没排进清单、散在代码段各处。
 def seg_subagent(binary, pipe, root, settle, turns):
-    """⑧ 派一个子代理、等它报回来（阶段 3 的 P1）：说 `fake_model.SUBAGENT`，主会话调一次 `subagent`、拿到派出去的结果说一句；子会话
-    在自己的线程上调一次 `shell`（`SUBAGENT_COMMAND`）、拿到结果说一句，这一句是它的报告；主会话被报告叫醒再说一句。一共五次请求。"""
+    """⑧ 派一个子代理、等它报回来（阶段 3 的 P1）：说 `fake_model.SUBAGENT`，主会话在后台跑一次 `litemiyu tool agent`（CT-3 起子代理
+    只经命令派，2026-12-14 CT-3d；原来是调原生的 `subagent`）、拿到「放到后台了」的结果说一句；子会话在自己的线程上调一次 `shell`
+    （`SUBAGENT_COMMAND`）、拿到结果说一句，这一句是它的报告；那条后台命令印出报告、结束，回报叫醒主会话再说一句。一共五次请求。"""
     url, trusted = servers(root)
     env, work = place(root, "subagent", url, trusted)
     with Traced(binary, pipe, env, work) as traced:
@@ -1110,23 +1112,22 @@ def seg_panels(binary, pipe, root, settle, turns):
     return [("开帮助、模型列表、会话列表、文件页", traced.addresses)]
 
 
-def seg_ask(binary, pipe, root, settle, turns):
-    """⑰ 在抽屉里答一次提问（2026-11-28 帮手六十二）：说 `fake_ask.ASK`，假模型调一次 `ask_user`（`bench/fake_ask.py`），抽屉弹出来，
-    按 1 选第一项，等她接着说完（同 `crates/lm2/tests/pty/drawer.rs`）。"""
-    fake_ask.install()
+def seg_patch(binary, pipe, root, settle, turns):
+    """⑰ 经命令改一次文件、再看一次（2026-12-14 CT-3d，原来这一段是帮手六十二加的「在抽屉里答一次提问」，CT-3 删了 `ask_user`）：
+    说 `fake_patch.SAY`，假模型调一次 `shell` 跑 `litemiyu tool apply_patch`（经会话的通道办、记内层调用、界面画「调用了」那一行），
+    再调一次原生的 `view` 看改好的文件，最后说一句（`bench/fake_patch.py`，一共三次请求）。核对文件真的改成了、日志里有内层调用。"""
+    fake_patch.install()
     url, trusted = servers(root)
-    env, work = place(root, "ask", url, trusted)
+    env, work = place(root, "patch", url, trusted)
     with Traced(binary, pipe, env, work) as traced:
         pty_run.pump(traced.fd, 0.5)
-        before = fake_model.served()
-        screen = Screen(traced)
-        step("说要提问的那句")
-        screen.command(fake_ask.ASK)
-        screen.wait(lambda s: fake_ask.QUESTION in s, "提问的抽屉")
-        screen.press(b"1")
-        screen.wait(lambda s: fake_model.served() >= before + 2 and fake_model.ANSWER[-1] in s, "答了以后的回答")
-        pty_run.pump(traced.fd, settle)
-    return [("在抽屉里答一次提问", traced.addresses)]
+        step("说要改文件的那句")
+        converse(traced, fake_patch.SAY, 3, settle, "改完、看完以后的回答")
+    with open(os.path.join(work, fake_patch.FILE), encoding="utf-8") as f:
+        if f.read() != fake_patch.RESULT:
+            raise SystemExit("经命令改一次文件那一段：补丁没有照样写成")
+    logged(env["LITEMIYU_HOME"], '"k":"inner"', "经命令改一次文件那一段")
+    return [("经命令改一次文件、再看一次", traced.addresses)]
 
 
 def seg_real(binary, pipe, root, settle, turns):
@@ -1160,7 +1161,7 @@ SEGMENTS = (
     ("shell", seg_shell), ("subagent", seg_subagent), ("background", seg_background),
     ("herdr", seg_herdr), ("notes", seg_notes), ("rescue", seg_rescue),
     ("quit-TERM", seg_quit("起来、说一句、收到 SIGTERM 退出", "TERM")), ("quit-key", seg_quit("起来、说一句、按键退出", "key")),
-    ("config", seg_config), ("panels", seg_panels), ("ask", seg_ask), ("real", seg_real),
+    ("config", seg_config), ("panels", seg_panels), ("patch", seg_patch), ("real", seg_real),
 )
 
 

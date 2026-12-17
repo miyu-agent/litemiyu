@@ -9,9 +9,22 @@ use std::collections::VecDeque;
 use std::io;
 use std::ops::Range;
 
-use super::{Counter, Session};
+use super::Session;
 use crate::record;
 use crate::turn::Conn;
+
+/// 只数字节的「写」：先报长度用。
+pub(in crate::turn) struct Counter(pub u64);
+
+impl io::Write for Counter {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.0 += b.len() as u64;
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /// 排好的一块：摘要那一块、摘要请求的指令、你说的一句话、回合没走完的那一句（`end` 那一行），回答或工具结果（一行一条）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,10 +50,9 @@ const COMPACT: u8 = 5;
 const OPENED: u8 = 6;
 /// 一轮没走完，出「回合没走完」的那一句：加上 [`ENDED`] 里的第几种。
 const ENDED_BASE: u8 = 16;
-/// 工具结果另带的两样记在高两位（2026-11-27 帮手四十一）：带着图（OpenAI Chat 要挪到这一串结果后面）、记着读过写过的文件
-/// （[`crate::tools::seen`]）。认种类时先去掉（[`base`]）。
+/// 工具结果另带的一样记在高位（2026-11-27 帮手四十一）：带着图（OpenAI Chat 要挪到这一串结果后面）。认种类时先去掉高两位
+/// （[`base`]；原来另一位记着读过写过的文件，只为重建模型看过的文件，CT-3b 跟着 `write`、`edit` 删了）。
 pub(in crate::turn) const HAS_IMAGES: u8 = 0x80;
-pub(in crate::turn) const HAS_FILES: u8 = 0x40;
 
 /// 去掉高两位的种类。
 fn base(kind: u8) -> u8 {
@@ -162,7 +174,10 @@ pub(in crate::turn) fn fill_lens<'c>(
 ) -> io::Result<std::cell::RefMut<'c, crate::turn::conn::Lens>> {
     let mut cache = conn.lens.borrow_mut();
     let (id, lens, kinds, late, words) = &mut *cache;
-    if *id != session.meta.id || lens.len() > seen.max(session.len()) {
+    // 记着的长度数过以后有 blob 不在了、又存进来了（FL-7）：图和那一句说明长短不一样，整份重数。
+    let gone = crate::drivers::gone::generation(&conn.blobs);
+    let stale = conn.lens_gone.replace(gone) != gone;
+    if stale || *id != session.meta.id || lens.len() > seen.max(session.len()) {
         id.clone_from(&session.meta.id);
         lens.clear();
         kinds.clear();
@@ -175,7 +190,7 @@ pub(in crate::turn) fn fill_lens<'c>(
         if record::is_message(buf) {
             c.0.0 = 1;
             // 替看不了图的模型看过的图照转述数（`turn/sight.rs`），同编请求时一样。
-            crate::drivers::media::with_described(conn.described(), || {
+            crate::drivers::media::with_described(conn.described(), conn.missing(), || {
                 record::openai_chat(buf, &conn.media(true), &mut c)
             })?;
         }
@@ -197,9 +212,6 @@ pub(in crate::turn) fn fill_lens<'c>(
                         + crate::turn::estimate::IMAGE_BYTES * images.len() as u64,
                 )
                 .unwrap_or(u32::MAX);
-            }
-            if !record::tool_files(buf).is_empty() {
-                kind |= HAS_FILES;
             }
         }
         if kind == ASSISTANT {

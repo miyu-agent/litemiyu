@@ -16,8 +16,8 @@ fn config(base_url: &str, more: &str) -> String {
     )
 }
 
-/// 带着 `said` 那句话的对话请求：系统提示、那一句（连前面带的几块）。
-fn request(server: &Served, said: &str) -> Option<(String, String)> {
+/// 带着 `said` 那句话的对话请求：系统提示（没有 system 那一条的是 `None`，SY-3）、那一句（连前面带的几块）。
+fn request(server: &Served, said: &str) -> Option<(Option<String>, String)> {
     server.received().iter().find_map(|body| {
         let value: serde_json::Value = serde_json::from_slice(body).ok()?;
         let messages = value["messages"].as_array()?;
@@ -26,12 +26,15 @@ fn request(server: &Served, said: &str) -> Option<(String, String)> {
             .filter_map(|m| m["content"].as_str())
             .find(|c| c.ends_with(said))?
             .to_owned();
-        let system = messages.first()?["content"].as_str()?.to_owned();
+        let system = messages
+            .iter()
+            .find(|m| m["role"] == "system")
+            .map(|m| m["content"].as_str().unwrap_or_default().to_owned());
         Some((system, user))
     })
 }
 
-fn wait_request(session: &Session, server: &Served, said: &str) -> (String, String) {
+fn wait_request(session: &Session, server: &Served, said: &str) -> (Option<String>, String) {
     session.wait_until("对话的请求到了", |_| request(server, said).is_some());
     request(server, said).expect("刚等到")
 }
@@ -100,39 +103,42 @@ fn the_profile_reaches_the_model_and_a_preset_can_switch_it_off() {
     let server = served(vec![says(&["在。"]); 6]);
     let session = Session::launch(Some(&config(&server.base_url, "")), &[], &[]);
     session.wait_for("❯", "输入框");
-    // 全部功能：系统提示里有用户身份那一块，接在别的前面（没有 `prompt.md`）。
+    // 全部功能：系统提示只有提示词（没有 `prompt.md`，是空的）；用户身份那一块在头一句前面，接在本机、版本两行后面（SY-1）。
     session.type_text("零");
     session.press_enter();
     session.wait_for("在。", "她回了");
     let (system, said) = wait_request(&session, &server, "零");
+    assert_eq!(system, None, "提示词是空的不发 system 那一条（SY-3）");
+    let user = "\nYou run in LiteMiyu ";
+    let at = said.find(user).expect("有版本那一行");
     assert!(
-        system.starts_with(
-            "<user>\nname: 小林 Lin😀\npreferred_reply_language: 简体中文\n</user>\n\n"
-        ),
-        "{system}"
+        said.starts_with("The local machine runs ")
+            && said[at..].contains(
+                ".\n<user>\nname: 小林 Lin😀\npreferred_reply_language: 简体中文\n</user>\n<env time="
+            ),
+        "{said}"
     );
-    assert!(said.starts_with("<env time="), "{said}");
-    // 编辑 cmd：到「注入环境信息」那一组，标题旁边写 7/7（2026-11-30 起「记忆的索引」并进了「记忆」那一组）。
-    edit_cmd(&session, "自带 · 默认", "注入环境信息  7/7");
+    // 编辑 cmd：到「注入环境信息」那一组，标题旁边写 8/8（2026-11-30 起「记忆的索引」并进了「记忆」那一组；EG-1 起多了「工具使用教学」）。
+    edit_cmd(&session, "自带 · 默认", "注入环境信息  8/8");
     session.shot("preset-facts-wide-zh");
     walk_to(&session, "cmd", "env-profile");
     session.type_text(" ");
     session.wait_until("关了用户身份", |s| {
         written(s).contains("env-profile = false")
     });
-    session.wait_for("注入环境信息  6/7", "少了一项");
+    session.wait_for("注入环境信息  7/8", "少了一项");
     // `Ctrl+A`：有关着的，全开（去掉写的键）；再按全关；再按全开。2026-11-30 起同 Miyu 对整个窗（帮手一百零五）：全关时「记忆」
-    // 也写 `false`，一共八项。
+    // 也写 `false`，一共九项（EG-1 起这一组八项）。
     session.press(b"\x01");
     session.wait_until("全开了", |s| !written(s).contains("env-"));
-    session.wait_for("注入环境信息  7/7", "全开");
+    session.wait_for("注入环境信息  8/8", "全开");
     session.press(b"\x01");
-    session.wait_for("注入环境信息  0/7", "全关");
+    session.wait_for("注入环境信息  0/8", "全关");
     session.wait_until("全关写进了配置", |s| {
-        written(s).matches("= false").count() == 8
+        written(s).matches("= false").count() == 9
     });
     session.press(b"\x01");
-    session.wait_for("注入环境信息  7/7", "又全开");
+    session.wait_for("注入环境信息  8/8", "又全开");
     session.wait_until("又全开写进了配置", |s| !written(s).contains("env-"));
     // 最后只关「用户身份」，再关一项「时间」。
     session.type_text(" ");
@@ -142,7 +148,7 @@ fn the_profile_reaches_the_model_and_a_preset_can_switch_it_off() {
     walk_to(&session, "cmd", "env-time");
     session.type_text(" ");
     session.wait_until("关了时间", |s| written(s).contains("env-time = false"));
-    session.wait_for("注入环境信息  5/7", "关了两项");
+    session.wait_for("注入环境信息  6/8", "关了两项");
     session.shot("preset-facts-off-zh");
     // 回到框里，关框，用它开新会话（2026-11-30 起说过话的会话里 `s` 是当场换，那一路在 `presets/switch.rs`），说一句。
     session.press(b"\x1b");
@@ -157,17 +163,11 @@ fn the_profile_reaches_the_model_and_a_preset_can_switch_it_off() {
     session.press_enter();
     session.wait_for("预设 cmd", "侧边栏写着这个会话的预设");
     let (system, said) = wait_request(&session, &server, "一");
+    assert_eq!(system, None, "系统提示只有提示词（SY-1），空的不发（SY-3）");
+    assert!(!said.contains("<user>") && !said.contains("小林"), "{said}");
+    assert!(said.contains("The local machine runs") && said.contains("You run in LiteMiyu"));
     assert!(
-        !system.contains("<user>") && !system.contains("小林"),
-        "{system}"
-    );
-    assert!(
-        system.starts_with("Skills you can use") || system.starts_with("Relative paths"),
-        "{system}"
-    );
-    assert!(system.contains("The local machine runs") && system.contains("You run in LiteMiyu"));
-    assert!(
-        said.starts_with("<env cwd=\""),
+        said.contains(".\n<env cwd=\""),
         "时间关了，只剩工作目录：{said}"
     );
     assert!(!said.contains("time=") && said.contains("<session id=") && said.contains("<model "));
@@ -179,7 +179,7 @@ fn in_english_the_group_reads_injected_environment_and_narrow_windows_fit() {
     let more = "[ui]\nlanguage = \"en\"\n";
     let session = Session::launch(Some(&config(&server.base_url, more)), &[], &[]);
     session.wait_for("❯", "input");
-    edit_cmd(&session, "built-in · default", "Injected environment  7/7");
+    edit_cmd(&session, "built-in · default", "Injected environment  8/8");
     session.wait_for("User identity", "the item names are in English");
     session.wait_for("Memory  1/1", "the memory group follows it");
     session.shot("preset-facts-wide-en");
@@ -188,7 +188,7 @@ fn in_english_the_group_reads_injected_environment_and_narrow_windows_fit() {
     session.wait_until("operating system off", |s| {
         written(s).contains("env-machine = false")
     });
-    session.wait_for("Injected environment  6/7", "one fewer");
+    session.wait_for("Injected environment  7/8", "one fewer");
     for (cols, name) in [(80, "preset-facts-80-en"), (60, "preset-facts-60-en")] {
         let narrow = session.another_with(
             &[],
@@ -198,7 +198,7 @@ fn in_english_the_group_reads_injected_environment_and_narrow_windows_fit() {
             },
         );
         narrow.wait_for("❯", "input");
-        edit_cmd(&narrow, "built-in · default", "Injected environment  6/7");
+        edit_cmd(&narrow, "built-in · default", "Injected environment  7/8");
         narrow.shot(name);
         narrow.press(b"\x1b");
         narrow.press(b"\x1b");

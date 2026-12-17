@@ -4,6 +4,6 @@
 {"k":"tool","id":"call_1","name":"shell","ok":true,"output":"Started j1 in the background. Its end is reported automatically. jobs output shows its output.\n","said":{"key":"shell/background","fields":{"job":"j1"}},"at":1795696210220}
 {"k":"assistant","text":"在后台跑","usage":{"input":120,"output":12,"cache_read":0,"cache_write":0},"model":"fake/m1","seen":4,"first":0,"ms":0,"spans":[[1,0,0]],"at":1795696210221}
 {"k":"end","reason":"completed","at":1795696210221}
-{"k":"user","text":"<command-ended job=\"j1\" title=\"Bg\" reason=\"exited\">\nExit code 0.\nRan for 1000 ms.\nOutput:\n后台完了\n</command-ended>\n","job":"j1","report":"exited","exit":0,"ms":1000,"at":1795696211225}
+{"k":"user","text":"<command-ended job=\"j1\" title=\"Bg\" reason=\"exited\">\nExit status 0.\nRan for 1000 ms.\nOutput:\n后台完了\n</command-ended>\n","job":"j1","report":"exited","exit":0,"ms":1000,"at":1795696211225}
 {"k":"assistant","text":"后台报回来了","usage":{"input":120,"output":12,"cache_read":0,"cache_write":0},"model":"fake/m1","seen":7,"first":0,"ms":0,"spans":[[1,0,0]],"at":1795696211227}
 {"k":"end","reason":"completed","at":1795696211227}

@@ -63,7 +63,10 @@ fn twenty(body: &str) -> String {
                     "description": format!("活{i:02}"),
                     "prompt": format!("Wait for the file go-{i:02}."),
                 });
-                ("subagent".to_string(), args.to_string())
+                (
+                    "shell".to_string(),
+                    crate::replies::agent_shell(&args.to_string()),
+                )
             })
             .collect();
         calls_each(&calls)

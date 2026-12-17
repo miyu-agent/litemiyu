@@ -204,44 +204,47 @@ fn the_command_line_takes_the_flags_in_any_order() {
     assert!(super::asked(&args(&["--sums", "s"])).is_err());
 }
 
-/// WS-2：技能 `web` 不编进程序，随压缩包发。AUR 的 PKGBUILD、Homebrew 的配方把压缩包里的 `skills/web/` 三个文件装进
-/// `share/litemiyu/skills/web/`，npm 主包的 `files` 里有它（`npm()` 从压缩包里拿）。
+/// CT-10：随程序装的工具 `web` 不编进程序，随压缩包发。AUR 的 PKGBUILD、Homebrew 的配方把压缩包里的 `tools/web` 原样装进
+/// `share/litemiyu/tools/`、权限 0755，npm 主包的 `files` 里有它（`npm()` 从压缩包里拿）。
 #[test]
-fn every_package_template_carries_the_web_skill() {
+fn every_package_template_carries_the_web_tool() {
     let read =
         |path: &str| std::fs::read_to_string(super::root().join("packaging").join(path)).unwrap();
     let pkgbuild = read("aur/litemiyu/PKGBUILD.in");
     assert!(
-        pkgbuild.contains("for f in SKILL.md web-fetch.sh web-search.sh; do")
-            && pkgbuild.contains(r#""${pkgdir}/usr/share/litemiyu/skills/web/${f}""#),
+        pkgbuild.contains(
+            "\n  install -Dm755 \"${dir}/tools/web\" \"${pkgdir}/usr/share/litemiyu/tools/web\"\n"
+        ),
         "{pkgbuild}"
     );
-    let names: Vec<&str> = crate::dist::SKILLS
-        .iter()
-        .map(|file| file.rsplit('/').next().unwrap())
-        .collect();
-    assert_eq!(names, ["SKILL.md", "web-fetch.sh", "web-search.sh"]);
-    assert!(read("homebrew/litemiyu.rb.in").contains("\n    pkgshare.install \"skills\"\n"));
+    assert_eq!(crate::dist::TOOLS, ["tools/web"]);
+    assert!(read("homebrew/litemiyu.rb.in").contains("\n    pkgshare.install \"tools\"\n"));
     let main = read("npm/litemiyu/package.json.in");
-    assert!(main.contains("\n    \"share/litemiyu/skills\"\n"), "{main}");
+    assert!(main.contains("\n    \"share/litemiyu/tools\"\n"), "{main}");
 }
 
-/// WS-2b：程序照自己旁边的 `../share/litemiyu/skills` 认技能，`SKILL.md` 里的 `{dir}` 由各家换好：AUR 的路径固定，打包时换；
-/// Homebrew、npm 的前缀不固定，装的时候换（配方的 `inreplace`、npm 主包的 `install.js`）。
+/// CT-10：工具原样装，哪一家都不改它的内容（以前的技能要把 `SKILL.md` 里的 `{dir}` 换成真实路径）。`npm pack` 留着执行权限
+/// （npm 12 上核对过），主包的安装脚本仍补一次 0755：程序只认能执行的文件，丢了权限就没有 `web`。
 #[test]
-fn each_package_fills_in_the_skill_folder() {
+fn no_package_rewrites_the_web_tool() {
     let read =
         |path: &str| std::fs::read_to_string(super::root().join("packaging").join(path)).unwrap();
-    assert!(read("aur/litemiyu/PKGBUILD.in").contains(
-        "sed -i 's|{dir}|/usr/share/litemiyu/skills/web|g' \"${pkgdir}/usr/share/litemiyu/skills/web/SKILL.md\""
-    ));
-    assert!(read("homebrew/litemiyu.rb.in").contains(
-        "inreplace pkgshare/\"skills/web/SKILL.md\", \"{dir}\", (pkgshare/\"skills/web\").to_s"
-    ));
+    for path in [
+        "aur/litemiyu/PKGBUILD.in",
+        "homebrew/litemiyu.rb.in",
+        "npm/litemiyu/install.js",
+    ] {
+        let text = read(path);
+        assert!(
+            !text.contains("SKILL.md") && !text.contains("inreplace") && !text.contains("sed -i"),
+            "{path}"
+        );
+    }
     let install = read("npm/litemiyu/install.js");
     assert!(
-        install.contains("'share', 'litemiyu', 'skills', 'web'")
-            && install.contains("text.split('{dir}').join(skill)"),
+        install.contains(
+            "fs.chmodSync(path.join(__dirname, 'share', 'litemiyu', 'tools', 'web'), 0o755);"
+        ),
         "{install}"
     );
 }

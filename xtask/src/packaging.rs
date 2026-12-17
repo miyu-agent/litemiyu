@@ -12,10 +12,9 @@
 //!
 //! npm 的包里要放程序，所以只在给了 `--archives <目录>`（放着这次发布的三个压缩包）时才出：每个压缩包先照 `SHA256SUMS` 核对
 //! 哈希，再解开，把程序和第三方许可证清单放进那个平台的包；包里的程序和压缩包里的一字不差。主包不带程序，只有启动用的脚本
-//! 和三个平台包的可选依赖，另带随程序带的技能 `share/litemiyu/skills/web/`（WS-2b，从 Linux x86_64 的压缩包里拿，几个平台的
-//! 一样）。主包的安装脚本（`install.js`）把程序硬链进主包的 `bin/`、把 `SKILL.md` 里的 `{dir}` 换成这里的真实路径（npm 的前缀
-//! 不固定，只能装的时候换），程序照 `bin/` 旁边的 `../share/litemiyu/skills/` 认它。npm 不跑安装脚本的，命令是启动脚本、程序在
-//! 平台包里，旁边没有技能，就没有 `web`（文档写着怎么办）。
+//! 和三个平台包的可选依赖，另带随程序装的工具 `share/litemiyu/tools/web`（CT-10，从 Linux x86_64 的压缩包里拿，几个平台的
+//! 一样；权限 0755）。主包的安装脚本（`install.js`）把程序硬链进主包的 `bin/`，程序照 `bin/` 旁边的 `../share/litemiyu/tools/`
+//! 认它。npm 不跑安装脚本的，命令是启动脚本、程序在平台包里，旁边没有工具，就没有 `web`（文档写着怎么办）。
 //!
 //! `SHA256SUMS` 照本地的一份读：发版那天先 `gh release download` 下来再交给这里。放在 `--out`，不写的放 `target/packaging/<标签>/`。
 //! `.SRCINFO` 要 `makepkg --printsrcinfo` 出，在 Arch 上做。
@@ -210,11 +209,11 @@ fn npm(
         files.push((to.join("LICENSE"), license.clone(), 0o644));
         if platform == "linux-x86_64" {
             for (_, dir) in NPM_MAINS {
-                for file in dist::SKILLS {
+                for file in dist::TOOLS {
                     files.push((
                         out.join("npm").join(dir).join("share/litemiyu").join(file),
                         read_bytes(&unpacked.join(file))?,
-                        0o644,
+                        0o755,
                     ));
                 }
             }

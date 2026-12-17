@@ -82,14 +82,22 @@ impl Role {
 
     /// 子代理的会话一轮结束了（阶段 3 P1，`session.rs`）：该向上报的交给父会话的任务表（等它自己派的都报完了才报，`waiting`
     /// 是还在跑的几个）；不欠回报的那一轮（人切进去说话开的）跑完了不报，父会话的任务表照歇着算、告诉界面（SA-1a）。照编号重开
-    /// 的不报。
-    pub fn report_up(&self, end: lm2_core::turn::End, waiting: usize) {
+    /// 的不报。`scheduled` 是这一轮结束时还定着下一次醒来（CT-4c）。
+    pub fn report_up(&self, end: lm2_core::turn::End, waiting: usize, scheduled: bool) {
         self.pulse.ended();
         let mut duty = self.duty();
         duty.ended(end);
         let Some(upstream) = &self.upstream else {
             return;
         };
+        // 这一轮给父会话留了言、还没等到回复的照「等回复」报（CT-3）。
+        if upstream.jobs.agent_asked(&upstream.job) {
+            duty.asked();
+        }
+        // 这一轮结束时还定着下一次醒来的照「定时」报（CT-4c）。
+        if scheduled {
+            duty.scheduled();
+        }
         let report = duty.take(waiting);
         let rested = report.is_none() && !duty.owes() && waiting == 0;
         drop(duty);
@@ -97,6 +105,22 @@ impl Role {
             Some(report) => upstream.jobs.agent_reported(&upstream.job, &report),
             None if rested => upstream.jobs.agent_rested(&upstream.job),
             None => {}
+        }
+    }
+
+    /// 闲下来了（CT-21 甲法）：压着的那一份在跑的都没了（`waiting` 是 0）就补交。
+    pub fn flush(&self, waiting: usize) {
+        let Some(upstream) = &self.upstream else {
+            return;
+        };
+        let mut duty = self.duty();
+        if !duty.held() || waiting > 0 {
+            return;
+        }
+        let report = duty.take(0);
+        drop(duty);
+        if let Some(report) = report {
+            upstream.jobs.agent_reported(&upstream.job, &report);
         }
     }
 
@@ -152,7 +176,7 @@ impl Spawn for UiSpawner {
         if let Some(ctx) = self.ctx.upgrade() {
             parent.preset = ctx.preset();
         }
-        let prepared = agents::prepare(&parent, order)?;
+        let prepared = agents::prepare(&parent, order, call)?;
         let id = prepared.session.meta.id.clone();
         let job = prepared.job.clone();
         let viewed = Arc::new(AtomicBool::new(false));

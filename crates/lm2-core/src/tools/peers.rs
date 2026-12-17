@@ -2,7 +2,7 @@
 //! 主会话；给自己派的子代理（`to` 写任务编号）、父会话（`to: parent`）、别的会话（`to` 写会话编号，同 `history` 的认法）留言，
 //! 写了 `notify_when_idle` 的另订「空了告诉我」。会话之间的话写进对方的收件目录（[`crate::peers`]），父子之间的经父会话的任务表。
 
-use super::common::{Kind, Want, lenient, serde_error, serde_read, want};
+use super::common::{Kind, Want, arg_missing, lenient, serde_error, serde_read, want};
 use super::{Args, Done, bad_args, failed, fill, line, ok, said, said_n};
 use crate::peers::desk::Desk;
 use crate::peers::outbox::NotSent;
@@ -114,7 +114,7 @@ pub(super) fn send(
     let watch = args.flag("notify_when_idle");
     let message = args.str("message");
     if message.is_none() && !watch {
-        return Err(bad_args("missing field `message`"));
+        return Err(bad_args(&arg_missing("message")));
     }
     let to = args.need("to")?;
     let Some(desk) = desk else {
@@ -161,7 +161,7 @@ pub(super) fn send(
             })
         }
         (Some(done), None) => Ok(done),
-        (None, None) => Err(bad_args("missing field `message`")),
+        (None, None) => Err(bad_args(&arg_missing("message"))),
     }
 }
 
@@ -233,6 +233,8 @@ fn deliver(
             let busy = jobs.known(job) == Some(true);
             match (link.tell)(text) {
                 true => {
+                    // 它留言等的回复到了（CT-3）：这一轮结束时不再照「等回复」报。
+                    jobs.agent_answered(job);
                     jobs.agent_resumed(job);
                     let (text, human) = say(if busy { "sent-busy" } else { "sent-woke" }, to);
                     Ok(ok(text, human))

@@ -22,7 +22,7 @@ use super::{Deliver, Update, push};
 use crate::core::Limits;
 pub(crate) use brake::Brake;
 pub(super) use env::reconfigured;
-pub(super) use job::Job;
+pub(super) use job::{Edited, Job};
 pub(super) use jobs::first_due;
 pub(super) use rest::Asleep;
 pub(super) use shared::Shared;
@@ -66,6 +66,8 @@ pub(super) struct Ctx {
     pub loops: bool,
     /// 会话的预设（阶段 3 P7；2026-11-30 起会话当中能换，会话线程换了改它）：回合开始带的几块、派子代理照它（无功能的什么都不带）。
     pub(super) preset: Mutex<lm2_core::presets::Chosen>,
+    /// 普通子代理的场所说明（[`lm2_core::turn::Conn::venue`]）：回合开始带的几块里有它（SY-1）；主会话、fork 的是 `None`。
+    pub(super) venue: Option<String>,
 }
 
 /// 起会话线程时另交的（阶段 3 P1）：这个窗口里的子会话放在哪，是子会话的它的那几样。
@@ -207,14 +209,11 @@ impl Live {
         if let Some(rec) = marked("effort") {
             conn.set_effort(rec.effort);
         }
-        // 预设照开会话时记下的那一张（阶段 3 P7）：配置里后来改了、删了的照旧。
+        // 预设照开会话时记下的那一张（阶段 3 P7，配置里后来改了、删了的照旧）；照编号重开的子代理照普通的、fork 的备好（`-s`，CT-3）。
         if session.meta.preset != lm2_core::presets::Chosen::Full {
             conn.set_preset(session.meta.preset.clone());
         }
-        // 照编号重开的子代理的会话（阶段 3 P1，`-s`）：普通的照子代理备（系统提示、工具），一轮的请求次数照旧有上限。
-        if !session.meta.parent.is_empty() && session.meta.fork.is_none() {
-            lm2_core::agents::as_child(&mut conn, session.meta.depth);
-        }
+        lm2_core::agents::as_kid(&mut conn, &session.meta);
         let kin = Kin {
             kids: Arc::clone(kids),
             role: Role::reopened(&session.meta),
@@ -253,7 +252,7 @@ impl Live {
             deliver: gated,
             shared: Mutex::new(Shared {
                 title: session.meta.title.clone(),
-                tally: Tally::new(conn.price.clone(), conn.window),
+                tally: Tally::new(&conn.label, conn.price.clone(), conn.window),
                 now: Now {
                     provider: model.provider.clone(),
                     model: model.name.clone(),
@@ -277,6 +276,7 @@ impl Live {
             first_effort: Mutex::new(None),
             loops,
             preset: Mutex::new(session.meta.preset.clone()),
+            venue: conn.venue().map(str::to_owned),
         });
         // 派子代理照派的那一刻父会话在用的模型（`Shared::model`，同旧程序）。
         if let Some(parent) = (!memory)
@@ -304,8 +304,9 @@ impl Live {
             })
             .flatten();
         session.set_desk(desk);
-        // 定时触发（阶段 3 P6）：只有主会话有（子代理用不了，同旧程序）。
-        if loops {
+        // 定时触发（阶段 3 P6）：主会话；子代理也有（CT-4c，2026-12-14 项目主人定：普通的、fork 的都给 `schedule_wakeup`，到点
+        // 自己开下一轮），人在子会话里照旧不能 `/loop`（`loops`）。
+        if loops || (kid && conn.offers(lm2_core::schedule::NAME)) {
             session.set_wakeups(Arc::new(super::looping::Wakeups {
                 ctx: Arc::downgrade(&ctx),
                 wake: Arc::clone(&wake),
@@ -396,6 +397,11 @@ impl Live {
             .open_gate(deliver, &self.muted, &self.ctx.log, read, &self.ctx.id);
     }
 
+    /// 正在进行、还没落盘的那一次请求的推送（切进子会话时补交，CT-9e，`viewing.rs`）。
+    pub fn flight(&self) -> Arc<super::open::Flight> {
+        Arc::clone(&self.flight)
+    }
+
     /// 在忙：一轮在跑，或者有排着、还没开轮的话、还没跑的 `!` 命令。换走时在忙的留在后台接着跑（T10），闲着的关掉。
     pub fn busy(&self) -> bool {
         let shared = self.ctx.shared();
@@ -448,15 +454,6 @@ impl Live {
         Ok(())
     }
 
-    /// 人答了第 `call` 次调用（阶段 3；附的图读好了，2026-11-28）：交给在等的会话线程；对不上的交回原因码。
-    pub fn answer(
-        &self,
-        call: &str,
-        answer: (crate::compat::event::Answer, super::asking::Pictures),
-    ) -> Result<(), &'static str> {
-        super::asking::hand(&mut self.ctx.shared(), call, answer)
-    }
-
     /// 交一件要写日志的事（重做、清空、压缩）：办完以前说的话交给会话线程照先后落盘（同 `!` 命令）。
     pub fn hand_held(&self, job: Job) {
         self.ctx.shared().deferred += 1;
@@ -479,7 +476,6 @@ impl Live {
         // 有计划地停下（关窗口、退出）：主会话在跑的那一轮照「重启了」收，下次打开接着做（同发行版，阶段 3 P5）；子代理的照旧
         // 打断（父会话停下时它记一条 `aborted`）。
         shared.halt(!self.ctx.kid);
-        super::asking::wake(&mut shared, false);
         drop(shared);
         // 后台任务表那一头、等收件目录的线程也拿着交给会话线程的通道：先放掉，会话线程才收得到「没人再交了」、收尾退出。
         if let Some(table) = &self.ctx.jobs {

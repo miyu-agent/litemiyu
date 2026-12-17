@@ -37,7 +37,7 @@ pub(crate) enum Sent {
     Left,
 }
 
-/// `image` 发的时候怎么办（见模块文档）。读不了的照原样交回：编码时照旧报「blob 取不出来」。
+/// `image` 发的时候怎么办（见模块文档）。读不了的照原样交回：没有了的、内容对不上的由 [`left_out`] 换成一句说明。
 pub(crate) fn fitted(blobs: &Path, image: &Image) -> Sent {
     if !matches!(
         image.media_type.as_str(),
@@ -88,10 +88,12 @@ fn shrunk_before(blobs: &Path, blob: &Path) -> Option<String> {
     (valid && blob_path(blobs, hex).is_file()).then(|| hex.to_owned())
 }
 
-/// 这张图发不了时换成的那一句（看得了图的模型才问；看不了的照旧换成 [`super::media::omitted`]）：`None` 是照常发。
+/// 这张图发不了时换成的那一句（看得了图的模型才问；看不了的照旧换成 [`super::media::omitted`]）：`None` 是照常发。太大的旧图
+/// 说太大；要发的那个 blob 没有了、内容对不上的（FL-7：图被删了、断电留下半截）说文件已经不在，请求照常发，不再整个报错。
 pub fn left_out(media: &Media<'_>, image: &Image) -> Option<String> {
-    if fitted(media.blobs, image) != Sent::Left {
-        return None;
+    match missing_or_left(media, image)? {
+        Sent::Left => {}
+        _ => return Some(super::media::missing_note(image)),
     }
     let text = match (&image.name, &image.path) {
         (Some(name), Some(path)) => text!("image-left-out-path.txt")
@@ -101,4 +103,19 @@ pub fn left_out(media: &Media<'_>, image: &Image) -> Option<String> {
         _ => text!("image-left-out.txt").to_owned(),
     };
     Some(text)
+}
+
+/// 要发的那个 blob 没有了、内容对不上（[`super::gone::gone`]）。太大、发不了的旧图不算（它换成 [`left_out`] 那一句）。
+pub(crate) fn missing(media: &Media<'_>, image: &Image) -> bool {
+    matches!(missing_or_left(media, image), Some(Sent::Same))
+}
+
+/// 发不了的：太大的是 `Some(Sent::Left)`，blob 不在了的是 `Some(Sent::Same)`；照常发的是 `None`。
+fn missing_or_left(media: &Media<'_>, image: &Image) -> Option<Sent> {
+    let hex = match fitted(media.blobs, image) {
+        Sent::Left => return Some(Sent::Left),
+        Sent::Same => image.blob.clone(),
+        Sent::Blob(hex) => hex,
+    };
+    super::gone::gone(media, &hex).then_some(Sent::Same)
 }

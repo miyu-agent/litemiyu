@@ -1,7 +1,7 @@
-//! 了结以后正文里留什么（蓝图「确认和提问的抽屉」第 7 条），和抽屉、「确认」页共用的写法：一道的回答写成一句。旧日志里
-//! 问过人的确认不允许的照旧写一行（[`denied`]；要人确认的那一套 2026-12-05 去掉了，RM-1）。
+//! 读回的问人了结以后正文里留什么（蓝图「确认和提问的抽屉」第 7 条）：答了的几问（[`report`]），旧日志里问过人的确认不允许的
+//! 那一行（[`denied`]；要人确认的那一套 2026-12-05 去掉了，RM-1）。
 
-use super::{Answer, Decided, Decision, Drawer, Outcome, Texts};
+use super::{Answer, Answered, Asked, Decided, Decision, Texts};
 
 /// 了结以后留什么。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,55 +13,50 @@ pub enum Report {
     /// 不允许：红 `✗` 一行、点开看的全文。理由有几行的，那一行只写第一行接「…」，全文点开看（2026-10-22 项目主人：
     /// 换行写成一串「↵」露在那一行里）；只有一行的全文是空的。
     Denied(String, String),
-    /// 什么都不留：允许了、取消了（取消一定顺带打断这一轮，那一步的结果和「已中断」已经说了，2026-10-11 项目主人）。
+    /// 什么都不留：允许了。
     Nothing,
 }
 
-impl Drawer {
-    /// 了结以后留什么。
-    pub fn report(&self, outcome: &Outcome, texts: &Texts) -> Report {
-        match outcome {
-            Outcome::Answered(a) => {
-                let mut lines = Vec::new();
-                for (p, answer) in a.answers.iter().enumerate() {
-                    // 几问之间空一行（画成一根空竖线）：三问挤在一起时分不清哪个回答属于哪一问（DR-2 真终端里看过）。
-                    if p > 0 {
-                        lines.push(String::new());
-                    }
-                    lines.extend(self.asked_lines(p));
-                    let mut said = if empty(answer) {
-                        texts.unanswered.clone()
-                    } else {
-                        said_lines(answer)
-                    };
-                    if let Some(notes) = &answer.notes {
-                        said.push_str(&texts.notes_suffix.replace("{notes}", &inline(notes)));
-                    }
-                    lines.extend(answer_lines(&said, texts));
-                }
-                Report::Answers(a.answers.len(), lines)
-            }
-            Outcome::Cancelled => Report::Nothing,
+/// 读回的一问答了以后留什么（[`Report::Answers`]）：`asked` 是问的几道题，`answered` 是答的。
+pub fn report(asked: &Asked, answered: &Answered, texts: &Texts) -> Report {
+    let mut lines = Vec::new();
+    for (p, answer) in answered.answers.iter().enumerate() {
+        // 几问之间空一行（画成一根空竖线）：三问挤在一起时分不清哪个回答属于哪一问（DR-2 真终端里看过）。
+        if p > 0 {
+            lines.push(String::new());
         }
+        lines.extend(asked_lines(asked, p));
+        let mut said = if empty(answer) {
+            texts.unanswered.clone()
+        } else {
+            said_lines(answer)
+        };
+        if let Some(notes) = &answer.notes {
+            said.push_str(&texts.notes_suffix.replace("{notes}", &inline(notes)));
+        }
+        lines.extend(answer_lines(&said, texts));
     }
+    Report::Answers(answered.answers.len(), lines)
 }
 
-impl Drawer {
-    /// 第 `page` 问的原文，一行一段（去掉首尾空白、空行）；原文是空的（参数里没写）照短名、「第 N 题」写（[`Drawer::label`]）。
-    fn asked_lines(&self, page: usize) -> Vec<String> {
-        let question = self.question_at(page).map_or("", |q| q.question.trim());
-        let question = if question.is_empty() {
-            self.label(page)
-        } else {
-            question.to_string()
-        };
-        question
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect()
-    }
+/// 第 `page` 问的原文，一行一段（去掉首尾空白、空行）；原文是空的（参数里没写）照短名写（没有短名的是空的）。
+fn asked_lines(asked: &Asked, page: usize) -> Vec<String> {
+    let question = asked.questions.get(page);
+    let text = question.map_or("", |q| q.question.trim());
+    let text = if text.is_empty() {
+        question.map_or_else(String::new, |q| {
+            q.header
+                .clone()
+                .unwrap_or_else(|| q.question.trim().to_string())
+        })
+    } else {
+        text.to_string()
+    };
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// 回答排成的几行：第一行照 `answered_line`（「→ {answer}」），下面几行（自己写的话里的换行）照它前面那一截的宽度缩进，
@@ -121,17 +116,10 @@ fn empty(answer: &Answer) -> bool {
     answer.picked.is_empty() && answer.text.is_none()
 }
 
-/// 同 [`said`]，自己写的话里的换行照留（答完留在正文里的那一块分行画，`answer_lines`）。
+/// 一道的回答写成一段：选了的用「、」接起来，再接自己写的话，话里的换行照留（答完留在正文里的那一块分行画，`answer_lines`）。
 fn said_lines(answer: &Answer) -> String {
     let mut parts = answer.picked.clone();
     parts.extend(answer.text.as_deref().map(|t| t.trim().to_string()));
-    parts.join("、")
-}
-
-/// 一道的回答写成一句：选了的用「、」接起来，再接自己写的话。
-pub fn said(answer: &Answer) -> String {
-    let mut parts = answer.picked.clone();
-    parts.extend(answer.text.as_deref().map(inline));
     parts.join("、")
 }
 

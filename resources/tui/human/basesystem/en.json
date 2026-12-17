@@ -47,7 +47,10 @@
       "subject": "to",
       "icon": "↗"
     },
-    "load_tools": {"name": "Load tools", "icon": "⇣"},
+    "load_tools": {
+      "name": "Load tools",
+      "icon": "⇣"
+    },
     "sessions": {
       "name": "List sessions",
       "icon": "≡"
@@ -74,6 +77,15 @@
       "name": "Cross-session message",
       "subject": "to",
       "icon": "↗"
+    },
+    "view": {
+      "name": "View",
+      "subject": "path",
+      "icon": "→"
+    },
+    "apply_patch": {
+      "name": "Apply patch",
+      "icon": "←"
     }
   },
   "said": {
@@ -89,6 +101,7 @@
     "read/past-end-entries": "past the end, {total} entries",
     "read/past-end-entries/one": "past the end, {total} entry",
     "read/not-a-file": "not a regular file or directory",
+    "view/untaken": "file type this model cannot take, not read",
     "read/binary": "binary file, not read",
     "read/image": "image {width}×{height}",
     "read/image-scaled": "image {width}×{height} (scaled down)",
@@ -119,6 +132,14 @@
     "edit/not-unique/one": "edit {index} matches {count} place",
     "edit/overlap": "edits {first} and {second} overlap",
     "edit/not-text": "not a text file",
+    "apply_patch/done": "{count} files changed",
+    "apply_patch/done/one": "{count} file changed",
+    "apply_patch/invalid": "invalid patch at line {line}",
+    "apply_patch/no-files": "no files in the patch",
+    "apply_patch/not-found": "{path}: hunk {index} not found",
+    "apply_patch/not-text": "not a text file",
+    "apply_patch/rolled-back": "write failed, nothing changed: {error}",
+    "apply_patch/partial": "write failed, some files changed: {error}",
     "shell/done": "{count} lines",
     "shell/done/one": "{count} line of output",
     "shell/quiet": "no output",

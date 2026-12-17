@@ -89,6 +89,14 @@ pub fn encode(
     String::from_utf8(out).expect("请求是 UTF-8")
 }
 
+/// 一条回答记录记上 `frame` 的指纹（CT-7a1）：带签名的思考块照它判还能不能回传，记着这一次的才回传。
+pub fn bound_to(record: Vec<u8>, frame: &Frame<'_>) -> Vec<u8> {
+    let mut line = record;
+    assert_eq!(line.pop(), Some(b'}'));
+    line.extend_from_slice(format!(r#","bound":"{}"}}"#, super::fingerprint(frame)).as_bytes());
+    line
+}
+
 /// 一条带图的 `user` 记录：`images` 接在后面。
 pub fn with_images(record: Vec<u8>, images: &[Image]) -> Vec<u8> {
     let mut line = record;

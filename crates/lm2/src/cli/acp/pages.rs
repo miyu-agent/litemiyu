@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lm2_core::record::Record;
-use lm2_core::record::Usage;
 use lm2_core::record::turns::Table;
 use lm2_core::store::Log;
 use lm2_ui::json::Value;
@@ -98,12 +97,12 @@ struct Picked {
 }
 
 impl Pages {
-    /// 照日志 `log` 从头读一遍建表；`used` 有的另把每次回答的用量（没跳过的、同整份重放交的）记进去。
-    pub fn build(log: &Arc<Log>, live: bool, used: Option<&mut Vec<Usage>>) -> Arc<Pages> {
+    /// 照日志 `log` 从头读一遍建表。
+    pub fn build(log: &Arc<Log>, live: bool) -> Arc<Pages> {
         let pages = Pages {
             log: Arc::clone(log),
             live: AtomicBool::new(live),
-            table: Mutex::new(Table::build(log, used)),
+            table: Mutex::new(Table::build(log)),
         };
         Arc::new(pages)
     }

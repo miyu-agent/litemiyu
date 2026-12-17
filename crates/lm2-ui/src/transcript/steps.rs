@@ -89,13 +89,13 @@ pub struct Step {
     pub display: BTreeMap<String, String>,
     /// 给人看的结构化结果（`tool.result` 的 `detail`）：点开照 `timeline.json` 的 `bodies` 画（「时间线」第 8 条）。
     pub detail: Option<Value>,
-    /// 在跑时最新的一行进度（`tool.progress` 里 `miyu-progress: ` 开头的，见 `progress.rs`）：标题后面暗色接着写，
-    /// 有了结果就去掉（「时间线」第 8a 条）。
-    pub progress: Option<String>,
     /// 工具的输出放掉了（落了盘、画不到）：只记长度和指纹，点开时照调用编号从日志读回（`output.rs`）。
     pub(super) left: Option<Box<super::output::Left>>,
     /// 每次画都要现算的几样记下来（`step_cache.rs`）：参数原文的长度、加减行数、思考估到哪了。
     pub(super) kept: super::step_cache::Kept,
+    /// 这一步（外层的 `shell`）里经通道办的内层调用，照先后（CT-1d、CT-5）：每一次照原生工具的样子是一步，`apply_patch` 成了的
+    /// 拆成一个文件一步（`transcript/inner.rs`）。
+    pub inner: Vec<Step>,
 }
 
 /// 一步的种类。
@@ -194,9 +194,9 @@ impl Step {
             call_id: None,
             display: BTreeMap::new(),
             detail: None,
-            progress: None,
             left: None,
             kept: super::step_cache::Kept::default(),
+            inner: Vec::new(),
         }
     }
 
@@ -341,6 +341,19 @@ impl Tally {
             + tally.messages
             + tally.session_messages;
         tally.lone = doers == 1;
+        // 外层 `shell` 里经命令改的文件（`apply_patch` 拆出来的一个文件一步，CT-5）也算编辑（CT-7a3）：收起那一行照它数、接加减的
+        // 行数。只有一条命令的那几样（短标题、出错整行红）照旧只看外层。
+        tally.edits += segment
+            .steps
+            .iter()
+            .flat_map(|step| step.inner.iter())
+            .filter(|inner| match &inner.kind {
+                StepKind::Tool { name, .. } => {
+                    kind_of(name) == Some(ToolKind::Edit) && !inner.failed()
+                }
+                _ => false,
+            })
+            .count();
         // 一段里只有一条命令、它有短标题就写它：和编辑、别的工具同段也写（2026-10-02 项目主人定）。
         // 同段别的工具也可能带 `description`（派子代理），要认准命令那一步。
         if tally.commands == 1 {

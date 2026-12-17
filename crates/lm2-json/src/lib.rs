@@ -18,7 +18,7 @@ mod reader;
 mod writer;
 
 pub use reader::Reader;
-pub use writer::{Writer, escape};
+pub use writer::{Writer, escape, quote, quote_bytes};
 
 /// 嵌套最多几层（对象、数组合起来数）。再深算 `Syntax` 错，防止恶意的输入撑大栈。
 pub const MAX_DEPTH: usize = 128;

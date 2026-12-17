@@ -3,7 +3,7 @@
 //! 补全预设名；侧边栏那一句。
 
 use crate::compat::presets::Listed;
-use crate::compat::presets::PresetPin;
+use crate::compat::presets::Pin;
 use crate::term::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{ahead, completed, new_argument, side};
@@ -22,8 +22,8 @@ fn press(app: &mut App, code: KeyCode) {
     )));
 }
 
-fn pin(name: &str) -> PresetPin {
-    PresetPin {
+fn pin(name: &str) -> Pin {
+    Pin {
         name: name.to_string(),
         unlisted: false,
         features: std::collections::BTreeMap::new(),

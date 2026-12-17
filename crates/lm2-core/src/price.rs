@@ -9,6 +9,9 @@
 
 use crate::record::Usage;
 
+pub mod bill;
+pub mod money;
+
 /// 目录的 `context_over_200k` 当作这个门槛的一档。
 pub const OVER_200K: u64 = 200_000;
 

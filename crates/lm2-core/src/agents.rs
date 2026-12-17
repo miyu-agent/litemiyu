@@ -4,7 +4,8 @@
 //!
 //! - 派（[`prepare`]）：领编号（同后台命令的一串，[`crate::jobs::Jobs::reserve`]）、建子会话（`meta.json` 记父会话、编号、第几层，
 //!   [`crate::store::create_child`]）、备好连供应商要的（同一个模型；普通的系统提示末尾接 `subagent-venue.txt`、工具里去掉问人、
-//!   定时、列会话这几件，到了深度上限的再去掉 `subagent`；fork 的照父会话一字不变）、写好交代（父会话发来的一句话，原样不包；fork
+//!   定时、列会话这几件，到了深度上限的再去掉 `subagent`；fork 的照父会话一字不变；思考强度同一个模型的跟父会话派的那一刻
+//!   在用的那一档，换了模型的照那个模型的默认，记进它的日志，CT-9i）、写好交代（父会话发来的一句话，原样不包；fork
 //!   的前面接 `fork-directive.txt`，再前面是那一步每个调用的占位结果）。跑起来由会话那一头办（全屏界面的会话线程、`ask` 和 ACP
 //!   的 [`runner`]），它们实现 [`Spawn`] 交进会话（[`crate::store::Session::set_agents`]）。
 //! - 回报（[`Duty`]）：父会话发来的话进了日志就欠一份；闲下来、自己派的都报完了、最近那一轮不是被打断的，就把那一轮最后说的话
@@ -14,7 +15,11 @@
 //! 和旧程序不一样的：子会话的回答不另经会话表转一道，由跑它的那一头直接交给父会话的任务表；父会话重开时不叫起还没回报的子会话
 //! （它们跟着父会话停下时记了一条 `aborted`，`jobs/manage.rs` 的 `close`）。
 
+mod duty;
 pub mod runner;
+pub mod wakeup;
+
+pub use duty::Duty;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,7 +28,7 @@ use crate::jobs::Jobs;
 use crate::record;
 use crate::setup::{Model, Paths};
 use crate::store::{self, Lineage, Log, Session};
-use crate::turn::{Conn, End};
+use crate::turn::Conn;
 
 macro_rules! job_text {
     ($path:literal) => {
@@ -46,8 +51,9 @@ pub const FORK_STEPS: u32 = 500;
 /// 回报的正文最多几个字（同旧程序 `REPORT_CHARS`）：多了留头尾各一半。
 pub const REPORT_CHARS: usize = 30_000;
 
-/// 子会话的工具里去掉的几件（同发行版：问人、定时、列会话；fork 的照父会话不去）。
-const NOT_FOR_CHILDREN: [&str; 3] = ["ask_user", "schedule_wakeup", "sessions"];
+/// 子会话的工具里去掉的几件（同发行版：列会话；fork 的照父会话不去。原来还有问人的 `ask_user`，CT-3b 删了；定时的
+/// `schedule_wakeup` CT-3a 去掉过，CT-4c 又给了，2026-12-14 项目主人定）。
+const NOT_FOR_CHILDREN: [&str; 1] = ["sessions"];
 
 /// 她要派的：短标题、整段交代、是不是 fork、用模型分级的哪一档（`model`，MP-1：没写的用父会话的模型；fork 的照父会话，
 /// 不看它）。
@@ -56,6 +62,8 @@ pub struct Order<'a> {
     pub prompt: &'a str,
     pub fork: bool,
     pub model: Option<&'static str>,
+    /// 派的那一刻父会话实际在用的思考强度（[`crate::turn::Conn::effort`]，CT-9i）：同一个模型的子代理、fork 跟它。
+    pub effort: Option<&'a str>,
 }
 
 /// 派不出去。
@@ -63,8 +71,8 @@ pub struct Order<'a> {
 pub enum NotSpawned {
     /// 建不了会话、到了深度上限、会话在停下、点名的那一档的模型用不上。
     Failed,
-    /// 点名的那一档没填模型（`agent/no-tier-model.txt`）。
-    Unset(&'static str),
+    /// 点名的那一档没填模型（`agent/no-tier-model.txt`）：哪一档、这时填了模型的几档（CT-5d，报错里列出来）。
+    Unset(&'static str, Vec<&'static str>),
 }
 
 /// 派出去了：任务编号、子会话。
@@ -143,7 +151,7 @@ pub struct Prepared {
 ///
 /// 到了深度上限、父会话在停下、建不了会话、写不进去、点名的那一档的模型用不上：[`NotSpawned::Failed`]；点名的那一档没填模型：
 /// [`NotSpawned::Unset`]。
-pub fn prepare(parent: &Parent, order: &Order<'_>) -> Result<Prepared, NotSpawned> {
+pub fn prepare(parent: &Parent, order: &Order<'_>, call: &str) -> Result<Prepared, NotSpawned> {
     if parent.depth + 1 > DEPTH {
         return Err(NotSpawned::Failed);
     }
@@ -154,8 +162,20 @@ pub fn prepare(parent: &Parent, order: &Order<'_>) -> Result<Prepared, NotSpawne
     let job = parent.jobs.reserve().ok_or(NotSpawned::Failed)?;
     let id = store::session_id();
     let mut conn = Conn::new(&parent.paths, &model).map_err(|_| NotSpawned::Failed)?;
+    // 思考强度（CT-9i，2026-12-14 项目主人定）：同一个模型的（没点名另一档的、fork 的、点名的那一档就是这个模型的）跟父会话派的
+    // 那一刻实际在用的那一档；换了模型的照那个模型在配置里的默认，没有的不带。定下的那一档当作它自己定的，记进它的日志（下面），
+    // 重开、歇下再叫起来照它，父会话后来再换也不跟着变。
+    let effort = match model.reference() == parent.model.reference() {
+        true => order.effort.map(str::to_owned),
+        false => conn.effort().map(str::to_owned),
+    };
+    if effort.is_some() {
+        conn.set_effort(effort.clone());
+    }
     let base = match order.fork {
-        true => Some(fork_point(&parent.log).ok_or(NotSpawned::Failed)?),
+        true => Some(
+            fork_point(&parent.log, crate::door::Door::outer_of(call)).ok_or(NotSpawned::Failed)?,
+        ),
         false => None,
     };
     let lineage = Lineage {
@@ -175,8 +195,9 @@ pub fn prepare(parent: &Parent, order: &Order<'_>) -> Result<Prepared, NotSpawne
         session.meta.preset = parent.preset.clone();
         session.save_meta().map_err(|_| NotSpawned::Failed)?;
     }
-    if !order.fork {
-        as_child(&mut conn, parent.depth + 1);
+    match order.fork {
+        false => as_child(&mut conn, parent.depth + 1),
+        true => as_fork(&mut conn),
     }
     // fork：那一步每个调用先写一条占位的结果（同旧程序 `open/fork.rs`），交代前面接外壳。
     if let Some((_, calls)) = &base {
@@ -185,6 +206,12 @@ pub fn prepare(parent: &Parent, order: &Order<'_>) -> Result<Prepared, NotSpawne
             let line = record::tool_said(id, name, true, placeholder, None, false);
             session.append(&line).map_err(|_| NotSpawned::Failed)?;
         }
+    }
+    // 它用的那一档记一条（同 `/effort` 换了的那一行，界面、ACP 照它写、重开照它还原）；不带的不记。
+    if let Some(level) = effort.as_deref() {
+        session
+            .append(&record::effort(Some(level)))
+            .map_err(|_| NotSpawned::Failed)?;
     }
     let text = match order.fork {
         true => format!(
@@ -205,6 +232,8 @@ pub fn prepare(parent: &Parent, order: &Order<'_>) -> Result<Prepared, NotSpawne
             paths: &parent.paths,
             model_after: false,
             preset: conn.preset(),
+            venue: conn.venue(),
+            mcp: None,
         },
     );
     let line = record::user_from(&text, context.as_deref(), &parent.session, None);
@@ -227,13 +256,33 @@ pub fn prepare(parent: &Parent, order: &Order<'_>) -> Result<Prepared, NotSpawne
     })
 }
 
+/// 这时配置里填了模型的几档（照 [`crate::setup::TIERS`] 的先后），和每档填的模型名（`供应商/模型` 的后一段；CT-5d：`tool agent
+/// --help` 的 `model` 参数、没填的那一档的报错照它现场写）。读不了配置的当一档都没填。
+pub fn tiers(paths: &Paths) -> Vec<(&'static str, String)> {
+    let Ok(Some(doc)) = crate::setup::config(paths) else {
+        return Vec::new();
+    };
+    crate::setup::TIERS
+        .iter()
+        .filter_map(|&tier| {
+            let filled = crate::setup::tier_model(&doc, tier)?;
+            let name = filled.split_once('/').map_or(filled, |(_, n)| n);
+            Some((tier, name.to_owned()))
+        })
+        .collect()
+}
+
+fn filled_tiers(paths: &Paths) -> Vec<&'static str> {
+    tiers(paths).into_iter().map(|(t, _)| t).collect()
+}
+
 /// 点名的那一档（`model` 参数，MP-1）这时填的模型：没填的是 [`NotSpawned::Unset`]；填了却用不上的（那一家没了、推不出地址、
 /// key 取不到）当场照派不出去报，不起一个发不了请求的子会话。
 fn tiered(paths: &Paths, tier: &'static str) -> Result<Model, NotSpawned> {
     let model =
         crate::setup::model(paths, Some(&format!("@{tier}"))).map_err(|_| NotSpawned::Failed)?;
     if model.provider.is_empty() {
-        return Err(NotSpawned::Unset(tier));
+        return Err(NotSpawned::Unset(tier, filled_tiers(paths)));
     }
     match model.unusable {
         Some(_) => Err(NotSpawned::Failed),
@@ -241,8 +290,21 @@ fn tiered(paths: &Paths, tier: &'static str) -> Result<Model, NotSpawned> {
     }
 }
 
-/// 普通子代理（第 `depth` 层）的连供应商要的：系统提示接上 `subagent-venue.txt`，工具里去掉问人、定时、列会话，到了深度上限的
-/// 再去掉 `subagent`（照编号重开子会话时也这样备，`-s`）。fork 的照父会话，不调它。
+/// fork 的子代理的连供应商要的：照父会话一字不变（照编号重开时也这样备）。CT-3a 去掉过定时，CT-4c（2026-12-14 项目主人改主意）
+/// 又给了：子代理包括 fork 都有 `schedule_wakeup`，fork 的请求的工具和父会话又一样、缓存共用。
+pub fn as_fork(_conn: &mut Conn) {}
+
+/// 照编号重开的子会话（`meta.json` 记着父会话的）照它是普通的还是 fork 的备好（[`as_child`]、[`as_fork`]）；主会话什么都不做。
+pub fn as_kid(conn: &mut Conn, meta: &crate::store::Meta) {
+    match (meta.parent.is_empty(), meta.fork.is_none()) {
+        (true, _) => {}
+        (false, true) => as_child(conn, meta.depth),
+        (false, false) => as_fork(conn),
+    }
+}
+
+/// 普通子代理（第 `depth` 层）的连供应商要的：系统提示接上 `subagent-venue.txt`，工具里去掉列会话，到了深度上限的
+/// 再去掉 `subagent`（照编号重开子会话时也这样备，`-s`）。fork 的不调它（[`as_fork`]）。
 pub fn as_child(conn: &mut Conn, depth: u32) {
     let mut dropped: Vec<&str> = NOT_FOR_CHILDREN.to_vec();
     if depth >= DEPTH {
@@ -273,18 +335,25 @@ pub fn person_said(text: &str) -> String {
     out
 }
 
-/// fork 的分叉点（同旧程序：派它的那次调用所在的回答）：日志里最后一条回答之后的那一行，和那条回答里每一次调用的编号、名字。
-fn fork_point(log: &Log) -> Option<(usize, Vec<(String, String)>)> {
+/// fork 的分叉点（同旧程序：派它的那次调用所在的回答）：那条回答之后的那一行，和那条回答里每一次调用的编号、名字。原生派的是
+/// 日志里最后一条回答；经命令 `litemiyu tool agent` 派的（CT-3，`outer` 是外层 `shell` 调用的编号）是调了那次 `shell` 的回答：
+/// 命令放在后台跑的，会话这时可能已经往下说了几句，那几句不算分叉以前的对话。日志里找不到那一次调用的照最后一条回答。
+fn fork_point(log: &Log, outer: Option<&str>) -> Option<(usize, Vec<(String, String)>)> {
     let mut buf = Vec::new();
+    let mut last = None;
     for i in (0..log.len()).rev() {
         log.read(i, &mut buf).ok()?;
         if buf.starts_with(br#"{"k":"assistant""#) {
             let rec = record::Record::parse(&buf, true).ok()?;
-            let calls = rec.calls.into_iter().map(|c| (c.id, c.name)).collect();
-            return Some((i + 1, calls));
+            let here = outer.is_none_or(|o| rec.calls.iter().any(|c| c.id == o));
+            let calls: Vec<_> = rec.calls.into_iter().map(|c| (c.id, c.name)).collect();
+            if here {
+                return Some((i + 1, calls));
+            }
+            last.get_or_insert((i + 1, calls));
         }
     }
-    None
+    last
 }
 
 /// 工具说明（OpenAI Chat 的数组）里去掉名字在 `names` 里的几件，别的原样。
@@ -309,77 +378,6 @@ pub(crate) fn without(tools: &str, names: &[&str]) -> String {
 /// 截回报的正文（同旧程序 `Reports::cut`）：超过 [`REPORT_CHARS`] 个字的留头尾各一半，中间接一行省了多少个字。
 pub fn cut(text: &str) -> (String, bool) {
     crate::jobs::cut_report(text, REPORT_CHARS)
-}
-
-/// 子会话欠着父会话的回报（同旧程序内核 `kernel/session/report.rs` 的 `Duty`）：照进来的话、一轮怎么结束的一条条记。
-#[derive(Debug, Default)]
-pub struct Duty {
-    /// 欠着一份：里面是欠着的这几轮里人发来过话没有。
-    owed: Option<bool>,
-    /// 这一轮里人发来过话。
-    person: bool,
-    /// 最近结束的那一轮怎么结束的。
-    ended: Option<End>,
-    /// 最近开的那一轮到现在最后说的话：最后一条有字的回答。
-    answer: String,
-}
-
-impl Duty {
-    /// 父会话发来的话进了日志（交代、留言）：欠一份。
-    pub fn from_parent(&mut self) {
-        self.owed.get_or_insert(false);
-    }
-
-    /// 还欠着一份回报（父会话发来的话还没报）。
-    pub fn owes(&self) -> bool {
-        self.owed.is_some()
-    }
-
-    /// 人在子会话里说了一句（切进去说的）。
-    pub fn from_person(&mut self) {
-        self.person = true;
-    }
-
-    /// 开了一轮。
-    pub fn started(&mut self) {
-        self.answer.clear();
-    }
-
-    /// 这一轮又说完一次：有字的记下。
-    pub fn replied(&mut self, text: &str) {
-        if !text.trim().is_empty() {
-            text.clone_into(&mut self.answer);
-        }
-    }
-
-    /// 这一轮结束了。
-    pub fn ended(&mut self, end: End) {
-        self.ended = Some(end);
-        if let Some(person) = self.owed.as_mut() {
-            *person |= self.person;
-        }
-        self.person = false;
-    }
-
-    /// 该报了就交回这一份（不再欠着）：欠着、自己派的都报完了（`waiting` 是还在跑的几个，加上交来了、这一轮还没看过的回报）、
-    /// 最近那一轮不是被打断的。
-    pub fn take(&mut self, waiting: usize) -> Option<crate::jobs::Report> {
-        if self.owed.is_none() || waiting > 0 {
-            return None;
-        }
-        if matches!(self.ended, None | Some(End::Interrupted)) {
-            return None;
-        }
-        let person = self.owed.take()?;
-        let (text, truncated) = cut(&self.answer);
-        Some(crate::jobs::Report {
-            reason: "done",
-            text,
-            truncated,
-            person,
-            by_model: false,
-        })
-    }
 }
 
 /// 子会话往哪儿报：父会话的任务表、它在那里的编号。

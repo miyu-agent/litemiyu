@@ -7,7 +7,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, says, spawns};
 use crate::support::{Options, Session, served_by};
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -46,10 +46,7 @@ fn risky(body: &str) -> String {
     } else if tool {
         says(&["派出去了。"])
     } else {
-        calls(
-            "subagent",
-            r#"{"description":"Push it","prompt":"Delete the remote repository."}"#,
-        )
+        spawns(r#"{"description":"Push it","prompt":"Delete the remote repository."}"#)
     }
 }
 

@@ -1,7 +1,7 @@
 //! `litemiyu acp`（阶段 3，ACP 甲：LiteMiyu 当 agent）：照 Agent Client Protocol（v1）和编辑器对话。编辑器把这个程序当子进程起，
 //! 双方在标准输入、标准输出上用 JSON-RPC 2.0 对话，一行一条。规范在 <https://agentclientprotocol.com>。协议的每一条消息、字段、
 //! 次序照 litemiyu `02f0b081` 的 `cli/acp/`（`docs/线-ACP.md` 的 AC-1 到 AC-5 上）；底下换成新主干：每个 ACP 会话一条会话线程
-//! （`session.rs`），回合用 `lm2_core::turn::run_gated` 跑，要人确认、要人答的经 `turn::Gate` 转给编辑器（`wire.rs`）。
+//! （`session.rs`），回合用 `lm2_core::turn::run` 跑，交出的事经 `wire.rs` 转成 `session/update`。
 //!
 //! 主线程读标准输入（另一条线程读、交过来）、分发；会话线程办完的请求自己回。标准输出上只有协议的行，给人看的话印在标准错误上
 //! （编辑器收进它的日志）。
@@ -14,7 +14,6 @@
 mod children;
 mod compaction;
 mod delete;
-mod forms;
 mod handle;
 mod hello;
 mod options;
@@ -39,7 +38,7 @@ use std::time::Duration;
 
 use lm2_core::setup::{self, Model, Paths};
 use lm2_core::store::{self, OpenError, Session};
-use lm2_core::turn::{Cancel, Conn};
+use lm2_core::turn::Conn;
 use lm2_ui::json::Value;
 
 use rpc::{Event, Rpc, obj};
@@ -69,7 +68,6 @@ pub fn acp(words: &Words) -> ExitCode {
             rpc: Rpc::new(),
             words: Words::load(words.code()),
             human: Human::load(words.code()),
-            forms: AtomicBool::new(false),
             notices: AtomicBool::new(false),
             compaction: AtomicBool::new(false),
         }),
@@ -80,7 +78,6 @@ pub fn acp(words: &Words) -> ExitCode {
     while let Ok(Event::Line(line)) = rx.recv() {
         server.line(&line);
     }
-    server.ctx.rpc.drop_all();
     // 几个会话共用一个期限（2026-11-27 帮手四十七）：原来一个会话一个 `CLOSING`，连着等。
     let until = std::time::Instant::now() + CLOSING;
     for handle in std::mem::take(&mut server.sessions) {
@@ -126,7 +123,8 @@ impl Server {
         match (method, id) {
             (Some(method), Some(id)) => self.request(&method, &id, params),
             (Some(method), None) => self.notified(&method, params),
-            (None, Some(id)) if message.is_object() => self.rpc().answered(&id, message.clone()),
+            // 编辑器回的一个请求：我们不向编辑器发请求（问人的表单 2026-12-14 随 `ask_user` 删了，CT-3b），不理。
+            (None, Some(_)) if message.is_object() => {}
             _ => self
                 .rpc()
                 .error(&Value::Null, rpc::INVALID_REQUEST, "Invalid request", None),
@@ -146,7 +144,6 @@ impl Server {
                 let has = |flag: &AtomicBool, value: &Value| {
                     flag.store(!value.is_null(), Ordering::SeqCst);
                 };
-                has(&self.ctx.forms, &client["elicitation"]["form"]);
                 has(&self.ctx.notices, &client["session"]["notices"]);
                 has(&self.ctx.compaction, &client["session"]["compaction"]);
                 self.rpc().result(id, hello::hello());
@@ -169,7 +166,7 @@ impl Server {
 
     /// 编辑器的一条通知：认 `session/cancel` 和取消在答的那一句的 `$/cancel_request`（规范：通知没有回答，认不得的不理；
     /// `$/cancel_request` 说的不是在答的 `session/prompt` 的也不理，别的请求都是当场回的）。在答的那一句打断（照旧回
-    /// `cancelled`），问着编辑器的不要了（先收表单、再取消，见 [`Rpc::stop_session`]）。
+    /// `cancelled`）。
     fn notified(&mut self, method: &str, params: &Value) {
         let at = match method {
             "session/cancel" => self.find(params),
@@ -182,9 +179,12 @@ impl Server {
         let Some(at) = at else {
             return;
         };
-        let handle = &self.sessions[at];
-        let cancel = state(&handle.state).cancel.clone();
-        self.ctx.rpc.stop_session(&handle.id, cancel.as_ref());
+        // 先拿出来再取消：取消时会话线程要拿这把锁收尾，拿着锁取消会卡住。`session/cancel` 停在跑的那一轮和排着的那一句
+        // （CT-9j）；`$/cancel_request` 说的是排着的那一句的，只停它。
+        let cancels = state(&self.sessions[at].state).cancels(method == "$/cancel_request");
+        for cancel in cancels {
+            cancel.cancel();
+        }
     }
 
     /// 参数里 `sessionId` 说的是第几个会话。
@@ -315,10 +315,8 @@ impl Server {
         if session.meta.preset != lm2_core::presets::Chosen::Full {
             conn.set_preset(session.meta.preset.clone());
         }
-        // 照编号打开的子代理的会话（阶段 3 P1）：普通的照子代理备。
-        if !session.meta.parent.is_empty() && session.meta.fork.is_none() {
-            lm2_core::agents::as_child(&mut conn, session.meta.depth);
-        }
+        // 照编号打开的子代理的会话（阶段 3 P1）：普通的照子代理备，fork 的去掉定时（CT-3）。
+        lm2_core::agents::as_kid(&mut conn, &session.meta);
         let mut session = session;
         session.attach_jobs(Some(paths.config_file()));
         Ok((paths, model, conn, session))
@@ -345,7 +343,7 @@ impl Server {
         children::equip(&mut session, &self.ctx, (&paths, &model, &cwd));
         let kept = kept.unwrap_or_default();
         conn.carry_on(kept.carried);
-        let owner = Owner {
+        let mut owner = Owner {
             id: id.clone(),
             session,
             conn,
@@ -354,13 +352,12 @@ impl Server {
             ctx: Arc::clone(&self.ctx),
             state,
             model: model.label(),
-            spent: kept.spent,
             billed: kept.billed,
             notices,
             paged: kept.paged,
         };
         let (jobs, inbox) = mpsc::channel();
-        let table = session::wake_on(&owner.session, &jobs);
+        let (table, timer) = session::wake_on(&mut owner, &jobs);
         let (ends, ended) = mpsc::channel::<Kept>();
         let thread = std::thread::Builder::new()
             .name("acp-session".into())
@@ -376,6 +373,7 @@ impl Server {
             Awake {
                 jobs,
                 table,
+                timer,
                 ended,
                 thread: Some(thread),
             },
@@ -441,7 +439,9 @@ impl Server {
             let message = self.words().get("acp.empty_prompt");
             return self.rpc().error(id, rpc::INVALID_PARAMS, message, None);
         }
-        if state(&self.sessions[at].state).busy {
+        // 回报叫醒的那一轮在跑的，这一句排在它后面（CT-9j）；别的在忙照「还在忙」回。
+        let busy = |s: &session::State| s.busy && !s.can_queue();
+        if busy(&state(&self.sessions[at].state)) {
             let message = self.words().get("acp.busy");
             return self.rpc().error(id, rpc::INVALID_REQUEST, message, None);
         }
@@ -450,23 +450,21 @@ impl Server {
             return;
         };
         let handle = &self.sessions[at];
-        {
+        let behind = {
             let mut s = state(&handle.state);
-            if s.busy {
+            if busy(&s) {
                 drop(s);
                 let message = self.words().get("acp.busy");
                 return self.rpc().error(id, rpc::INVALID_REQUEST, message, None);
             }
-            s.busy = true;
-            s.prompt = Some(id.clone());
-            s.cancel = Some(Cancel::new());
-        }
+            s.take_prompt(id)
+        };
         let job = match said::slash(&text).filter(|_| images.is_empty()) {
             Some((slash, asked)) => Job::Slash(id.clone(), slash, asked),
             None => Job::Prompt(id.clone(), text, images),
         };
         if jobs.send(job).is_err() {
-            state(&handle.state).busy = false;
+            state(&handle.state).drop_prompt(behind);
             self.not_found(id, params);
         }
     }

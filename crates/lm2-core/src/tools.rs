@@ -1,9 +1,10 @@
-//! 四个工具：`read`、`write`、`edit`、`shell`（七之二第 4 条）。参数、结果的写法照 litemiyu，结果里给模型看的字从
-//! `resources/software/basesystem/` 原样取；每个结果另带一句给人看的说法（[`Said`]：编号和字段，同 litemiyu 的
-//! `said`），字在 `resources/tui/human/basesystem/`，由界面、命令行照编号取。
+//! 自带的工具（原生的 `shell`、`view`、`schedule_wakeup`，经命令用的 `apply_patch`、`jobs` 这些）。参数、结果的写法照 litemiyu，
+//! 结果里给模型看的字从 `resources/software/basesystem/` 原样取；每个结果另带一句给人看的说法（[`Said`]：编号和字段，同 litemiyu
+//! 的 `said`），字在 `resources/tui/human/basesystem/`，由界面、命令行照编号取。
 //!
-//! 文件工具（[`read`]、[`write`]、[`edit`]）2026-11-27 帮手四十一照旧程序 `basesystem/{read,write,edit}.rs` 逐分支搬齐：读图片、
-//! 认编码和换行、找不到时列相近的名字、改之前核对模型看过的内容（[`seen`]）、`edit` 的宽松匹配。参数照旧程序内核先照参数格式
+//! 读文件（[`view`]，底下是原来 `read` 的读法 [`read`]）、改文件（[`patch`]，找法、拼法是原来 `edit` 的）2026-11-27 帮手四十一照
+//! 旧程序 `basesystem/{read,write,edit}.rs` 逐分支搬齐：读图片、认编码和换行、找不到时列相近的名字、宽松匹配。`read`、`write`、
+//! `edit`、`ask_user` 四件 CT-3b（2026-12-14）删了，旧日志里它们的调用参数照旧规整（[`removed`]）。参数照旧程序内核先照参数格式
 //! 修正（[`json::repair`]），读不懂的照 serde 的写法报（[`json`]）。
 
 use std::path::{Path, PathBuf};
@@ -22,30 +23,33 @@ macro_rules! text {
 }
 
 // 放在 `text!` 后面：它们要用这个宏。
-pub mod ask_user;
 mod common;
-mod edit;
 mod files;
 pub mod guard;
 pub mod history;
 mod jobs;
 mod json;
+mod patch;
+/// `apply_patch` 做成了的结果那一句里记删掉的文件原来有几行的那一格（CT-7a3）。
+pub use patch::GONE as PATCH_GONE;
+pub use patch::place::{shown as patch_shown, whole as patch_whole};
+pub use patch::touched::{Mark as PatchMark, Touch, Touched, touched};
 mod peers;
 mod read;
-pub mod seen;
+mod removed;
 mod shape;
 pub(crate) mod shell;
 mod subagent;
 mod text;
 pub mod usage;
+pub(crate) mod view;
 mod wakeup;
-mod write;
 
-pub use seen::Seen;
-pub use shell::{Port, stop_jobs};
+pub use shell::{Inner, Port, Serve, stop_jobs};
+pub(crate) use subagent::started;
 
-/// 照模板填字：`{名字}` 换成值。
-fn fill(template: &str, fields: &[(&str, &str)]) -> String {
+/// 照模板填字：`{名字}` 换成值，值原样（要转义的用 [`crate::jobs::render::fill`]）。工具结果、MCP 的结果（`mcp/result.rs`）共用。
+pub(crate) fn fill(template: &str, fields: &[(&str, &str)]) -> String {
     let mut out = template.to_owned();
     for (k, v) in fields {
         out = out.replace(&format!("{{{k}}}"), v);
@@ -178,6 +182,11 @@ fn line(text: impl Into<String>) -> String {
     text
 }
 
+/// 参数也认的别的值（CT-18）：工具、参数、也认的写法、同哪一个值。说明里用的动词和取值的名字对不上的（`jobs` 的说明写「List,
+/// read or stop」，动作名是 `output`）两个都认；命令的 `--help`、核对取值照它列出（`lm2` 的 `cli/tool.rs`）。发给模型的工具
+/// 说明不变。
+pub const ALSO: [(&str, &str, &str, &str); 1] = [("jobs", "action", jobs::READ.0, jobs::READ.1)];
+
 /// 工具的参数：几种值，照名字取。
 #[derive(Default)]
 struct Args {
@@ -234,8 +243,7 @@ impl Args {
         self.bools.iter().any(|(n, v)| n == k && *v)
     }
     fn need(&self, k: &str) -> Result<&str, Done> {
-        self.str(k)
-            .ok_or_else(|| bad_args(&format!("missing field `{k}`")))
+        self.str(k).ok_or_else(|| bad_args(&common::arg_missing(k)))
     }
 }
 
@@ -300,32 +308,29 @@ pub fn canonical(name: &str, arguments: &str) -> Option<String> {
 
 /// 跑一个工具。`stop` 交回 `true` 时停下（命令照样杀掉）。
 pub fn run(name: &str, arguments: &str, cwd: &Path, stop: &dyn Fn() -> bool) -> Done {
-    run_in(name, arguments, cwd, stop, None, None)
+    run_in(name, arguments, cwd, stop, None)
 }
 
-/// 同 [`run`]，带着这个会话的后台任务表和这一次调用的编号（阶段 3 P2）：`shell` 放得到后台，`jobs` 查得到、停得了；`seen` 是
-/// 模型看过的文件（[`seen`]）：`write`、`edit` 改之前照它核对，前台的 `shell` 跑完照它认出命令改了的文件。记忆的文件夹放开
-/// （同 [`run_as`] 的 `memory` 是真的）。
+/// 同 [`run`]，带着这个会话的后台任务表和这一次调用的编号（阶段 3 P2）：`shell` 放得到后台，`jobs` 查得到、停得了。记忆
+/// 开着（同 [`run_as`] 的 `memory` 是真的）。
 pub fn run_in(
     name: &str,
     arguments: &str,
     cwd: &Path,
     stop: &dyn Fn() -> bool,
     port: Option<&Port<'_>>,
-    seen: Option<&Seen>,
 ) -> Done {
-    run_as(name, arguments, cwd, stop, port, seen, true)
+    run_as(name, arguments, cwd, stop, port, true)
 }
 
-/// 同 [`run_in`]，`memory` 是会话的预设开不开记忆（2026-11-30，`crate::presets::Chosen::remembers`）：假的，`read`、`write`、
-/// `edit` 碰记忆的文件夹同碰数据目录里别的地方一样被拒（[`crate::fs::Own::without_memory`]）。
+/// 同 [`run_in`]，`memory` 是会话的预设开不开记忆（2026-11-30，`crate::presets::Chosen::remembers`）：假的，`apply_patch`
+/// 写进项目记忆以后不记项目根（PM-1 的 `origin`）。`view`、`apply_patch` 读写记忆的文件夹不看它（OP-1）。
 pub fn run_as(
     name: &str,
     arguments: &str,
     cwd: &Path,
     stop: &dyn Fn() -> bool,
     port: Option<&Port<'_>>,
-    seen: Option<&Seen>,
     memory: bool,
 ) -> Done {
     let Some(mut arguments) = repaired(name, arguments) else {
@@ -333,7 +338,7 @@ pub fn run_as(
     };
     // 文件工具只照原文读（[`common::Typed`]），解出来的几格用不上：不解、原文不另抄一份（审计 L-4：`write` 的内容原来在这里
     // 多拿两份）。解不成的照下面同样只交原文。
-    let args = match matches!(name, "read" | "write" | "edit") {
+    let args = match matches!(name, "view" | "apply_patch") {
         true => Ok(Args {
             raw: std::mem::take(&mut arguments),
             ..Args::default()
@@ -342,29 +347,19 @@ pub fn run_as(
     };
     let args = match args {
         Ok(a) => a,
-        // 照参数格式修正过、是一个对象，只是里面有这一份读不了的写法（`edits` 里写成字的布尔这些）：文件工具和 `shell` 另照原文
-        // 照 serde 的规矩读（`common::Typed`），报一样的话；别的照旧。
-        Err(_) if matches!(name, "read" | "write" | "edit" | "shell") => Args {
+        // 照参数格式修正过、是一个对象，只是里面有这一份读不了的写法：`shell` 另照原文照 serde 的规矩读（`common::Typed`），报一样
+        // 的话；别的照旧。
+        Err(_) if name == "shell" => Args {
             raw: arguments.clone(),
             ..Args::default()
         },
         Err(_) => return not_an_object(name),
     };
-    let empty = Seen::default();
-    let seen_files = seen.unwrap_or(&empty);
     let done = match name {
-        "read" => read::read(&args, cwd, stop, memory),
-        "write" => write::write(&args, cwd, stop, seen_files, memory),
-        "edit" => edit::edit(&args, cwd, stop, seen_files, memory),
-        "shell" => {
-            let before = seen.map(seen::Seen::stamps);
-            let done = shell::run((&arguments, &args), cwd, stop, port);
-            match before {
-                Some(before) => done.map(|d| seen::after_shell(d, before)),
-                None => done,
-            }
-        }
-        "jobs" => jobs::run(&args, port.map(|p| p.jobs), stop),
+        "apply_patch" => patch::apply(&args, cwd, stop, memory),
+        "view" => view::view(&args, cwd, stop),
+        "shell" => shell::run((&arguments, &args), cwd, stop, port),
+        "jobs" => jobs::run(&args, port.map(|p| p.jobs)),
         "subagent" => subagent::run(&args, port),
         "send_message" => peers::send(
             &args,

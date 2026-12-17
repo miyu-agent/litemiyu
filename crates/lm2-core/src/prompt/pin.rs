@@ -1,7 +1,8 @@
-//! 系统提示里的技能列表在会话头一句话时定下（阶段 3 的 P10；旧程序造会话时冻进快照的 `skills` 那一块）：记一条
-//! `{"k":"skills","listing":"…"}`（一个都没有的不写 `listing`），不是消息，拼请求不读。系统提示照它写（[`crate::turn::Conn::pin`]），
-//! 重开会话、换模型以后照旧是这一份；会话中途列表变了，回合开始在那一句前面交一份新的完整列表（[`changed`]，旧程序
-//! `skills/watch.rs` 的 `tail`）。
+//! 技能列表（阶段 3 的 P10）。SY-1（2026-12-13）起不进系统提示：是用户一侧的事实（[`super::facts`]）。有效历史里还没有列表的
+//! （会话的头一轮、压缩和撤销拿走了、以前开的会话列表在系统提示里）交原文（`skills/open.txt` 那一行接每个技能一行）；有效历史里
+//! 最近的那一份和这时的不一样的，交一份外壳里的完整列表（[`changed`]，旧程序 `skills/watch.rs` 的 `tail`），一个都没有了的说一句。
+//! 以前会话头一句话时记一条 `{"k":"skills","listing":"…"}`（「定下的那一份」，系统提示照它写）；现在不记、不读，迁移工具照旧写
+//! （`record`），旧日志里的那一条照设置行跳过。
 
 use crate::store::Log;
 
@@ -20,25 +21,11 @@ const NONE: &str = include_str!(concat!(
 ));
 
 /// 记下的那一条的开头。
+#[cfg(feature = "migrate")]
 const HEAD: &[u8] = br#"{"k":"skills""#;
 
-/// 会话定下的那一份：最后一条还算数的 `skills` 记录里的列表（一个都没有的是 `Some(None)`）；还没定的是 `None`。
-pub fn pinned(log: &Log) -> Option<Option<String>> {
-    let line = log.setting("skills")?;
-    let mut buf = Vec::new();
-    log.read(line, &mut buf).ok()?;
-    let mut listing = None;
-    let mut src = &buf[..];
-    lm2_json::Reader::new(&mut src)
-        .object(&mut |k, r| match k {
-            "listing" => r.string().map(|text| listing = Some(text)),
-            _ => r.skip(),
-        })
-        .ok()?;
-    Some(listing)
-}
-
-/// 定下的那一条。
+/// 定下的那一条（只给迁移工具：旧程序的会话快照里冻着的那一份照旧记下）。
+#[cfg(feature = "migrate")]
 pub(super) fn record(listing: Option<&str>) -> Vec<u8> {
     let mut out = HEAD.to_vec();
     if let Some(listing) = listing {
@@ -70,37 +57,14 @@ pub(super) fn listing_of(inner: &str) -> Option<String> {
     (inner != NONE.trim_end()).then(|| inner.to_owned())
 }
 
-/// 会话当中换了预设（2026-11-30，`/preset`）：照新的预设 `preset` 重新定下技能列表（和定下的那一份不一样的另记一条，系统提示下一个
-/// 回合照它写，[`crate::turn::Conn::pin`]），清掉上一次量的指纹（下一个回合开始照有效历史再比一次：会话中途交过的列表和新定的
-/// 不一样的再交一份，`facts.rs`）。还没定过的（这一步以前开的会话、无功能开的会话）不补记：系统提示每个回合照这时找得到的、
-/// 照这时的预设写。换成无功能的、应急模式不找技能。
-///
-/// # Errors
-///
-/// 写不进日志。
-pub fn repin(
-    log: &Log,
-    paths: &crate::setup::Paths,
-    preset: &crate::presets::Chosen,
-) -> std::io::Result<()> {
-    if preset.is_bare() || crate::rescue::on() {
-        return Ok(());
-    }
-    let Some(pinned) = pinned(log) else {
-        return Ok(());
-    };
-    let doc = crate::setup::config(paths)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let (mut skills, _) = crate::skills::look(paths, &doc);
-    // 列技能要读文件的工具（同 `facts.rs`、`Conn::pin`）。
-    let reads = preset.allows("read");
-    skills.retain(|s| reads && preset.allows(&crate::skills::feature_id(&s.head.name)));
-    let now = crate::skills::listing(&skills);
-    if now != pinned {
-        log.append(&record(now.as_deref()))?;
-    }
+/// 原文那一份的头一行（`skills/open.txt`，以换行结尾）：后面跟着的、`- ` 开头的几行是一个个技能（[`crate::skills::listing`]：每一项
+/// 照模板转义成一行）。
+pub(super) fn raw_open_line() -> &'static str {
+    crate::skills::OPEN
+}
+
+/// 会话当中换了预设（2026-11-30，`/preset`）：忘掉上一次量的指纹和照它列出来的那一份（[`crate::store::Log::skills_stamp`]），
+/// 下一个回合开始照新的预设再找一遍，和有效历史里最近交过的那一份不一样的再交一份（`facts.rs`）。
+pub fn forget(log: &Log) {
     *log.skills_stamp() = None;
-    Ok(())
 }

@@ -7,7 +7,7 @@ use crate::replies::{calls, says};
 use lm2_testkit::Reply;
 
 /// 把一份回答报的输入用量换成 `input`（`says`、`calls` 报的是 120 或者没报）。
-fn costing(body: String, input: u64) -> String {
+pub(crate) fn costing(body: String, input: u64) -> String {
     let usage = format!(
         r#","usage":{{"prompt_tokens":{input},"completion_tokens":12,"total_tokens":{}}}}}"#,
         input + 12
@@ -26,7 +26,7 @@ fn costing(body: String, input: u64) -> String {
     )
 }
 
-fn compacting_config(base_url: &str, model: &str, compaction: &str) -> String {
+pub(crate) fn compacting_config(base_url: &str, model: &str, compaction: &str) -> String {
     format!(
         "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
          [providers.fake.models.\"m1\"]\n{model}\n\n[models]\nchat = \"fake/m1\"\n\n[compaction]\n{compaction}\n"

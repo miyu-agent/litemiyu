@@ -232,4 +232,37 @@ mod tests {
         assert!(written.contains_key("ui.language"), "别的项照旧算数");
         assert!(written.contains_key("providers.fake.name"));
     }
+
+    /// 施工 PH-1、PH-3：`providers.<id>.headers` 写对的不算问题；有一条写错（不许写的头、认不出的占位、不是 `名字: 值`、写成一张
+    /// 表、不是字的列表）的整个算写错，照「已忽略」列这一项。
+    #[test]
+    fn written_headers_are_checked_like_the_core_reads_them() {
+        let good = "[providers.relay]\nbase_url = \"http://x\"\nheaders = [\"X-Model: {model}\", \"X-Window: {context_window}\", \
+                    \"X-Out: {max_output}\", \"Authorization: Bearer {secret:relay}\", \"X-Trace: {env:TRACE}\", \
+                    \"x-opencode-session: ses_{session_digest}\"]\n";
+        assert_eq!(of(good), Vec::new());
+        for bad in [
+            "headers = [\"Host: x\"]",
+            "headers = [\"Content-Type: x\"]",
+            "headers = [\"X-A: {models}\"]",
+            "headers = [\"X-A: {model\"]",
+            "headers = [\"X-A 1\"]",
+            "headers = [\"X-Ok: 1\", 2]",
+            "headers = \"X-A: 1\"",
+        ] {
+            let text = format!("[providers.relay]\nbase_url = \"http://x\"\n{bad}\n");
+            assert_eq!(
+                of(&text),
+                [(Code::Bad, "providers.relay.headers".to_string())],
+                "{bad}"
+            );
+            let written = super::super::read::parse(ITEMS, &text).unwrap();
+            assert!(!written.contains_key("providers.relay.headers"), "{bad}");
+        }
+        assert_eq!(
+            of("[providers.relay.headers]\nX-A = \"1\"\n"),
+            [(Code::Bad, "providers.relay.headers".to_string())],
+            "写成一张表的也算写错"
+        );
+    }
 }

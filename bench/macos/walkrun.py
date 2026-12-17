@@ -19,7 +19,7 @@
 环境变量：`LM_PAGES_REARM_MS`（同 `tracerun.py`）、`LM_WALK_MIXED_TURNS`（混合剧本几轮，默认同 Linux 的 `walks.MIXED_TURNS`）、
 `LM_WALK_REAL_TURNS`（`real` 几轮，默认 80）。
 
-Mac 上和 Linux 不一样的地方：贴图（`f-pasteimg`、`f-askimg`）Mac 上程序问的是 `osascript`，`long.py` 的假剪贴板只交 `wl-paste`
+Mac 上和 Linux 不一样的地方：贴图（`f-pasteimg`；2026-12-14 CT-3d 以前还有提问里贴图的 `f-askimg`）Mac 上程序问的是 `osascript`，`long.py` 的假剪贴板只交 `wl-paste`
 的图，所以 Mac 上走的是「剪贴板里没有图」那一路；别的照 Linux。
 """
 import bisect

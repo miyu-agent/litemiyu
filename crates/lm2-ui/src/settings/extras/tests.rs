@@ -214,3 +214,51 @@ fn ignored_settings_are_listed_with_why() {
     let broken = Settings::at(paths, "zh", Outcome::Back).unwrap();
     assert!(broken.ignored_lines().is_empty(), "整份读不懂的不列");
 }
+
+/// 工具页（CT-10）：随程序装的工具没装的不列；装了的列在预设页后面，联网写「联网 · 搜索网页、读取网页」，开关照
+/// `features.web`、没写的读旧的 `features.skill-web`；开关存成 `features.web`，旧的键一起去掉。预设的窗里内置工具那一组接上「联网」。
+#[test]
+fn the_tools_page_lists_the_bundled_web_and_switches_it() {
+    let scratch = Scratch::new("tools");
+    let paths = Paths::under(&scratch.0);
+    let settings = Settings::at(paths.clone(), "zh", Outcome::Back).unwrap();
+    assert!(settings.bundled.is_empty(), "测试程序旁边没有 tools/");
+    assert!((0..settings.entries()).all(|e| settings.extra(e) != Some(Extra::Tools)));
+    std::fs::write(paths.config_file(), "[features]\nskill-web = false\n").unwrap();
+    let mut settings = Settings::at(paths.clone(), "zh", Outcome::Back).unwrap();
+    settings.bundled = vec!["web".to_owned()];
+    let presets = (0..settings.entries())
+        .find(|&e| settings.extra(e) == Some(Extra::Presets))
+        .unwrap();
+    assert_eq!(settings.extra(presets + 1), Some(Extra::Tools));
+    enter(&mut settings, Extra::Tools);
+    let entry = settings.extra_list.entries[0].clone();
+    assert_eq!(
+        (
+            entry.name.as_str(),
+            entry.shown.as_str(),
+            entry.on,
+            entry.state.as_str()
+        ),
+        ("web", "联网", false, "搜索网页、读取网页")
+    );
+    press(&mut settings, KeyCode::Enter);
+    let config = std::fs::read_to_string(paths.config_file()).unwrap();
+    assert!(
+        config.contains("web = true") && !config.contains("skill-web"),
+        "{config}"
+    );
+    assert!(settings.extra_list.entries[0].on);
+    press(&mut settings, KeyCode::Char(' '));
+    let config = std::fs::read_to_string(paths.config_file()).unwrap();
+    assert!(config.contains("web = false"), "{config}");
+    assert!(!settings.extra_list.entries[0].on);
+    let known = settings.known();
+    assert_eq!(
+        known
+            .tools
+            .last()
+            .map(|(id, shown)| (id.as_str(), shown.as_str())),
+        Some(("web", "联网"))
+    );
+}

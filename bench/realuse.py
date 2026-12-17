@@ -7,8 +7,9 @@
   供应商是目录里认得的那一家（底栏查得到窗口和价格）。
 - 每一轮你说一段话（几十到几百字）；模型先想（`reasoning_content`），再调 1～4 回工具，每回 1～3 个并排的调用，
   最后写一段带标题、列表、代码块、表格的回答。回答和思考都一小段一小段地流式送（分块传输，每块一个 SSE 事件）。
-- 工具是真跑的：工作目录是临时目录里造的一个小项目（几十个源文件，几 kB 到几十 kB），`read` 读文件、`shell` 跑
-  `grep`/`ls`/`wc`/`sed`、`edit` 改掉文件里的一行、`write` 写新文件。
+- 工具是真跑的：工作目录是临时目录里造的一个小项目（几十个源文件，几 kB 到几十 kB），`view` 读文件、`shell` 跑
+  `grep`/`ls`/`wc`/`sed`、在 `shell` 里经 `litemiyu tool apply_patch` 改掉文件里的一行、在 `shell` 里用 `cat > 文件 <<'EOF'` 写新文件
+  （2026-12-14 CT-3d：原来是原生的 `read`、`edit`、`write`，CT-3 删了；随机数照原来的次序取，剧本的别处不变）。
 - 用量照请求体的字节数除以 4 报（`--token-scale` 可以放大，用来让压缩早一点发生）。压缩的摘要请求回一段摘要。
 
 程序照给的路径原地起（项目主人 2026-11-24 定：真用的人不会把程序放进 tmpfs；发行版就量 `/usr/bin/litemiyu`）。
@@ -155,12 +156,13 @@ class Plan:
                 return Plan.call(rng, project, files, cid)
             old = rng.choice(marks)
             new = old.replace("// marker", "// changed") + " " + words(rng, rng.randint(2, 12))
-            args = {"file_path": target, "edits": [{"old_string": old, "new_string": new}]}
+            patch = f"*** Begin Patch\n*** Update File: {target}\n@@\n-{old}\n+{new}\n*** End Patch"
+            args = {"command": f"\"$LITEMIYU_BIN\" tool apply_patch <<'PATCH'\n{patch}\nPATCH", "description": "改一行"}
         else:
             name = f"src/new_{cid}.rs"
             body = "\n".join(f"// {words(rng, rng.randint(3, 14))}" for _ in range(rng.randint(20, 160)))
-            args = {"file_path": os.path.join(project, name), "content": body + "\n"}
-        name = "edit" if kind == "edit" else kind
+            args = {"command": f"cat > {os.path.join(project, name)} <<'EOF'\n{body}\nEOF", "description": "写新文件"}
+        name = {"read": "view", "edit": "shell", "write": "shell"}.get(kind, kind)
         return {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
 
 

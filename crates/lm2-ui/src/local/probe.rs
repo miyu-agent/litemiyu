@@ -5,8 +5,9 @@
 //!   [`FRESH`] 以上的算过期。
 //! - 要问的放进队列，由做完就退的线程去问（队列空了再等 [`LINGER`]，没有新活就退出，不常驻）。界面线程最多等 [`WAIT`]：本机的盘
 //!   上只要几微秒，平常照旧在同一帧里拿到结果；等不到的这一帧当它不在，同一处（[`place`]）的盘卡着的时候以后也不等、不再问。
-//! - 晚到的结果和界面上一次用的不一样：认出文件的代数加一（排好的行的缓存照 `theme::generation` 认，代数一变就重排），再叫醒主循环。
-//! - 卡在挂死的盘上的线程回不来：现有的都在一件活上超过 [`STUCK`] 才再起一条，最多 [`WORKERS`] 条。
+//! - 有问的一方没等到、晚到的结果又和它上一次用的不一样：认出文件的代数加一（排好的行的缓存照 `theme::generation` 认，代数一变就重排），再叫醒主循环。
+//! - 卡在挂死的盘上的线程回不来：现有的都在一件活上超过 [`STUCK`] 才再起一条，最多 [`WORKERS`] 条。放进队列时没起、后来线程
+//!   都卡住了的，等着的一方每过 [`STUCK`] 看一眼，还排着的照这一条再起（[`staff`]，FL-1）。
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,10 +47,13 @@ struct Known {
 
 /// 在问的一段字。
 struct Asking {
-    /// 放进队列的时刻。
-    since: Instant,
-    /// 界面线程正在等它（等到了的不用重排）。
-    waiting: bool,
+    /// 问的线程拿去问的时刻；还排在队列里的是 `None`（排着等的不算盘卡着，FL-1）。
+    started: Option<Instant>,
+    /// 有问的一方没等到它就交回了（等过了时限，或者这一处的盘卡着没等）：结果晚到、又和记着的不一样时，代数加一，排好的行重排。
+    /// 原来只看结果到的那一刻有没有人在等，前一个没等到、后一个等到了的不加，前一个排好的行一直没有链接（FL-5）。
+    missed: bool,
+    /// 问的线程已经拿去问了，问的一方等满 [`WAIT`] 还没回来：这一处的盘当卡着，直到它回来（FL-5）。
+    gave_up: bool,
     epoch: u64,
 }
 
@@ -139,13 +143,24 @@ fn place(bare: &str) -> &str {
     end.map_or(bare, |end| &bare[..end])
 }
 
-/// 同一处有一件问了 [`WAIT`] 还没回来。
+/// 同一处有一件问的线程拿去问了 [`WAIT`] 还没回来，或者线程拿去问了以后有问的一方等满 [`WAIT`] 没等到（[`Asking::gave_up`]）。
+/// 还排在队列里的不算：它是在等线程，不是盘卡着（FL-1）。后一条（FL-5）：线程拿走它比问的一方开始等晚一点（起线程、排在别的
+/// 后面），只照线程拿走的时刻算，问的一方刚等满时还差这一点，同一处的下一个路径又要等满一次。
 fn stalled(state: &State, bare: &str, now: Instant) -> bool {
     let here = place(bare);
-    state
-        .asking
-        .iter()
-        .any(|(k, a)| now.duration_since(a.since) >= WAIT && place(k) == here)
+    state.asking.iter().any(|(k, a)| {
+        (a.gave_up || a.started.is_some_and(|t| now.duration_since(t) >= WAIT)) && place(k) == here
+    })
+}
+
+/// `bare` 还排在队列里、没有线程拿去问：现有的线程都卡在别的活上时再起一条（[`hire`]），叫一声。不然它排在卡死的盘后面，
+/// 一直等到那几条线程回来（FL-1：问的时候有一条闲着的线程就不起新的，那条线程随后拿走排在前面的、挂死的盘上的路径，
+/// 后面排着的本机路径就没人问了）。
+fn staff(p: &Probe, state: &mut State, bare: &str, now: Instant) {
+    if state.asking.get(bare).is_some_and(|a| a.started.is_none()) {
+        hire(state, now);
+        p.work.notify_one();
+    }
 }
 
 /// `bare`（去掉了行号）是不是一个在的文件：在的交回打开时用的绝对路径。界面线程最多等 [`WAIT`]。
@@ -160,14 +175,18 @@ pub fn ask(bare: &str) -> Option<String> {
         None => None,
     };
     if stalled(&state, bare, now) {
+        if let Some(asking) = state.asking.get_mut(bare) {
+            asking.missed = true;
+        }
         return last;
     }
     if !state.asking.contains_key(bare) {
         state.asking.insert(
             bare.to_string(),
             Asking {
-                since: now,
-                waiting: false,
+                started: None,
+                missed: false,
+                gave_up: false,
                 epoch,
             },
         );
@@ -183,24 +202,24 @@ pub fn ask(bare: &str) -> Option<String> {
     }
     let until = now + WAIT;
     loop {
-        match state.asking.get_mut(bare) {
-            Some(asking) => asking.waiting = true,
-            None => return state.known.get(bare).and_then(|k| k.found.clone()),
+        if !state.asking.contains_key(bare) {
+            return state.known.get(bare).and_then(|k| k.found.clone());
         }
-        let Some(left) = until
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-        else {
+        let at = Instant::now();
+        let Some(left) = until.checked_duration_since(at).filter(|d| !d.is_zero()) else {
             break;
         };
+        staff(p, &mut state, bare, at);
+        // 最多等 [`STUCK`] 就醒来看一眼：还排着、线程都卡住了的，再起一条。
         state = p
             .done
-            .wait_timeout(state, left)
+            .wait_timeout(state, left.min(STUCK))
             .unwrap_or_else(PoisonError::into_inner)
             .0;
     }
     if let Some(asking) = state.asking.get_mut(bare) {
-        asking.waiting = false;
+        asking.missed = true;
+        asking.gave_up |= asking.started.is_some();
     }
     last
 }
@@ -243,117 +262,51 @@ fn work(id: u64) {
             }
             continue;
         };
-        state.workers.insert(id, Some(Instant::now()));
+        let now = Instant::now();
+        state.workers.insert(id, Some(now));
+        if let Some(asking) = state.asking.get_mut(&bare) {
+            asking.started = Some(now);
+        }
         drop(state);
         let found = super::look(&bare);
         state = lock(p);
-        let asked = state.asking.remove(&bare);
-        let before = state.known.get(&bare).and_then(|k| k.found.clone());
-        let waited = asked.as_ref().is_some_and(|a| a.waiting);
-        let epoch = asked.map_or_else(|| EPOCH.load(Ordering::Relaxed), |a| a.epoch);
-        let moved = found != before;
-        if state.known.len() >= KEEP {
-            state.known.clear();
-        }
-        state.known.insert(
-            bare,
-            Known {
-                found,
-                at: Instant::now(),
-                epoch,
-            },
-        );
-        p.done.notify_all();
-        // 界面没在等（等过了时限）、结果又和它上一次用的不一样：重排、叫醒。
-        if moved && !waited {
-            FOUND.fetch_add(1, Ordering::Relaxed);
-            if let Some(wake) = state.wake.clone() {
-                drop(state);
-                wake();
-                state = lock(p);
-            }
+        if answered(p, &mut state, bare, found)
+            && let Some(wake) = state.wake.clone()
+        {
+            drop(state);
+            wake();
+            state = lock(p);
         }
     }
+}
+
+/// 问完了一件：记下结果，叫醒等着的。有问的一方没等到（交回的是上一次记的）、结果又和它不一样的，代数加一（排好的行照它
+/// 重排），交回真：要叫醒主循环。
+fn answered(p: &Probe, state: &mut State, bare: String, found: Option<String>) -> bool {
+    let asked = state.asking.remove(&bare);
+    let before = state.known.get(&bare).and_then(|k| k.found.clone());
+    // 不在问的表里的（不会有）照原来当没人等到。
+    let missed = asked.as_ref().is_none_or(|a| a.missed);
+    let epoch = asked.map_or_else(|| EPOCH.load(Ordering::Relaxed), |a| a.epoch);
+    let moved = found != before;
+    if state.known.len() >= KEEP {
+        state.known.clear();
+    }
+    state.known.insert(
+        bare,
+        Known {
+            found,
+            at: Instant::now(),
+            epoch,
+        },
+    );
+    p.done.notify_all();
+    let bump = moved && missed;
+    if bump {
+        FOUND.fetch_add(1, Ordering::Relaxed);
+    }
+    bump
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::{Duration, Instant};
-
-    use super::{generation, place};
-
-    /// 后台那条路、真的文件：问到有答案为止（时限放宽到 20 秒，不靠头一次赶得上），在的交回绝对路径，不在的一直是 `None`。
-    #[test]
-    fn a_real_file_is_found_through_the_background_thread() {
-        let dir = std::env::temp_dir().join(format!("lm2-probe-real-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("在的👍🏽.rs");
-        std::fs::write(&file, "x").unwrap();
-        let shown = file.canonicalize().unwrap().display().to_string();
-        let end = Instant::now() + Duration::from_secs(20);
-        let got = loop {
-            if let Some(got) = crate::local::existing(&format!("{shown}:7")) {
-                break got;
-            }
-            assert!(Instant::now() < end, "20 秒里一直没问到");
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        assert_eq!(got, shown);
-        assert_eq!(crate::local::existing(&format!("{shown}.gone")), None);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// 等不到的这一次当它不在；结果晚到了记下来、代数加一（排好的行照它重排，链接补上），以后问到的是它。
-    #[test]
-    fn a_late_answer_is_remembered_and_bumps_the_generation() {
-        let path = format!("{}/c/晚到的👍🏽.rs", crate::local::hung::PREFIX);
-        let before = generation();
-        assert_eq!(crate::local::existing(&path), None, "头一次等不到");
-        let end = Instant::now() + Duration::from_secs(20);
-        while crate::local::existing(&path).is_none() {
-            assert!(Instant::now() < end, "结果一直没到");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert_eq!(
-            crate::local::existing(&path).as_deref(),
-            Some(path.as_str())
-        );
-        assert!(generation() > before, "晚到、变了的结果让代数加一");
-    }
-
-    #[test]
-    fn the_place_is_the_first_two_parts_of_the_path() {
-        assert_eq!(place("/mnt/nas/备份/a.txt"), "/mnt/nas");
-        assert_eq!(place("/net/主机"), "/net/主机");
-        assert_eq!(place("/etc"), "/etc");
-        assert_eq!(
-            place("~/文档/a.md"),
-            "~/文档",
-            "家目录下面再取一段（帮手一百零四）"
-        );
-        assert_eq!(place("src/main.rs"), "src");
-        assert_eq!(place("Cargo.toml"), "Cargo.toml");
-    }
-
-    /// 家目录下面的两个地方不算同一处：一个挂死了，另一个照样问（2026-11-30 帮手一百零四，复核第四节第 3 条）。
-    #[test]
-    fn paths_under_home_are_told_apart_one_level_below_it() {
-        assert_ne!(place("~/挂死的盘/a.txt"), place("~/文档/b😀.md"));
-        assert_eq!(place("~/文档/b😀.md"), place("~/文档/子目录/c.md"));
-        assert_eq!(place("~/a.txt"), "~/a.txt");
-        let home = std::env::var("HOME").unwrap_or_default();
-        let home = home.trim_end_matches('/');
-        if !home.is_empty() {
-            let (hung, other) = (
-                format!("{home}/挂死的盘/a.txt"),
-                format!("{home}/文档/b😀.md"),
-            );
-            assert_ne!(place(&hung), place(&other), "{hung} 和 {other}");
-            assert_eq!(place(&other), format!("{home}/文档"));
-            assert_eq!(
-                place(&format!("{home}文档😀/x")),
-                place(&format!("{home}文档😀/y"))
-            );
-        }
-    }
-}
+mod tests;

@@ -220,6 +220,12 @@ impl Relay {
                 });
             }
             Event::Step { args, .. } => self.described = tools::description(args),
+            // 经通道来的内层调用（CT-1）：外层那一步下面照原生工具的样子画一步（CT-5）。
+            e @ (Event::Inner { .. } | Event::InnerDone { .. }) => {
+                if let Some(push) = inner_event(&e, None, self.cancel.is_cancelled()) {
+                    self.push(push);
+                }
+            }
             // 压缩（阶段 2 块三）：进度一行原地刷新，压好了换成结果；摘要请求的用量算进累计。
             Event::Compacting {
                 written,
@@ -236,10 +242,7 @@ impl Relay {
                 usage,
                 prepared,
             } => {
-                self.ctx.shared().tally.add_aside(usage);
-                if *usage != lm2_core::record::Usage::default() {
-                    self.push(aux_usage(usage));
-                }
+                self.aside(usage);
                 self.push(Push::Compaction(Compaction::Done {
                     before,
                     after,
@@ -253,10 +256,7 @@ impl Relay {
                 self.push(Push::Compaction(Compaction::Started));
             }
             Event::Prepare(lm2_core::turn::Prepare::Spent(usage)) => {
-                self.ctx.shared().tally.add_aside(usage);
-                if *usage != lm2_core::record::Usage::default() {
-                    self.push(aux_usage(usage));
-                }
+                self.aside(usage);
                 self.ctx.report_meter();
             }
             Event::CompactFailed { failure, .. } => {
@@ -277,6 +277,17 @@ impl Relay {
                 }));
             }
             // 给人看的一句提示（MCP 服务的工具过了上限没收全，审计 L-6）：弹提示框，不写进正文（同 `/loop` 的回执）。
+            Event::ToolsChanged {
+                name,
+                path,
+                project,
+                added,
+            } => self.push(Push::ToolsChanged {
+                name: name.to_owned(),
+                path: path.display().to_string(),
+                project,
+                added,
+            }),
             Event::Notice(said) => {
                 let _ = (self.ctx.deliver)(crate::core::Update::Said(human(said)));
             }
@@ -329,7 +340,20 @@ impl Relay {
             output: u.output,
             aux: 0,
         }));
-        // 子代理的会话（阶段 3 P1）：这一次花了多少另交一笔，界面算进主会话的账。
+        self.bill(u);
+    }
+
+    /// 一次辅助请求（压缩的摘要请求、扔掉的提前压缩）的用量算进账、交给界面。
+    fn aside(&self, u: &lm2_core::record::Usage) {
+        self.ctx.shared().tally.add_aside(u);
+        if *u != lm2_core::record::Usage::default() {
+            self.push(aux_usage(u));
+        }
+        self.bill(u);
+    }
+
+    /// 子代理的会话（阶段 3 P1）：这一次花了多少另交一笔，界面算进主会话的账（SU-1 起辅助请求也交，同 `session_usage` 读的日志）。
+    fn bill(&self, u: &lm2_core::record::Usage) {
         if self.ctx.role.is_some() && *u != lm2_core::record::Usage::default() {
             let cost = self.ctx.shared().tally.cost_of(u);
             self.push(Push::Billed(cost.map(|(currency, amount)| {
@@ -451,6 +475,9 @@ pub(super) fn aux_usage(u: &lm2_core::record::Usage) -> Push {
         aux: 0,
     })
 }
+
+mod inner;
+pub(super) use inner::{inner_event, inner_push};
 
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,6 @@
 //! 温度、输出上限、思考强度进不进请求、写在哪（同发行版 2026.11.2，帮手三十三 2026-11-26 照 `h35/cmp/cfgcheck.py` 和
-//! `h33/cmp/temp.py` 对出来的）：OpenAI Chat、Responses 不写模型的最大输出、只写这一次压到的；Anthropic 一定写；温度照配置带，
-//! Anthropic 开着思考的不带；隔离式的摘要请求也带温度、思考强度。
+//! `h33/cmp/temp.py` 对出来的）：输出上限三种接口都写模型的最大输出、和这一次压到的取小的（CT-9l 起；以前 OpenAI Chat、
+//! Responses 只写压到的）；Anthropic 没有的另写保守值；温度照配置带，Anthropic 开着思考的不带；隔离式的摘要请求也带温度、思考强度。
 
 use std::path::{Path, PathBuf};
 
@@ -57,29 +57,59 @@ fn three_levels(m: &mut Model) {
 }
 
 #[test]
-fn chat_sends_the_temperature_and_not_the_models_max_output() {
+fn chat_sends_the_temperature_and_the_models_max_output() {
     let m = model(Driver::Chat, |m| {
         m.temperature = Some(0.5);
         m.max_output = Some(4000);
         three_levels(m);
     });
+    // 模型的最大输出写成 `max_tokens`，接在温度前面（CT-9l）。
     let body = body_of("chat", &m, None);
     assert!(
-        body.ends_with(r#""stream":true,"stream_options":{"include_usage":true},"temperature":0.5,"reasoning_effort":"medium"}"#),
+        body.ends_with(r#""include_usage":true},"max_tokens":4000,"temperature":0.5,"reasoning_effort":"medium"}"#),
         "{body}"
     );
-    assert!(!body.contains("max_tokens"), "{body}");
-    // 这一次压了的写压到的那个数（比模型的最大输出大也照它，同发行版），接在温度前面。
+    // 这一次压了的和最大输出取小的（同 Anthropic）。
     let body = body_of("chat-cap", &m, Some(6000));
     assert!(
-        body.ends_with(r#""include_usage":true},"max_tokens":6000,"temperature":0.5,"reasoning_effort":"medium"}"#),
+        body.ends_with(r#""include_usage":true},"max_tokens":4000,"temperature":0.5,"reasoning_effort":"medium"}"#),
         "{body}"
+    );
+    assert!(body_of("chat-cap2", &m, Some(3000)).contains(r#","max_tokens":3000,"#));
+    // 没写最大输出（配置、目录都没有）的只写压到的；都没有的不写。
+    let bare = model(Driver::Chat, |_| {});
+    assert!(
+        body_of("chat-bare-cap", &bare, Some(6000))
+            .ends_with(r#""include_usage":true},"max_tokens":6000}"#)
     );
     // 没写温度的不带；整数的温度照最短的写法。
     let plain = model(Driver::Chat, |_| {});
     assert!(body_of("chat-plain", &plain, None).ends_with(r#""include_usage":true}}"#));
     let one = model(Driver::Chat, |m| m.temperature = Some(1.0));
     assert!(body_of("chat-one", &one, None).ends_with(r#","temperature":1}"#));
+}
+
+/// OpenAI 官方的 Chat 接口认 `max_completion_tokens`（会思考的模型收到 `max_tokens` 报错），别家兼容接口照 `max_tokens`（CT-9l）。
+#[test]
+fn chat_to_openai_itself_names_the_limit_max_completion_tokens() {
+    let official = model(Driver::Chat, |m| {
+        m.base_url = "https://api.openai.com/v1".into();
+        m.max_output = Some(128_000);
+    });
+    let body = body_of("chat-openai", &official, None);
+    assert!(
+        body.ends_with(r#""include_usage":true},"max_completion_tokens":128000}"#),
+        "{body}"
+    );
+    assert!(!body.contains("max_tokens"), "{body}");
+    let deepseek = model(Driver::Chat, |m| {
+        m.base_url = "https://api.deepseek.com".into();
+        m.max_output = Some(393_216);
+    });
+    assert!(
+        body_of("chat-deepseek", &deepseek, None)
+            .ends_with(r#""include_usage":true},"max_tokens":393216}"#)
+    );
 }
 
 #[test]
@@ -120,20 +150,24 @@ fn anthropic_writes_the_max_output_and_drops_the_temperature_while_thinking() {
 }
 
 #[test]
-fn responses_sends_the_temperature_and_not_the_models_max_output() {
+fn responses_sends_the_temperature_and_the_models_max_output() {
     let m = model(Driver::Responses, |m| {
         m.temperature = Some(0.25);
         m.max_output = Some(3000);
     });
     let body = body_of("responses", &m, None);
     assert!(
-        body.ends_with(r#""store":false,"stream":true,"temperature":0.25}"#),
+        body.ends_with(
+            r#""store":false,"stream":true,"max_output_tokens":3000,"temperature":0.25}"#
+        ),
         "{body}"
     );
+    // 压到的比最大输出大的照最大输出，小的照压到的（CT-9l，同 Anthropic）。
     assert!(
         body_of("responses-cap", &m, Some(5000))
-            .ends_with(r#""stream":true,"max_output_tokens":5000,"temperature":0.25}"#)
+            .ends_with(r#""stream":true,"max_output_tokens":3000,"temperature":0.25}"#)
     );
+    assert!(body_of("responses-cap2", &m, Some(2000)).contains(r#""max_output_tokens":2000,"#));
 }
 
 /// Responses 的会思考的模型（配置写了思考档位）没定强度也要加密的思考（施工 PH-1，同 Miyu ME-2 路由那一条）：只接 `include`；
@@ -188,7 +222,7 @@ fn the_isolated_summary_request_carries_the_temperature_and_effort() {
     assert_eq!(out.len() as u64, len);
     let text = String::from_utf8(out).expect("utf8");
     assert!(
-        text.ends_with(r#"],"stream":true,"stream_options":{"include_usage":true},"temperature":0.5,"reasoning_effort":"medium"}"#),
+        text.ends_with(r#"],"stream":true,"stream_options":{"include_usage":true},"max_tokens":4000,"temperature":0.5,"reasoning_effort":"medium"}"#),
         "{text}"
     );
 }
@@ -247,5 +281,46 @@ fn a_bare_session_with_calls_in_its_history_sends_an_empty_tools_list() {
     assert!(
         text.contains(r#"}],"tools":[],"stream":true"#),
         "调过的带一个空的：{text}"
+    );
+}
+
+/// 施工 PH-3：请求头里 `{max_output}` 照这一次请求写了的输出上限（Anthropic 一定写、压了的写压到的），没写的照模型资料；
+/// `{context_window}` 照这时的窗口，`{model}` 照请求体里的模型名；都没有的没有。
+#[test]
+fn the_header_values_follow_what_the_request_writes() {
+    let sent = |name: &str, m: &Model, cap: Option<u64>| {
+        let root = scratch(name);
+        let conn = Conn::new(&Paths::under(&root), m).expect("备得好");
+        conn.set_cap(cap);
+        let got = conn.sent();
+        (got.model.to_owned(), got.context_window, got.max_output)
+    };
+    let anthropic = model(Driver::Anthropic, |m| {
+        m.max_output = Some(4000);
+        m.window = Some(64_000);
+    });
+    assert_eq!(
+        sent("sent-a", &anthropic, None),
+        ("m".to_owned(), Some(64_000), Some(4000))
+    );
+    assert_eq!(
+        sent("sent-a-cap", &anthropic, Some(1000)),
+        ("m".to_owned(), Some(64_000), Some(1000)),
+        "压了的照写进请求的"
+    );
+    let chat = model(Driver::Chat, |m| m.max_output = Some(4000));
+    assert_eq!(
+        sent("sent-c", &chat, None),
+        ("m".to_owned(), None, Some(4000)),
+        "请求里写的模型资料"
+    );
+    assert_eq!(
+        sent("sent-c-cap", &chat, Some(6000)),
+        ("m".to_owned(), None, Some(4000)),
+        "请求里写的是和最大输出取小的（CT-9l）"
+    );
+    assert_eq!(
+        sent("sent-none", &model(Driver::Chat, |_| {}), None),
+        ("m".to_owned(), None, None)
     );
 }

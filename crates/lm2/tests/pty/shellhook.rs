@@ -41,7 +41,7 @@ use lm2_testkit::{Piece, Reply};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
 use crate::cli::{Home, serve, stream, until, wait_child_in_pty};
-use crate::replies::{calls, says};
+use crate::replies::says;
 
 /// 这个测试进程里的一个终端记号：进程号是测试进程的（活着，不会被当成退出了的 shell 清掉）。
 fn terminal(name: &str) -> String {
@@ -384,35 +384,6 @@ fn enter_during_the_answer_interjects_and_the_model_hears_it() {
     assert!(at("顺便看看日期") < at("听到了插的话"), "{lines:#?}");
     assert!(!leftover.exists(), "发出去了的不回到命令行");
     assert_eq!(home.sessions().len(), 1);
-}
-
-#[test]
-fn a_question_opens_the_drawer_in_the_shell_and_the_answer_reaches_the_model() {
-    let asked = r#"{"questions":[{"question":"用哪种颜色？","header":"颜色","options":[{"label":"紫色"},{"label":"绿色"}]}]}"#;
-    let server = serve(vec![
-        stream(calls("ask_user", asked)),
-        stream(says(&["好，用紫色。"])),
-    ]);
-    let home = Home::new(Some(&server.base_url));
-    let said = say(
-        &home,
-        &home.work,
-        ("挑个颜色", &terminal("ask"), None),
-        &[],
-        |keys, shown| {
-            until("提问的抽屉", || {
-                let shown = shown();
-                shown.contains("用哪种颜色？") && shown.contains("紫色")
-            });
-            keys.write_all(b"1").expect("敲得进");
-            keys.flush().expect("敲得进");
-        },
-    );
-    assert_eq!(said.code, Some(0), "{:?}", said.shown);
-    let talks = server.talks();
-    assert_eq!(talks.len(), 2);
-    assert!(talks[1].contains("紫色"), "答的交回给模型：{}", talks[1]);
-    assert!(said.shown.contains("好，用紫色。"), "{:?}", said.shown);
 }
 
 #[test]

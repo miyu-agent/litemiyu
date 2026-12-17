@@ -15,8 +15,6 @@ pub struct CacheWatch {
     excused: bool,
     /// 之前的请求最多看到第几条。
     furthest: Option<u64>,
-    /// 有没有能压缩的（核心 W-12）：订阅回应给的，之后照推来的 `compactable.changed`（W-12 补）。不知道的是 `None`，照有算。
-    pub compactable: Option<bool>,
 }
 
 impl CacheWatch {

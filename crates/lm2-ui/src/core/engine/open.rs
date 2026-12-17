@@ -6,6 +6,7 @@
 //! 不把整段日志读进内存，也不攒整份推送；界面一路办一路放掉底下几屏以外的段（`app/window.rs`）。
 
 use lm2_core::mpsc;
+use lm2_core::price::bill::Prices;
 
 use lm2_core::record::Record;
 use lm2_core::store::{self, Log, OpenError};
@@ -81,10 +82,17 @@ impl Engine {
         live.tell_model_to(&self.deliver);
         let busy = live.busy();
         let upto = live.log().len();
-        // 账：新载入的照日志重算；本来就开着的（留在后台的）照它一直记着的。
+        // 账：新载入的照日志重算（每一条照它记的模型的价，SU-1）；本来就开着的（留在后台的）照它一直记着的。
         let tally = fresh.then(|| live.tally(true));
+        let prices = tally.as_ref().map(|t| t.prices(live.ctx().paths().clone()));
         let mut read = upto;
-        match replay(&self.deliver, live.log(), (upto, busy), !busy, tally) {
+        match replay(
+            &self.deliver,
+            live.log(),
+            (upto, busy),
+            !busy,
+            (tally, prices),
+        ) {
             Ok((Some(tally), end)) => {
                 live.set_tally(tally);
                 read = end;
@@ -105,11 +113,13 @@ impl Engine {
         // 这一次运行里推来的那一份。
         let paths = lm2_core::setup::Paths::from_env().ok();
         if let Some(paths) = &paths {
+            let priced = live.tally(true);
+            let prices = priced.prices(live.ctx().paths().clone());
             earlier::tell(
                 &self.deliver,
                 &paths.data,
                 (live.id(), live.log()),
-                live.tally(true),
+                (priced, prices),
             );
         }
         // 先补读补发期间新落盘的行，再在闸的锁内补交刚落盘的尾行与进行中、还没落盘的请求推送并开闸（BG-1）。
@@ -155,7 +165,9 @@ impl Engine {
 
     /// 日志中间第 `line` 行坏了：停下正在说话的那个，只读地补发坏行以前的 `upto` 行，交「只能看」。
     fn view_broken(&mut self, id: String, line: usize, upto: usize) {
-        let viewed = lm2_core::setup::Paths::from_env()
+        let paths = lm2_core::setup::Paths::from_env();
+        let viewed = paths
+            .clone()
             .map_err(Unopened::Other)
             .and_then(|paths| store::view(&paths.data, &id, upto).map_err(Unopened::Store));
         let (meta, log) = match viewed {
@@ -178,7 +190,10 @@ impl Engine {
             &log,
             (upto, false),
             true,
-            Some(Tally::default()),
+            (
+                Some(Tally::default()),
+                paths.ok().map(|p| Tally::default().prices(p)),
+            ),
         ) {
             Ok((tally, _)) => {
                 let meter = Box::new(tally.unwrap_or_default().meter());
@@ -217,28 +232,43 @@ fn push_now(deliver: &Deliver, push: Push) {
 
 /// 从头补发 `log` 的前 `upto` 行：一行行读、读成推送、一块块交（[`Update::Replayed`]）。`follow` 的（留在后台、还在跑的会话）
 /// 读完了日志又长了的接着读到不再长（会话线程这时交的推送关在闸后面，落了盘的照日志补上）。`close` 的读完了还在进行的那一轮
-/// 照打断收尾（旧会话没收尾就关了窗口；还在跑的不收）。给了 `tally` 的一路把回答的用量加进去，交回加好的、读到了第几行为止。
+/// 照打断收尾（旧会话没收尾就关了窗口；还在跑的不收）。给了 `tally` 的一路把回答（和 `spent`）的用量加进去（给了 `prices` 的照每一条
+/// 记的模型取价），交回加好的、读到了第几行为止。
 /// 读不了的交回原因（交了的照样交过了）。
 fn replay(
     deliver: &Deliver,
     log: &Log,
     (upto, follow): (usize, bool),
     close: bool,
-    tally: Option<Tally>,
+    (tally, prices): (Option<Tally>, Option<Prices>),
 ) -> Result<(Option<Tally>, usize), String> {
     let wrap = |pushes, done| Update::Replayed { pushes, done };
-    read_out(deliver, log, (0, upto, follow), (close, tally), &wrap)
+    read_out(
+        deliver,
+        log,
+        (0, upto, follow),
+        (close, tally, prices),
+        &wrap,
+    )
 }
 
-/// 同 [`replay`]，从第 `from` 行读到不再长（切进子会话，阶段 3 P1：fork 的只读它自己的那一段），一块块照 `wrap` 交。
+/// 同 [`replay`]，从第 `from` 行读到不再长（切进子会话，阶段 3 P1：fork 的只读它自己的那一段），一块块照 `wrap` 交；交回读到了
+/// 第几行为止。
 pub(super) fn replay_with(
     deliver: &Deliver,
     log: &Log,
     (from, follow): (usize, bool),
     close: bool,
     wrap: &dyn Fn(Vec<Push>, mpsc::Sender<()>) -> Update,
-) -> Result<(), String> {
-    read_out(deliver, log, (from, log.len(), follow), (close, None), wrap).map(drop)
+) -> Result<usize, String> {
+    read_out(
+        deliver,
+        log,
+        (from, log.len(), follow),
+        (close, None, None),
+        wrap,
+    )
+    .map(|(_, end)| end)
 }
 
 /// 开闸以后（[`Engine::open_old`]）：日志比补发读到的 `read` 行长了的，补读新增的行，照补发交（读不了的交原因）。
@@ -248,7 +278,13 @@ fn catch_up(deliver: &Deliver, log: &Log, read: usize) -> usize {
         return read;
     }
     let wrap = |pushes, done| Update::Replayed { pushes, done };
-    match read_out(deliver, log, (read, upto, false), (false, None), &wrap) {
+    match read_out(
+        deliver,
+        log,
+        (read, upto, false),
+        (false, None, None),
+        &wrap,
+    ) {
         Ok((_, end)) => end,
         Err(message) => {
             let _ = deliver(Update::Failed(message));
@@ -264,12 +300,12 @@ fn read_out(
     deliver: &Deliver,
     log: &Log,
     (from, upto, follow): (usize, usize, bool),
-    (close, tally): (bool, Option<Tally>),
+    (close, tally, prices): (bool, Option<Tally>, Option<Prices>),
     wrap: &dyn Fn(Vec<Push>, mpsc::Sender<()>) -> Update,
 ) -> Result<Read, String> {
     let mut replay = Replay::new(false);
     replay.tally = tally;
-    replay.waiting = !close;
+    replay.prices = prices;
     let mut batch = Vec::new();
     let mut line = Vec::new();
     let mut waiting: Option<mpsc::Receiver<()>> = None;

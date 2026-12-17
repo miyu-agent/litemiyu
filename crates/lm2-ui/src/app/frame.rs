@@ -22,8 +22,7 @@ impl App {
             self.typing.input.editor.is_empty(),
             self.config.front.tips.len(),
         );
-        let blocked =
-            self.typing.history.open || self.boxes.panel.is_some() || self.talk.drawers.open();
+        let blocked = self.typing.history.open || self.boxes.panel.is_some();
         let matches = if blocked { None } else { self.menu_matches() };
         Lists { matches }
     }

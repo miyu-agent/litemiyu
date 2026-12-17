@@ -8,7 +8,7 @@
 //! - 写成 OpenAI Chat 的一项 `{"type":"function","function":{"name":…,"description":…,"parameters":…}}`，和自带的工具合在一起
 //!   照名字的字节序排（旧程序的工具面照名字排），另两种接口照它换成自己的写法（同自带的）。
 
-use super::json::{self, J};
+use super::json::J;
 
 /// 工具名最长几个字符（各家供应商对函数名的限制）。
 const NAME_LIMIT: usize = 64;
@@ -93,9 +93,9 @@ pub fn specs(service: &str, tools: &[J]) -> Vec<Spec> {
         }
         let mut entry = Vec::with_capacity(parameters.len() + 128);
         entry.extend_from_slice(br#"{"type":"function","function":{"name":"#);
-        json::quote(&mut entry, &name);
+        lm2_json::quote_bytes(&mut entry, &name);
         entry.extend_from_slice(br#","description":"#);
-        json::quote(&mut entry, &description(tool.text("description")));
+        lm2_json::quote_bytes(&mut entry, &description(tool.text("description")));
         entry.extend_from_slice(br#","parameters":"#);
         entry.extend_from_slice(&parameters);
         entry.extend_from_slice(b"}}");

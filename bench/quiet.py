@@ -3,7 +3,7 @@
 约定的文件是 `~/.cache/litemiyu-try/quiet.pid`：谁要安静地量，等到这个文件不存在（或者里面的 pid 已经死了），把自己的 pid
 写进去，整批量完（脚本退出）才删；一次最多占 90 分钟，再久放掉 15 分钟再占。机器不安静（1 分钟负载不低于 1.5，或者有别的进程
 占着一个核以上，不只是编译）时不占着文件空等，闲下来再占；占着以后再等：没有别的 cargo、rustc、qemu 在跑（照命令行认，同 `ps -eo pid,args | grep -E
-'[c]argo|[r]ustc|[q]emu'`，另加别的帮手的 `redlines.py`、`realuse.py`、`order.py`、`quit.py`、`toolcmp.py`；照程序本身认，
+'[c]argo|[r]ustc|[q]emu'`，另加别的帮手的 `redlines.py`、`realuse.py`、`order.py`、`quit.py`；照程序本身认，
 包着它们的 shell、经 `ssh` 交给别的机器跑的不算），1 分钟负载低于 [`LOAD`]；不满足的占着等。
 
 [`Watch`] 在量的那一段里每秒看一次：中途冒出 cargo、rustc、qemu 的，这一轮记成作废（调的一方重量），连同每秒的负载一起交回。
@@ -26,8 +26,8 @@ import time
 
 PIDFILE = os.path.expanduser("~/.cache/litemiyu-try/quiet.pid")
 LOAD = 1.5
-# 编译、模拟器，和别的帮手的量尺、排函数（它们在量的时候不能撞上；2026-11-27 加了后五个）。
-BUSY = re.compile(rb"cargo|rustc|qemu|redlines\.py|realuse\.py|order\.py|quit\.py|toolcmp\.py")
+# 编译、模拟器，和别的帮手的量尺、排函数（它们在量的时候不能撞上；2026-11-27 加了后四个）。
+BUSY = re.compile(rb"cargo|rustc|qemu|redlines\.py|realuse\.py|order\.py|quit\.py")
 
 
 def load1():

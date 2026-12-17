@@ -100,6 +100,8 @@ pub struct Session {
     desk: Option<Arc<crate::peers::desk::Desk>>,
     /// 开着的会话那一头（阶段 3 P6，[`Session::set_wakeups`]）：`schedule_wakeup` 照它定下一次。
     wakeups: Option<Arc<dyn crate::schedule::Wakeups>>,
+    /// 这个会话的通道（CT-1，[`crate::door`]）：会话那一头开好会话时开（[`Session::open_door`]），会话放下时跟着关。
+    door: Option<crate::door::Door>,
     /// `meta.json` 里落了盘的预设（[`meta::Saved`]）：换成会让能力变少的那一次写刷盘。
     saved: meta::Saved,
     /// 这个会话还有没有事在运行（[`Busy`]）：会话那一头记一轮，任务表记子代理。
@@ -124,6 +126,7 @@ impl Session {
             agents: None,
             desk: None,
             wakeups: None,
+            door: None,
         }
     }
 }
@@ -368,6 +371,7 @@ impl Session {
             agents: None,
             desk: None,
             wakeups: None,
+            door: None,
             saved: self.saved.clone(),
             // 只读着用的：不记，也不动 `busy` 文件。
             busy: Busy::new(None),
@@ -406,6 +410,19 @@ impl Session {
     /// 交进派子代理的那一头（阶段 3 P1）。
     pub fn set_agents(&mut self, agents: Arc<dyn crate::agents::Spawn>) {
         self.agents = Some(agents);
+    }
+
+    /// 开这个会话的通道（CT-1，[`crate::door::Door::open`]）：`wake` 在命令交进来一问时叫，叫醒闲着的会话线程。开过的不再开；
+    /// 开不了的照旧没有（命令拿不到通道）。
+    pub fn open_door(&mut self, wake: Arc<dyn Fn() + Send + Sync>) {
+        if self.door.is_none() {
+            self.door = crate::door::Door::open(wake);
+        }
+    }
+
+    /// 这个会话的通道；没开的没有。
+    pub fn door(&self) -> Option<&crate::door::Door> {
+        self.door.as_ref()
     }
 
     /// 交进发话的那一头（阶段 3 P3）。

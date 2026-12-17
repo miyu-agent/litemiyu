@@ -42,6 +42,8 @@ struct Face {
 /// 读好的一种语言的那一份。
 pub struct Human {
     faces: Vec<Face>,
+    /// `apply_patch` 拆出来的一个文件标题后面的字（CT-5）：新建、删掉、改名（`{from}`），最后一个是空的（只是改）。
+    patch: [String; 4],
     said: Vec<(String, String)>,
     /// 这一种语言（[`crate::cli::why::Why`] 照它读，要的时候才读）。
     code: String,
@@ -55,6 +57,7 @@ impl Human {
             .unwrap_or(&TABLES[1])
             .1;
         let mut human = Human {
+            patch: patch_words(code),
             code: code.to_owned(),
             faces: Vec::new(),
             said: Vec::new(),
@@ -142,11 +145,22 @@ pub struct Step {
     pub command: Option<String>,
     /// 编辑的每一处：改掉的、改成的。
     pub edits: Vec<(String, String)>,
+    /// `apply_patch`（CT-5）：补丁动了的每个文件一步，样子同原来的编辑；成了的照它们印，不印这一步自己（`text.rs`）。
+    pub files: Vec<Step>,
 }
 
 impl Step {
     /// 照工具名和参数（JSON 原文）造；读不懂参数的只写显示名。
     pub fn new(human: &Human, id: &str, tool: &str, args: &str) -> Step {
+        Step::placed(human, (id, tool, args), &str::to_owned)
+    }
+
+    /// 同 [`Step::new`]，`apply_patch` 动了的文件的路径经 `place` 摆成给人看的写法（CT-9d：在 shell 里 `cd` 了以后经命令改的）。
+    pub fn placed(
+        human: &Human,
+        (id, tool, args): (&str, &str, &str),
+        place: &dyn Fn(&str) -> String,
+    ) -> Step {
         let face = human.faces.iter().find(|f| f.tool == tool);
         // MCP 服务的工具（`mcp__<服务>__<工具>`，阶段 3）没有显示名的写「服务 · 工具」（同旧程序、全屏界面的 `human.rs`）。
         let mcp = lm2_core::mcp::spec::service_of(tool).map(|service| {
@@ -169,6 +183,20 @@ impl Step {
             Some(value) => format!("{name} {}", first_line(value, SUBJECT)),
             None => name.to_owned(),
         };
+        let files = match tool {
+            PATCH => read_args(shaped, "patch", false)
+                .0
+                .and_then(|patch| {
+                    Some(patch_files(
+                        human,
+                        id,
+                        lm2_core::tools::touched(&patch)?,
+                        place,
+                    ))
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         Step {
             id: id.to_owned(),
             tool: tool.to_owned(),
@@ -180,8 +208,71 @@ impl Step {
             block,
             command: subject.filter(|_| block == Some(Block::Command)),
             edits,
+            files,
         }
     }
+}
+
+/// 改文件的命令（CT-5）。
+const PATCH: &str = "apply_patch";
+
+/// 补丁动了的每个文件一步，样子同原来的编辑（`编辑 路径`，下面每一处删掉的、加上的）：新建的整份是加上的；删掉、改名的标题后面写
+/// 一句（同全屏界面，`resources/tui/text/<语言>.json` 的 `patch_*`）。改的照上下文行分成几处，上下文行不印（同原来编辑印的）。
+fn patch_files(
+    human: &Human,
+    id: &str,
+    files: Vec<lm2_core::tools::Touched<'_>>,
+    place: &dyn Fn(&str) -> String,
+) -> Vec<Step> {
+    use lm2_core::tools::{PatchMark, Touch};
+    let edit = Step::new(human, id, "edit", "{}");
+    files
+        .into_iter()
+        .map(|file| {
+            let (path, note, edits) = match &file.what {
+                Touch::Added(lines) => (
+                    file.path,
+                    &human.patch[0],
+                    vec![(String::new(), lines.join("\n"))],
+                ),
+                Touch::Deleted => (file.path, &human.patch[1], Vec::new()),
+                Touch::Updated { to, hunks } => {
+                    let mut edits = Vec::new();
+                    for hunk in hunks {
+                        let (mut old, mut new) = (Vec::new(), Vec::new());
+                        for (mark, line) in
+                            hunk.iter().chain(std::iter::once(&(PatchMark::Keep, "")))
+                        {
+                            match mark {
+                                PatchMark::Removed => old.push(*line),
+                                PatchMark::Added => new.push(*line),
+                                PatchMark::Keep if old.is_empty() && new.is_empty() => {}
+                                PatchMark::Keep => {
+                                    edits.push((old.join("\n"), new.join("\n")));
+                                    (old, new) = (Vec::new(), Vec::new());
+                                }
+                            }
+                        }
+                    }
+                    let empty = &human.patch[3];
+                    match to {
+                        Some(to) => (*to, &human.patch[2], edits),
+                        None => (file.path, empty, edits),
+                    }
+                }
+            };
+            let mut title = format!("{} {}", edit.title, first_line(&place(path), SUBJECT));
+            if !note.is_empty() {
+                title.push_str(" · ");
+                title.push_str(&note.replace("{from}", &first_line(&place(file.path), SUBJECT)));
+            }
+            Step {
+                title,
+                edits,
+                ..Step::new(human, id, "edit", "{}")
+            }
+        })
+        .collect()
 }
 
 /// 从参数里取 `key` 那一格（字符串）和 `edits` 的每一处（`want_edits` 时）；读不懂的当没有。
@@ -233,6 +324,26 @@ fn cut(text: &str, max: usize) -> String {
     } else {
         text.to_owned()
     }
+}
+
+/// 全屏界面的字（[`lm2_ui::embedded::TEXT`]）里 `apply_patch` 拆出来的一个文件标题后面的那几句（CT-5）。
+fn patch_words(code: &str) -> [String; 4] {
+    let texts = lm2_ui::embedded::TEXT;
+    let json = texts
+        .iter()
+        .find(|(c, _)| *c == code)
+        .unwrap_or(&texts[1])
+        .1;
+    let mut out: [String; 4] = Default::default();
+    let mut src = json.as_bytes();
+    let mut r = Reader::new(&mut src);
+    let _ = r.object(&mut |k, r| match k {
+        "patch_added" => r.string_into(&mut out[0]),
+        "patch_deleted" => r.string_into(&mut out[1]),
+        "patch_moved" => r.string_into(&mut out[2]),
+        _ => r.skip(),
+    });
+    out
 }
 
 #[cfg(test)]

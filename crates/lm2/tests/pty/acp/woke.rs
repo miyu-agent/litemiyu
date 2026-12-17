@@ -42,3 +42,76 @@ fn a_background_report_wakes_a_new_turn_and_its_answer_reaches_the_editor() {
         talks[2]
     );
 }
+
+/// CT-9j 回报叫醒的那一轮在等模型时等的文件、测试放的文件（在工作目录里）。
+const WOKEN: &str = "woken-queue";
+const GO: &str = "go-queue";
+
+/// 跑一下：后台跑一条一秒后结束的命令（这一句答完以后才结束，好叫醒一轮）；命令结束叫醒的那一轮先放一个文件、等测试放文件再答；「第二句」照常答。
+fn queued_fake(body: &str) -> Vec<crate::support::Stream> {
+    use crate::support::Stream;
+    let json: Value = serde_json::from_str(body).unwrap_or_default();
+    let last = json["messages"]
+        .as_array()
+        .and_then(|m| m.last())
+        .cloned()
+        .unwrap_or_default();
+    let text = last["content"].to_string();
+    let work = crate::agents_effort::cwd(body);
+    if last["role"] == "tool" {
+        return vec![Stream::Send(says(&["派出去了。"]))];
+    }
+    if text.contains("第二句") {
+        return vec![Stream::Send(says(&["第二句答了。"]))];
+    }
+    if text.contains("<command-ended") {
+        let mut streams = Vec::new();
+        if let Some(work) = work {
+            streams.push(Stream::Touch(work.join(WOKEN)));
+            streams.push(Stream::Until(work.join(GO)));
+        }
+        streams.push(Stream::Send(says(&["回报收到了。"])));
+        return streams;
+    }
+    vec![Stream::Send(calls(
+        "shell",
+        r#"{"command":"sleep 1; echo hi","description":"Quick","run_in_background":true}"#,
+    ))]
+}
+
+/// CT-9j：回报叫醒的那一轮还在跑时编辑器说的话不回「还在忙」，排在那一轮后面（同全屏）：那一轮答完接着答这一句，这一句答完
+/// 才回 `session/prompt`。以前回 -32600「这个会话的上一句还没有答完」。
+#[test]
+fn a_prompt_during_a_woken_turn_waits_for_it_and_is_answered_after() {
+    let home = Home::new(Some(&crate::support::served_by_streams(queued_fake)));
+    let mut editor = Editor::start(&home);
+    let session = editor.session(&home);
+    let id = editor.request("session/prompt", prompt(&session, "跑一下"));
+    let done = editor.answer(id);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    // 等到叫醒的那一轮的请求到了假服务器、正等着。
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !home.work.join(WOKEN).exists() {
+        assert!(std::time::Instant::now() < deadline, "等到叫醒的那一轮");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let id = editor.request("session/prompt", prompt(&session, "第二句 😀"));
+    std::fs::write(home.work.join(GO), "").expect("放得下");
+    let answered = editor.answer(id);
+    assert_eq!(
+        answered["result"]["stopReason"], "end_turn",
+        "排着答完才回，不回还在忙：{answered}"
+    );
+    let chunks: Vec<String> = editor
+        .updates()
+        .iter()
+        .filter(|u| u["sessionUpdate"] == "agent_message_chunk")
+        .filter_map(|u| u["content"]["text"].as_str().map(str::to_owned))
+        .collect();
+    let at = |t: &str| chunks.iter().position(|c| c == t);
+    assert!(
+        at("回报收到了。").is_some() && at("回报收到了。") < at("第二句答了。"),
+        "先答完叫醒的那一轮，再答这一句：{chunks:?}"
+    );
+    assert_eq!(editor.close(), Some(0));
+}

@@ -3,12 +3,13 @@
 //!
 //! 照「人现在需不需要过来看」判，看的是整个窗口（SA-1b，2026-12-09 项目主人定）：
 //!
-//! - 确认、提问的抽屉开着（子代理问的也在这里）：等你回复（blocked），比工作中要紧。
 //! - 这个窗口里任何会话（正在说话的主会话、留在后台的会话）一轮在跑，或者它派的子代理（一层层往下）还有没报完的：工作中
 //!   （working）。引擎汇总好交来（`core/engine/activity.rs` 的 [`crate::core::Running`]），界面不自己拼；正在说话的这一轮另照
 //!   正文认（引擎交的是变了才交，正文先知道）。切进去看的子会话里人说话开的一轮也算（引擎一样看着醒着的子会话）。后台命令
 //!   不算（一个常驻的服务会让窗格一直显示工作中）。
 //! - 都没有：空闲（idle）。
+//!
+//! 原来还有「等你回复」（blocked）：确认、提问的抽屉开着时报，2026-12-14 随 `ask_user` 删了（CT-3b）。
 //!
 //! 恢复命令照主会话的编号（切进子会话看的时候也是主会话的）；应急模式不落盘，没有能恢复的会话。
 
@@ -36,31 +37,10 @@ impl App {
             Some(_) => None,
             None => main.session.as_deref(),
         };
-        Some((state(talk.drawers.open(), running), session))
-    }
-}
-
-/// 有抽屉开着就是等你回复，比工作中要紧；不然有在跑的是工作中，都没有是空闲。
-fn state(drawer_open: bool, running: bool) -> State {
-    if drawer_open {
-        State::Blocked
-    } else if running {
-        State::Working
-    } else {
-        State::Idle
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::state;
-    use crate::herdr::State;
-
-    #[test]
-    fn an_open_drawer_outranks_running_work() {
-        assert_eq!(state(true, true), State::Blocked);
-        assert_eq!(state(true, false), State::Blocked);
-        assert_eq!(state(false, true), State::Working);
-        assert_eq!(state(false, false), State::Idle);
+        let state = match running {
+            true => State::Working,
+            false => State::Idle,
+        };
+        Some((state, session))
     }
 }

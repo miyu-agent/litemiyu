@@ -122,17 +122,21 @@ fn now_ms() -> i64 {
     lm2_core::clock::now_ms()
 }
 
-/// 过 `seconds` 秒以后的时刻（毫秒）：写不下的照最晚的。
+/// 过 `seconds` 秒以后的时刻（毫秒）：写不下的照最晚的；测试换过「一秒」的照它算（CT-4c，[`schedule::after`]）。
 fn after(seconds: u64) -> i64 {
-    now_ms().saturating_add(i64::try_from(seconds.saturating_mul(1000)).unwrap_or(i64::MAX))
+    schedule::after(seconds)
 }
 
 fn stamp(ms: i64) -> Option<Timestamp> {
     Timestamp::from_unix_millis(ms).or_else(|| Timestamp::from_unix_millis(253_402_207_200_000))
 }
 
-/// 循环这一刻的样子交给界面。
+/// 循环这一刻的样子交给界面。派出去的子代理定的（CT-4c）不交：它的那一头照编号转给父会话的界面，交了会换掉主会话输入框上面
+/// 那一行。
 fn show(ctx: &Ctx, shared: &Shared) {
+    if ctx.role.as_ref().is_some_and(|r| r.upstream.is_some()) {
+        return;
+    }
     if !(ctx.deliver)(Update::LoopNow(shared.looping.now.clone())) {}
 }
 

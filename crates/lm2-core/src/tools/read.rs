@@ -1,6 +1,6 @@
-//! `read`（2026-11-27 帮手四十一照旧程序 `basesystem/read.rs`、`read/dir.rs` 逐分支搬）：读文本文件，按行分页、带行号；读到图片
-//! 交回图片本身（[`image`]）；读到目录时列出里面有什么，一样分页。读到一份文件（连同二进制的、太大的图）记下整份内容的哈希
-//! （[`super::seen`]）：`write`、`edit` 改之前照它核对。
+//! 读一个文件（原来的 `read` 工具，2026-11-27 帮手四十一照旧程序 `basesystem/read.rs`、`read/dir.rs` 逐分支搬；CT-3b 删了
+//! `read` 这件工具，`view` 照这里读，[`at`]）：读文本文件，按行分页、带行号；读到图片交回图片本身（[`image`]）；读到目录时列出里面
+//! 有什么，一样分页。读到一份文件（连同二进制的、太大的图）记下整份内容的哈希（[`Done::saw`]，压缩后重读时认这一步碰过它）。
 
 mod image;
 pub(super) mod lines;
@@ -9,15 +9,15 @@ use std::fs::File;
 use std::io::{Read as _, Seek};
 use std::path::Path;
 
-use super::common::{self, OUTPUT_BYTES, Shown, Typed, Want};
-use super::{Args, Done, bad_args, failed, files, ok, said, said_n, say};
+use super::common::{self, OUTPUT_BYTES, Shown};
+use super::{Done, failed, files, ok, said, said_n, say};
 use crate::fs::{Kind, OpenError};
 
 /// 一次最多读几行，目录一次最多列几项。
 pub(super) const LINE_LIMIT: u64 = 2000;
 
 /// 从第几行起、最多几行：没给、给了 0 或者负数的从头、照 [`LINE_LIMIT`]（同旧程序 `Args::offset`、`limit`）。
-fn window(offset: Option<i64>, limit: Option<i64>) -> (u64, u64) {
+pub(super) fn window(offset: Option<i64>, limit: Option<i64>) -> (u64, u64) {
     let offset = u64::try_from(offset.unwrap_or(1)).unwrap_or(1).max(1);
     let limit = u64::try_from(limit.unwrap_or(0))
         .ok()
@@ -26,39 +26,14 @@ fn window(offset: Option<i64>, limit: Option<i64>) -> (u64, u64) {
     (offset, limit)
 }
 
-/// 参数的几格（旧程序的 `Args`），别名也是这一份（[`super::shape`] 照它规整）。
-pub(super) const WANTS: [Want; 3] = [
-    Want {
-        name: "file_path",
-        aliases: &["path", "filePath"],
-        kind: common::Kind::Str,
-        required: true,
-    },
-    Want {
-        name: "offset",
-        aliases: &[],
-        kind: common::Kind::I64,
-        required: false,
-    },
-    Want {
-        name: "limit",
-        aliases: &[],
-        kind: common::Kind::I64,
-        required: false,
-    },
-];
-
-pub(super) fn read(
-    args: &Args,
+/// 读 `path` 从第 `offset` 行起最多 `limit` 行（`view` 照它读，CT-2）。
+pub(super) fn at(
+    path: &str,
+    (offset, limit): (u64, u64),
     cwd: &Path,
     stop: &dyn Fn() -> bool,
-    memory: bool,
 ) -> Result<Done, Done> {
-    let typed = Typed::of(&args.raw).ok_or_else(|| bad_args("invalid type: map"))?;
-    let got = typed.read(&typed.root, &WANTS).map_err(|e| bad_args(&e))?;
-    let path = common::text(got[0]).unwrap_or_default();
-    let (offset, limit) = window(common::integer(got[1]), common::integer(got[2]));
-    let files::Place { real, .. } = files::place(cwd, path, false, memory)?;
+    let files::Place { real, .. } = files::place(cwd, path)?;
     let shown = Shown::here(cwd);
     let mut file: File = match crate::fs::open_file(&real) {
         Ok(file) => file,

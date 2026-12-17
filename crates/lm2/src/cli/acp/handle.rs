@@ -41,16 +41,17 @@ pub(super) struct Awake {
     pub jobs: mpsc::Sender<Job>,
     /// 这个会话的后台任务表：会叫醒她的回报交给会话线程（[`super::session::wake_on`]）。
     pub table: Option<Arc<lm2_core::jobs::Jobs>>,
+    /// 这个会话的定时醒来（CT-14，`session/timer.rs`）：挂着的不歇下，关会话、歇下时取消。
+    pub timer: Arc<lm2_core::agents::wakeup::Timer>,
     /// 会话线程退出时交回歇下要留的那一份，然后断开。
     pub ended: mpsc::Receiver<Kept>,
     pub thread: Option<JoinHandle<()>>,
 }
 
-/// 歇下的会话留着的、照日志重建不出来的：花了多少、上一次报给编辑器的账，`Conn` 里那两样（帮手七十五的 [`Carried`]：交过哪几份
+/// 歇下的会话留着的、照日志重建不出来的：上一次报给编辑器的账，`Conn` 里那两样（帮手七十五的 [`Carried`]：交过哪几份
 /// 子目录的项目说明，上一次主请求的形状），是不是带 `replay` 载入的。
 #[derive(Default)]
 pub(super) struct Kept {
-    pub spent: Option<f64>,
     pub billed: Option<Value>,
     pub carried: Carried,
     /// 最近一次是带 `replay` 载入的（PG-1）：叫起来以后照日志重建每轮起点小表。
@@ -78,6 +79,10 @@ impl Handle {
             return false;
         };
         if state(&self.state).busy {
+            return false;
+        }
+        // 另一句看：定时器到点时拿着它自己的锁再看会话的（`session/timer.rs`），这里不能两把一起拿。
+        if awake.timer.pending() {
             return false;
         }
         awake.table.as_ref().is_none_or(|table| {
@@ -108,8 +113,11 @@ impl Handle {
     /// 同 [`Handle::close`]，最多等到 `until`（2026-11-27 帮手四十七：程序退出时几个会话共用一个期限，原来一个会话一个 30 秒）。
     /// 歇下了的没有要停的。
     pub fn close_by(self, rpc: &Rpc, until: std::time::Instant) {
-        let cancel = state(&self.state).cancel.clone();
-        rpc.stop_session(&self.id, cancel.as_ref());
+        // 先拿出来再取消：取消时会话线程要拿这把锁收尾，拿着锁取消会卡住。
+        let cancels = state(&self.state).cancels(false);
+        for cancel in cancels {
+            cancel.cancel();
+        }
         match self.life {
             Life::Awake(awake) => drop(stop(awake, &self.id, rpc, until)),
             Life::Asleep(_) => {}
@@ -117,12 +125,12 @@ impl Handle {
     }
 }
 
-/// 停下会话线程：问着编辑器的不要了、回报不再交给它、放下交事的口子，等它退出（最多等到 `until`），交回它留的那一份（没等到的是
+/// 停下会话线程：回报不再交给它、放下交事的口子，等它退出（最多等到 `until`），交回它留的那一份（没等到的是
 /// 空的）。
 fn stop(mut awake: Awake, id: &str, rpc: &Rpc, until: std::time::Instant) -> Kept {
-    rpc.drop_session(id);
     // 每轮起点小表跟着放（PG-1）：歇下期间别的窗口可能开着它、往里写，叫起来以后照日志重建。
     rpc.set_pages(id, None);
+    awake.timer.cancel();
     if let Some(table) = &awake.table {
         table.forget_notice();
     }

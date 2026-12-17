@@ -55,6 +55,12 @@ pub fn rows(entry: &Entry, shell: &Shell, ctx: &Ctx) -> Vec<Row> {
         }
         None => {}
     }
+    // 命令里经通道办的内层调用（CT-1d、CT-5）：照原生工具的样子一步一行（同外层 `shell` 那一步下面的标题），暗色。这一块点不开，
+    // 不收成一行。
+    let width = ctx.width.saturating_sub(4).max(1);
+    for step in &shell.inner.0 {
+        out.push(line(super::timeline::inner_title(step, width, ctx)));
+    }
     out.push(line(Vec::new()));
     out
 }

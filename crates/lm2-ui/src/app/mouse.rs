@@ -119,38 +119,6 @@ impl App {
             }
             return Action::None;
         }
-        // 抽屉开着：悬停选中那一项，点一下等于 `Enter`（`tui.md`「确认和提问的抽屉」第 4 条）。
-        if !captured && self.talk.drawers.open() && self.screen.areas.text.contains(at) {
-            // 滚轮滚要跑的命令那一块：抽屉里只有它会滚（`ui/drawer/command.rs`）。
-            if let MouseEventKind::ScrollUp | MouseEventKind::ScrollDown = mouse.kind {
-                if let Some(d) = self.talk.drawers.current.as_mut() {
-                    d.scroll_command(mouse.kind == MouseEventKind::ScrollDown);
-                }
-                return Action::None;
-            }
-            // 点在正在写的字上：光标挪过去（2026-11-27，`input/field.rs`）。
-            if matches!(mouse.kind, MouseEventKind::Down(_)) && self.drawer_field_click(at) {
-                return Action::None;
-            }
-            let row = usize::from(at.y - self.screen.areas.text.y);
-            if let Some(index) = self.screen.drawer_rows.get(row).copied().flatten() {
-                match mouse.kind {
-                    // 行表是上一帧的：这一帧以前可能已经换了页（点完最后一道跳到「确认」页，`tab` 等于页数；换到项少的一页）。
-                    // 这一页没有这一项的不挪（审计第一批第 1 条：原来照下标直接写，越界、当场结束）。
-                    MouseEventKind::Moved => {
-                        if let Some(d) = self.talk.drawers.current.as_mut()
-                            && index < d.items(d.tab).len()
-                            && let Some(cursor) = d.cursor.get_mut(d.tab)
-                        {
-                            *cursor = index;
-                        }
-                    }
-                    MouseEventKind::Down(_) => self.drawer_click(index),
-                    _ => {}
-                }
-            }
-            return Action::None;
-        }
         let under = if self.screen.areas.menu.contains(at) {
             Some(Grab::Menu)
         } else if self.screen.areas.frame.contains(at) {
@@ -268,11 +236,10 @@ impl App {
         let over = |r: ratatui::layout::Rect| self.screen.pointer.is_some_and(|p| r.contains(p));
         // 子代理状态行：子代理那几行变手，「主会话」那一行（第 0 行）不变（同 Miyu `agents_hover >= 2`）。
         let rows = self.screen.areas.agent_rows;
-        let agent = !self.talk.drawers.open()
-            && self
-                .screen
-                .pointer
-                .is_some_and(|p| rows.contains(p) && p.y > rows.y);
+        let agent = self
+            .screen
+            .pointer
+            .is_some_and(|p| rows.contains(p) && p.y > rows.y);
         // 正文里能点的（收起那一行、一步、能点开的你说的话）也算（`tui.md`「鼠标」）。
         self.screen.view.hover_link.is_some()
             || self.screen.view.hover.is_some()

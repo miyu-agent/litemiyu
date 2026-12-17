@@ -314,11 +314,11 @@ pub fn miyu_in(home: &Home, base_url: &str) {
     .expect("写得进");
 }
 
-/// 假供应商的配置（同伪终端测试的 `Session::start`）。
+/// 假供应商的配置（同伪终端测试的 `Session::start`）。模型收文字和图片：CT-7c 起看不了图、也没配转述模型的会话不给 `view`。
 pub fn config(base_url: &str) -> String {
     format!(
         "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
-         [providers.fake.models.\"m1\"]\n\n[models]\nchat = \"fake/m1\"\n"
+         [providers.fake.models.\"m1\"]\ninputs = [\"text\", \"image\"]\n[models]\nchat = \"fake/m1\"\n"
     )
 }
 

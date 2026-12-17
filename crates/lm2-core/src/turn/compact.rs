@@ -21,6 +21,7 @@ pub(super) mod texts;
 pub(super) use summary::{Progress, Summary, summarize};
 
 use std::io;
+use std::path::Path;
 
 use lm2_net::Cancel;
 
@@ -185,8 +186,17 @@ struct Plan {
     paths: Vec<String>,
 }
 
-/// 读、写、改文件的那几件工具（压掉的那一截里它们碰过的文件写进清单）。
-const FILE_TOOLS: [&str; 3] = ["read", "write", "edit"];
+/// 碰文件的原生工具和参数里写文件的那一格（压掉的那一截里它们碰过的文件写进清单）：`view`（CT-2）；`read`、`write`、`edit`
+/// 是 CT-3b 删掉的，旧会话的日志里照旧认（CT-6）。
+const FILE_TOOLS: [(&str, &str); 4] = [
+    ("view", "path"),
+    ("read", "file_path"),
+    ("write", "file_path"),
+    ("edit", "file_path"),
+];
+
+/// 经通道改文件的那件命令（CT-2）：内层调用的结果里记着改到的文件（`files`，真实的位置），照它认。
+const PATCH: &str = "apply_patch";
 
 /// 换掉到哪（模块文档）。`keep_last`（供应商报太长）：最新的一组比预算大也留。前面没有能压的是 `None`。
 fn plan(s: &Session, conn: &Conn, keep_last: bool) -> io::Result<Option<Plan>> {
@@ -225,6 +235,10 @@ fn plan(s: &Session, conn: &Conn, keep_last: bool) -> io::Result<Option<Plan>> {
             continue;
         }
         s.read(i, &mut buf)?;
+        if record::is_inner(&buf) {
+            patched(&buf, &s.meta.cwd, &mut |path| touched.push((i, path)));
+            continue;
+        }
         if !record::is_message(&buf) {
             continue;
         }
@@ -246,13 +260,15 @@ fn plan(s: &Session, conn: &Conn, keep_last: bool) -> io::Result<Option<Plan>> {
         if let Some(rec) = &rec {
             if !rec.calls.is_empty() {
                 owed = rec.calls.len();
-                for call in rec
-                    .calls
-                    .iter()
-                    .filter(|c| FILE_TOOLS.contains(&c.name.as_str()))
-                {
-                    if let Some(path) = file_path(&call.args) {
-                        pending.push((call.id.clone(), path));
+                for call in &rec.calls {
+                    let Some(&(_, key)) = FILE_TOOLS.iter().find(|(name, _)| *name == call.name)
+                    else {
+                        continue;
+                    };
+                    if let Some(path) = file_path(&call.args, key) {
+                        // 模型常写绝对位置（`view`、旧会话里的 `read`、`edit` 都有）：在工作目录下面的写成相对的，同一个文件
+                        // 在清单里只出现一次（`apply_patch` 记的真实位置同样这样写）。
+                        pending.push((call.id.clone(), relative(Path::new(&path), &s.meta.cwd)));
                     }
                 }
             } else if record::is_tool(&buf) {
@@ -305,17 +321,39 @@ fn plan(s: &Session, conn: &Conn, keep_last: bool) -> io::Result<Option<Plan>> {
     Ok(Some(Plan { upto, paths }))
 }
 
-/// 参数里的 `file_path`。
-fn file_path(args: &str) -> Option<String> {
+/// 参数里写文件的那一格（`key`）。
+fn file_path(args: &str, key: &str) -> Option<String> {
     let mut found = None;
     let mut src = args.as_bytes();
     let mut r = lm2_json::Reader::new(&mut src);
-    r.object(&mut |k, r| match k {
-        "file_path" => r.string().map(|p| found = Some(p)),
-        _ => r.skip(),
+    r.object(&mut |k, r| match k == key {
+        true => r.string().map(|p| found = Some(p)),
+        false => r.skip(),
     })
     .ok()?;
     found
+}
+
+/// 一条内层调用的结果是做成了的 `apply_patch` 的，把它改到的文件交给 `found`：照记下的真实位置，在会话的工作目录下面的写成
+/// 相对的（[`relative`]）。
+fn patched(line: &[u8], cwd: &str, found: &mut dyn FnMut(String)) {
+    let Ok(rec) = Record::parse(line, false) else {
+        return;
+    };
+    if !rec.ok || rec.name != PATCH {
+        return;
+    }
+    for (path, _) in record::tool_files(line) {
+        found(relative(&path, cwd));
+    }
+}
+
+/// 在会话的工作目录下面的写成相对的，别的照原样。
+fn relative(path: &Path, cwd: &str) -> String {
+    match path.strip_prefix(cwd) {
+        Ok(rest) if !rest.as_os_str().is_empty() => rest.to_string_lossy().into_owned(),
+        _ => path.to_string_lossy().into_owned(),
+    }
 }
 
 /// 现在就压（`/compact`，人附了要求的带上）。没有能压的交回 `nothing_to_compact` 那一类的错。
@@ -326,8 +364,6 @@ pub fn compact_now(
     asked: Option<&str>,
     on: &mut dyn FnMut(Event<'_>),
 ) -> Result<Compacted, Failure> {
-    // 摘要请求的开头和平常的一样：系统提示照会话定下的技能列表（重开会话以后头一件就是压缩的也是）。
-    conn.pin(s.log());
     compact(s, conn, cancel, Trigger::Manual, asked, on)
 }
 
@@ -432,6 +468,8 @@ pub(super) fn write(
         before: done.before,
         after,
     });
+    // 摘要请求花掉的记在压缩那一条前面：补回合开始那几块的 `facts` 要紧跟着压缩（`refresh.rs`）。
+    crate::price::bill::note(s, usage, &conn.label);
     s.append(&mark).map_err(io)?;
     on(Event::Compacted {
         before: done.before,

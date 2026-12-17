@@ -50,11 +50,12 @@ const KEY_BYTES: usize = 16 * 1024;
 /// `prompt.md` 读不到照没有办。
 pub const NOWHERE: &str = "/nonexistent/litemiyu";
 
-/// 带的工具（文件和命令那几件）：读、写、改、跑命令、看后台命令。
-pub const TOOLS: [&str; 5] = ["read", "write", "edit", "shell", "jobs"];
+/// 带的工具（文件和命令那几件）：跑命令、看图和文件、改文件、看后台命令。原生的只有 `shell`、`view`，别的经命令用（CT-3）；
+/// 读、写文件用 shell 里的命令（CT-3b 删了 `read`、`write`、`edit`，`edit` 换成 `apply_patch`）。
+pub const TOOLS: [&str; 4] = ["shell", "view", "apply_patch", "jobs"];
 
-/// 有人看着的全屏界面另带的：定时触发（`/loop` 要的）、提问。
-pub const ATTENDED_TOOLS: [&str; 2] = ["schedule_wakeup", "ask_user"];
+/// 有人看着的全屏界面另带的：定时触发（`/loop` 要的）。原来还有提问（`ask_user`，CT-3b 删了）。
+pub const ATTENDED_TOOL: &str = "schedule_wakeup";
 
 /// 命令行里和应急模式有关的几样（读命令行在 `lm2` 的 `cli/`）。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -143,7 +144,7 @@ pub fn set_chat(reference: &str) {
 /// 这件工具应急模式下带不带（自带的工具说明照它筛，[`crate::turn::Conn`]）。
 #[optimize(size)]
 pub fn keeps(tool: &str) -> bool {
-    TOOLS.contains(&tool) || (attended() && ATTENDED_TOOLS.contains(&tool))
+    TOOLS.contains(&tool) || (attended() && tool == ATTENDED_TOOL)
 }
 
 /// 自带的工具说明（OpenAI Chat 的写法的数组，照名字排）里应急模式带的那几件（[`keeps`]），先后不变。

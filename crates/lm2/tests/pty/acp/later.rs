@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::{Editor, WAIT, kinds, prompt};
 use crate::cli::{Home, serve, stream};
-use crate::replies::{calls, says};
+use crate::replies::says;
 
 /// 一张 1×1 的 PNG。
 const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg==";
@@ -273,7 +273,8 @@ fn mcp_servers_from_the_editor_are_connected_and_their_tools_can_be_called() {
     use std::io::Read as _;
     use std::os::unix::fs::PermissionsExt as _;
     let server = serve(vec![
-        stream(calls("mcp__fake-tools__whoami", "{}")),
+        // CT-3：MCP 服务的工具经命令调。
+        stream(crate::replies::runs("fake-tools.whoami", "{}")),
         stream(says(&["它说了。"])),
     ]);
     let home = Home::new(Some(&server.base_url));
@@ -333,12 +334,13 @@ fn mcp_servers_from_the_editor_are_connected_and_their_tools_can_be_called() {
     assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
     let updates = editor.updates();
     assert_eq!(updates[0]["sessionUpdate"], "tool_call", "{updates:?}");
-    assert_eq!(updates[0]["name"], "mcp__fake-tools__whoami");
+    // CT-3：编辑器看到的是外层的 `shell`（内层调用怎么交给编辑器归 CT-5）。
+    assert_eq!(updates[0]["name"], "shell");
     let talks = server.talks();
     assert!(
-        talks[0].contains("mcp__fake-tools__whoami"),
-        "第一句话时工具已经在工具面上：{}",
-        talks[0]
+        !talks[1].contains("this session has no command"),
+        "第一句话时工具已经能调：{}",
+        talks[1]
     );
     assert!(
         talks[1].contains("token=s3cret-value arg=hunter2-arg"),

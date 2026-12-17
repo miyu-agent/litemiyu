@@ -130,8 +130,8 @@ fn effort_switches_this_session_and_the_next_request_carries_it() {
     session.wait_for("─ 思考程度 · m1", "窗开了，标题写模型");
     let screen = session.wait_for("high", "列出几档");
     assert!(
-        screen.contains("● 继承默认设置"),
-        "第一行继承默认设置，现在跟着：\n{screen}"
+        screen.contains("● 默认"),
+        "第一行「默认」，现在跟着：\n{screen}"
     );
     for _ in 0..3 {
         session.press(b"\x1b[B");

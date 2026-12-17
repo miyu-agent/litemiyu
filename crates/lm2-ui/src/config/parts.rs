@@ -157,7 +157,7 @@ mod tests {
             @shared
             /// 测试用的：类型不对。
             #[derive(Debug)]
-            #[allow(dead_code)]
+            #[expect(dead_code, reason = "只拿它读不成，字段不读")]
             pub struct Bad {
                 /// 是一列，不是字。
                 pub b: String,
@@ -171,7 +171,7 @@ mod tests {
             @shared
             /// 测试用的：缺了一格。
             #[derive(Debug)]
-            #[allow(dead_code)]
+            #[expect(dead_code, reason = "只拿它读不成，字段不读")]
             pub struct Missing {
                 /// 没有这一格。
                 pub c: String,

@@ -12,6 +12,8 @@ pub struct Link {
     /// 新会话默认的聊天模型（`models.chat`）：启动时照已经读进来的 `config.toml` 记下（`settings/startup.rs`），`/model`
     /// 选了的、配置界面存了的跟着换；还没开会话时底栏照它写（Miyu 终端 `link.default_chat`）。没配的是 `None`。
     pub default_chat: Option<String>,
+    /// 新会话默认聊天模型在配置里写的思考强度：还没开会话时底栏照它写。
+    pub default_effort: Option<String>,
     /// 还没开的下一个会话定好了用哪个预设（`--preset`、`/new <名字>`、`/preset` 里选的，LM-29）：预设的名字；没定的是
     /// `None`，照配置里的默认预设。
     pub next_preset: Option<String>,

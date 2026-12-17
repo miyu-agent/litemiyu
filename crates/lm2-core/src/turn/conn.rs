@@ -15,13 +15,16 @@ use crate::models::{self, Facts};
 use crate::prompt;
 use crate::setup::{Model, Paths};
 
-/// 请求的开头、结尾，和拼它们用的系统提示、工具说明（阶段 3：MCP 服务的工具、说明每个回合开始时可能换，[`Conn::refresh_mcp`]）。
+/// 请求的开头、结尾，和拼它们用的系统提示、工具说明（阶段 3：MCP 服务的工具每个回合开始时可能换，[`Conn::refresh_mcp`]）。
 /// 一次请求从头到尾用同一份（[`Conn::ends`] 交出的 `Arc`）。
 pub struct Ends {
-    /// 系统提示：配置里的那一份接上 MCP 服务的说明。
+    /// 系统提示：提示词的原文（[`crate::prompt::system`]）。
     pub(super) system: String,
-    /// 工具说明：OpenAI Chat 的写法的数组，自带的加上 MCP 服务的，照名字排（没有 MCP 服务的就是编进程序的那一份，不另存）。
+    /// 交给模型的工具说明：OpenAI Chat 的写法的数组，只有三件原生工具（[`crate::prompt::NATIVE`]）里这个会话开着的（CT-3）。
     pub(super) tools: Cow<'static, str>,
+    /// 这个会话允许用的全部工具的说明：自带的（预设、应急模式、普通子代理筛过）加上 MCP 服务的，照名字排（没有 MCP 服务的就是
+    /// 编进程序的那一份，不另存）。原生工具以外的只经命令 `litemiyu tool` 用（[`super::inner`]）。
+    pub(super) listed: Cow<'static, str>,
     /// OpenAI Chat 的开头、结尾（平常的请求照记着的长度写，`body.rs`）。
     pub(super) head: Vec<u8>,
     pub(super) tail: Vec<u8>,
@@ -35,6 +38,8 @@ pub struct Ends {
 pub struct Mcp {
     handed: Vec<McpServer>,
     servers: OnceCell<Option<Arc<Servers>>>,
+    /// 回合开始照这一刻的工具面记下的各服务的说明（[`Conn::mcp_blocks`]）。
+    said: RefCell<Vec<String>>,
 }
 
 /// 编码器的缓存（[`Conn`] 的 `lens`）：会话的编号、每一条编出来多长、每一行是什么（`body/plan.rs`）、晚到的回答 `(seen, 第几行)`、
@@ -46,8 +51,7 @@ mod learned;
 mod preset;
 mod wire;
 pub use carry::Carried;
-pub(crate) use wire::chat_effort;
-use wire::with_venue;
+pub(crate) use wire::{chat_effort, limit_field};
 
 /// 连供应商要的：客户端、地址、key、走哪种接口、请求的开头和结尾（系统提示、工具说明）。
 pub struct Conn {
@@ -60,13 +64,9 @@ pub struct Conn {
     pub driver: Driver,
     /// 这时的开头、结尾（另两种接口照里面的系统提示、工具说明写开头）。
     ends: RefCell<Arc<Ends>>,
-    /// 配置里的系统提示（`prompt.md` 那一份）接上会话定下的技能列表（[`Conn::pin`]），MCP 服务的说明接在它后面。
+    /// 系统提示：起这个 `Conn` 时读的提示词（[`crate::prompt::system`]）。换模型、换配置（新的 `Conn`）照旧这一份（[`Conn::succeed`]）。
     base_system: RefCell<String>,
-    /// 系统提示照的是哪一份技能列表（[`Conn::pin`]）：还没照的是 `None`。
-    pinned: RefCell<Option<Option<String>>>,
-    /// 用户身份那一块（`prompt/profile.rs`）：起这个 `Conn` 时照配置读的；没填的、普通子代理（[`Conn::as_child`]）的是 `None`。
-    profile: Option<String>,
-    /// 普通子代理接在系统提示里的那一段（[`Conn::as_child`]）：照技能列表重写系统提示时照样接上。
+    /// 普通子代理的场所说明（[`Conn::as_child`]）：SY-1 起不进系统提示，是子代理用户一侧的事实（[`crate::prompt::Identity::venue`]）。
     venue: Option<String>,
     /// 自带的工具说明（OpenAI Chat 的数组）：编进程序的那一份；普通子代理去掉几件（阶段 3 P1，[`Conn::as_child`]）。
     builtin: Cow<'static, str>,
@@ -82,7 +82,7 @@ pub struct Conn {
     /// 模型名（隔离式的摘要请求照它另写开头）。
     pub(super) model: String,
     pub window: Option<u64>,
-    /// 模型最多输出多少：压缩线给它留出地方；Anthropic 的请求里照旧程序写上（另两种接口不写，[`Conn::output_limit`]）。
+    /// 模型最多输出多少：压缩线给它留出地方；三种接口的请求里都写上（CT-9l，[`Conn::output_limit`]）。
     pub(super) max_output: Option<u64>,
     /// 请求带的温度（[`crate::models::Facts::temperature`]）：主请求、摘要请求、子代理都带，同旧程序。
     pub(super) temperature: Option<f64>,
@@ -96,17 +96,19 @@ pub struct Conn {
     pub price: Option<crate::setup::Price>,
     /// 看得了图（T18）：看不了的换成占位的那一句。
     pub sees: bool,
+    /// 收得了图（模型自己看得了，或者配了用得上的转述模型，`sight.rs`），开连接时定下：`view` 交得回的种类现在只有图片，收不了
+    /// 图的会话不给 `view`（CT-7c；CT-9h 起说明固定），交回的图收不了时回一句（`dispatch.rs`）。同一个连接里不变。
+    pub(super) images: bool,
     /// 这个模型的思考强度有哪几档、配置里默认的那一档（T16）。
     pub levels: Vec<String>,
     pub(super) default_effort: Option<String>,
     /// 会话自己定的那一档（`/effort`）：`None` 跟着配置。
     pub(super) session_effort: Option<String>,
-    /// 日志里每一条编成 OpenAI Chat 的请求以后多长（带前面的逗号；不是消息的记 0），照会话的编号记。日志只追加，算过的不会变：
-    /// 每次请求的「先数长度」只把新的几条编一遍（第 10 条红线）。换模型就换一个新的 `Conn`，长度跟着重算。后两格是每一行是什么、
-    /// 晚到的回答（`body/plan.rs` 的 `fill_lens`：请求发出去以后、回答落盘以前又写进了几行的那几条，记 `(seen, 第几行)`）。
+    /// 日志里每一条编成 OpenAI Chat 的请求以后多长（带前面的逗号；不是消息的记 0），照会话的编号记；日志只追加，算过的不变，每次
+    /// 「先数长度」只编新的几条（第 10 条红线），换模型换新的 `Conn` 重算。后几格见 [`Lens`]（`body/plan.rs` 的 `fill_lens`）。
     pub(super) lens: std::cell::RefCell<Lens>,
-    /// 模型看过的文件照到哪一行了（`step.rs` 的 `seen`）。
-    pub(super) seen: RefCell<super::step::SeenCache>,
+    /// `lens` 照哪一次的「不在了的 blob」数的（FL-7，`drivers/gone.rs` 的 `generation`）：变了的整份重数。
+    pub(super) lens_gone: std::cell::Cell<u64>,
     /// 提前在后台压好一份（配置 `compaction.prepare`，`prepare.rs`）：开没开、在路上的那一次或者压好了的那一份。
     pub(super) prepare_on: bool,
     pub(super) prepare: Arc<super::prepare::Slot>,
@@ -118,6 +120,8 @@ pub struct Conn {
     learned: std::cell::Cell<(Option<u64>, Option<u64>)>,
     /// 上一次主请求的系统提示和工具说明、每条消息的形状（[`Conn::changed`]）。
     shape: RefCell<Option<(u64, Vec<u64>)>>,
+    /// tools 目录里上一次扫到的（CT-4，[`crate::tooldir::tell`]）。
+    pub(crate) tools_seen: RefCell<crate::tooldir::Seen>,
     /// 照它造的那个模型（另起一份连供应商要的，[`Conn::twin`]）。
     spec: Model,
     /// 会话的预设（阶段 3 P7，[`Conn::set_preset`]）：工具、技能、MCP 服务照它筛。
@@ -152,9 +156,8 @@ impl Conn {
         let facts = models::facts(&paths.cache, model);
         let url = base.join(facts.driver.path());
         let client = crate::setup::client_for(&base, offline)?;
-        // 技能列表在第一个回合开始时照会话定下的那一份接上（[`Conn::pin`]）：开会话、空闲时不找技能。
-        let profile = prompt::profile::read(paths);
-        let system = prompt::system(&paths.config, profile.as_deref(), None);
+        // 系统提示只有提示词（SY-1）：技能列表、用户身份这些是回合开始带的事实（[`crate::prompt::facts`]）。
+        let system = prompt::system(&paths.config);
         // 应急模式（阶段 3 的 P14）：工具只带那几件，没有 MCP 服务（[`crate::rescue`]）。
         let builtin = match crate::rescue::on() {
             true => Cow::Owned(crate::rescue::tools(&prompt::tools())),
@@ -175,6 +178,8 @@ impl Conn {
             temperature,
             compat,
         } = facts;
+        // 看不了图的照转述那一条路（`sight.rs`）看配没配能用的模型；看得了的不用读。
+        let images = sees || super::sight::ready(paths);
         let mut conn = Conn {
             client,
             url,
@@ -183,14 +188,13 @@ impl Conn {
             driver,
             ends: RefCell::new(Arc::new(Ends {
                 system: system.clone(),
-                tools: builtin.clone(),
+                tools: Cow::Borrowed("[]"),
+                listed: builtin.clone(),
                 head: Vec::new(),
                 tail: Vec::new(),
                 fixed: 0,
             })),
             base_system: RefCell::new(system),
-            pinned: RefCell::new(None),
-            profile,
             venue: None,
             builtin,
             paths: paths.clone(),
@@ -207,16 +211,18 @@ impl Conn {
             blobs: paths.data.join("blobs"),
             price,
             sees,
+            images,
             levels,
             default_effort: effort,
             session_effort: None,
             lens: std::cell::RefCell::new(Default::default()),
-            seen: RefCell::default(),
+            lens_gone: std::cell::Cell::new(0),
             prepare_on: model.compaction_prepare.unwrap_or(true),
             prepare: Arc::default(),
             cap: std::cell::Cell::new(None),
             learned: std::cell::Cell::new((None, None)),
             shape: RefCell::new(None),
+            tools_seen: RefCell::default(),
             spec: model.clone(),
             preset: crate::presets::Chosen::Full,
             compat,
@@ -244,21 +250,19 @@ impl Conn {
         let mut twin = Conn::new(&self.paths, &self.spec)?;
         twin.session_effort.clone_from(&self.session_effort);
         twin.base_system = self.base_system.clone();
-        twin.pinned = self.pinned.clone();
-        twin.profile.clone_from(&self.profile);
         twin.venue.clone_from(&self.venue);
         twin.builtin = self.builtin.clone();
         twin.preset = self.preset.clone();
         let now = self.ends();
         // 结尾照它自己的重拼：不带这一次主请求的输出上限（摘要请求不压）。
-        twin.rebuild(Some((now.system.clone(), now.tools.clone())))
+        twin.rebuild(Some((now.system.clone(), now.listed.clone())))
             .map_err(|e| e.to_string())?;
         twin.prepare_on = false;
         Ok(twin)
     }
 
     /// 数据放的几处。
-    pub(super) fn paths(&self) -> &Paths {
+    pub(crate) fn paths(&self) -> &Paths {
         &self.paths
     }
 
@@ -269,14 +273,12 @@ impl Conn {
         }
     }
 
-    /// 写进请求的输出上限（同旧程序 `route/base.rs` 的 `ready` 和 `exchange.rs` 的 `capped`）：只有 Anthropic 一定要写，照模型的
-    /// 最大输出（配置里的、模型目录的），和这一次压的（[`Conn::set_cap`]）取小的；另两种接口不写模型的最大输出、照供应商的默认，
-    /// 只有这一次压了的写压到的那个数。都没有的不写（Anthropic 的驱动另写保守值）。
+    /// 写进请求的输出上限（同旧程序 `route/base.rs` 的 `ready` 和 `exchange.rs` 的 `capped`）：照模型的最大输出（配置里的、模型
+    /// 目录的），和这一次压的（[`Conn::set_cap`]）取小的；都没有的不写（Anthropic 的驱动另写保守值）。三种接口都写（CT-9l，
+    /// 2026-12-15）：以前 OpenAI Chat、Responses 不写模型的最大输出、照供应商的默认，官方 DeepSeek 的默认是 65536，一步思考
+    /// 写满它就被截断，白花一次请求。
     fn output_limit(&self) -> Option<u64> {
-        let max = self
-            .max_output
-            .filter(|_| self.driver == crate::drivers::Driver::Anthropic);
-        match (max, self.cap.get()) {
+        match (self.max_output, self.cap.get()) {
             (Some(max), Some(cap)) => Some(max.min(cap)),
             (max, cap) => max.or(cap),
         }
@@ -291,16 +293,12 @@ impl Conn {
     /// 换模型（新的 `Conn`）时把旧的那一份 MCP 服务接过来：连着的服务不断、交进来的不丢。
     pub fn take_mcp_from(&mut self, old: &mut Conn) {
         self.mcp = std::mem::take(&mut old.mcp);
-        // 系统提示照旧是会话定下的那一份（旧程序换模型不换快照）。
-        if old.pinned.borrow().is_some() {
-            self.base_system = old.base_system.clone();
-            self.pinned = old.pinned.clone();
-            self.venue.clone_from(&old.venue);
-            let system = self.base_system.borrow().clone();
-            let tools = self.ends().tools.clone();
-            let _ = self.rebuild(Some((system, tools)));
-        }
-        let _ = self.rebuild(None);
+        // 系统提示照旧是起会话时读的那一份（旧程序换模型不换快照）。
+        self.base_system = old.base_system.clone();
+        self.venue.clone_from(&old.venue);
+        let system = self.base_system.borrow().clone();
+        let tools = self.ends().listed.clone();
+        let _ = self.rebuild(Some((system, tools)));
     }
 
     /// 这个会话的 MCP 服务：还没读的不读（空闲的窗口什么都不读）。
@@ -309,7 +307,8 @@ impl Conn {
     }
 
     /// 回合开始（[`crate::turn::run`] 调）：第一次照配置读这个会话的 MCP 服务（没缓存的在后台起一次列工具），之后照这一刻的
-    /// 开关、各服务这时的工具换上请求的工具说明和系统提示的尾部。没变的什么都不动（供应商那一头的缓存照旧命中）。
+    /// 开关、各服务这时的工具换上请求的工具说明。没变的什么都不动（供应商那一头的缓存照旧命中）。服务交的说明不进系统提示
+    /// （SY-1）：回合开始照 [`Conn::mcp_blocks`] 作为事实交（`turn.rs`）。
     pub fn refresh_mcp(&self) {
         let servers = self.mcp.servers.get_or_init(|| {
             let servers = Servers::read_preset(&self.paths, &self.mcp.handed, &self.preset);
@@ -320,19 +319,32 @@ impl Conn {
             Some(Arc::new(servers))
         });
         let Some(servers) = servers else {
+            self.mcp.said.borrow_mut().clear();
             return;
         };
         let face = servers.face();
+        self.mcp.said.borrow_mut().clone_from(&face.blocks);
         let specs: Vec<&mcp::spec::Spec> = face.specs.iter().collect();
         let tools = match specs.is_empty() {
             true => self.builtin.clone(),
             false => Cow::Owned(mcp::spec::merged(&self.builtin, &specs)),
         };
-        let system = mcp::instructions::appended(&self.base_system.borrow(), &face.blocks);
         let now = self.ends();
-        if now.tools != tools || now.system != system {
+        if now.listed != tools {
+            let system = now.system.clone();
             let _ = self.rebuild(Some((system, tools)));
         }
+    }
+
+    /// 这一回合开始时（[`Conn::refresh_mcp`]）工具面上的 MCP 服务交的说明，一个服务一块（[`mcp::instructions::block`]，照服务名
+    /// 排）：还没读、没有服务的是空的。
+    pub fn mcp_blocks(&self) -> Vec<String> {
+        self.mcp.said.borrow().clone()
+    }
+
+    /// 普通子代理的场所说明（[`Conn::as_child`]）：主会话、fork 的是 `None`。
+    pub fn venue(&self) -> Option<&str> {
+        self.venue.as_deref()
     }
 
     /// 跑模型调的一件 MCP 工具：不是 MCP 的名字交回 `None`（[`crate::mcp::Servers::call`]）。这个会话没有 MCP 服务的照「没有
@@ -348,25 +360,6 @@ impl Conn {
             Some(servers) => servers.call(name, arguments, stop),
             None => Some(mcp::unknown_tool(name)),
         }
-    }
-
-    /// 普通子代理（阶段 3 P1，[`crate::agents`]）：系统提示里接上 `venue`（在说本机的那几行前面，同旧程序 `with_venue` 以后才接
-    /// 机器那一块），不带用户身份（同 Miyu，`conn/preset.rs`），工具里去掉名字在 `dropped` 里的几件。
-    pub fn as_child(&mut self, venue: &str, dropped: &[&str]) {
-        self.drop_profile();
-        self.venue = Some(venue.to_owned());
-        let system = with_venue(&self.base_system.borrow(), venue);
-        *self.base_system.borrow_mut() = system.clone();
-        self.builtin = Cow::Owned(crate::agents::without(&self.builtin, dropped));
-        // 写进 Vec 不会出错。
-        let _ = self.rebuild(Some((system, self.builtin.clone())));
-    }
-
-    /// 这时的系统提示、工具说明（测试看）。
-    #[cfg(test)]
-    pub(crate) fn ends_for_tests(&self) -> (String, String) {
-        let ends = self.ends();
-        (ends.system.clone(), ends.tools.to_string())
     }
 
     /// 这时的开头、结尾：一次请求从头到尾用这一份。
@@ -405,6 +398,9 @@ impl Conn {
             temperature: self.temperature,
             // 有思考档位的会思考（施工 PH-1）：Responses 照它没定强度也要加密的思考。
             thinks: !self.levels.is_empty(),
+            // 压缩的尾巴、兜底重发由拼请求的那一处另填（`body/generic.rs`）。
+            stale_upto: None,
+            drop_thinking: false,
         }
     }
 
@@ -418,12 +414,15 @@ impl Conn {
         }
     }
 
-    /// 请求头（[`wire::headers`]）：档案另配的照种子 `seed`（[`models::headers::seed`]）换。
+    /// 请求头（[`wire::headers`]）：档案另配的、配置里手写的（施工 PH-1，同名的手写的算）照种子 `seed`
+    /// （[`models::headers::seed`]）换，`{model}` 这几格照这一次的 [`Conn::sent`] 填（施工 PH-3）。
     pub(super) fn headers(&self, seed: &str) -> Vec<(String, String)> {
+        let extra = models::headers::with_written(&self.compat.headers, &self.spec.headers);
         wire::headers(
             self.driver.auth(self.key.as_deref()),
-            &self.compat.headers,
+            &extra,
             seed,
+            Some(&self.sent()),
         )
     }
 
@@ -436,13 +435,15 @@ impl Conn {
         )
     }
 
-    /// 照系统提示、工具说明（`given`；没给的照这时的）重拼 OpenAI Chat 的开头、结尾（同旧程序 `openai_chat.rs` 的 `head`、
-    /// `rest`：`model`、`messages`、`tools`、`stream`、`stream_options`、输出上限、思考强度）。
+    /// 照系统提示、允许用的全部工具的说明（`given`；没给的照这时的）重拼 OpenAI Chat 的开头、结尾（同旧程序 `openai_chat.rs` 的
+    /// `head`、`rest`：`model`、`messages`、`tools`、`stream`、`stream_options`、输出上限、思考强度）。请求里的 `tools` 只有其中的
+    /// 原生工具（CT-3，[`crate::prompt::native`]；收不了图的不给 `view`，CT-7c）。
     fn rebuild(&self, given: Option<(String, Cow<'static, str>)>) -> io::Result<()> {
-        let (system, tools) = given.unwrap_or_else(|| {
+        let (system, listed) = given.unwrap_or_else(|| {
             let now = self.ends();
-            (now.system.clone(), now.tools.clone())
+            (now.system.clone(), now.listed.clone())
         });
+        let tools = prompt::native(&listed, self.images);
         // 档案点名的占位工具（opencode）：工具说明里缺的补上（`models::with_placeholders`）。
         let tools = match models::with_placeholders(&tools, &self.compat.placeholders) {
             Some(filled) => Cow::Owned(filled),
@@ -455,22 +456,27 @@ impl Conn {
         w.string(&self.model)?;
         w.key("messages")?;
         w.begin_array()?;
-        w.begin_object()?;
-        w.key("role")?;
-        w.string("system")?;
-        w.key("content")?;
-        w.string(&system)?;
-        w.end_object()?;
+        // 提示词是空的不写 system 那一条（SY-3，同 Anthropic、Responses）：开头停在 `[`，后面头一条消息前面的逗号由编码器去掉
+        // （`body.rs` 的 `encode`、`counted`）。
+        if !system.is_empty() {
+            w.begin_object()?;
+            w.key("role")?;
+            w.string("system")?;
+            w.key("content")?;
+            w.string(&system)?;
+            w.end_object()?;
+        }
         // 一件工具都没有的（无功能的预设）不写 `tools`（同发行版）。
-        let listed = match &*tools {
+        let listing = match &*tools {
             "[]" => String::new(),
             tools => format!(",\"tools\":{tools}"),
         };
         let mut tail =
-            format!("]{listed},\"stream\":true,\"stream_options\":{{\"include_usage\":true}}")
+            format!("]{listing},\"stream\":true,\"stream_options\":{{\"include_usage\":true}}")
                 .into_bytes();
         if let Some(limit) = self.output_limit() {
-            tail.extend_from_slice(format!(",\"max_tokens\":{limit}").as_bytes());
+            let field = limit_field(&self.base);
+            tail.extend_from_slice(format!(",\"{field}\":{limit}").as_bytes());
         }
         // 写进 Vec 不会出错。
         let _ = crate::drivers::write_temperature(&mut tail, self.temperature);
@@ -480,6 +486,7 @@ impl Conn {
         *self.ends.borrow_mut() = Arc::new(Ends {
             system,
             tools,
+            listed,
             head,
             tail,
             fixed,

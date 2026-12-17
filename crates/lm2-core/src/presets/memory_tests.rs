@@ -20,6 +20,11 @@ fn memory_is_on_unless_switched_off_and_the_old_key_reads_as_the_new_one() {
     // 没写：开着，`unlisted = "off"` 的也是（这一步以前的预设照旧有记忆）。
     let quiet = only("[presets.\"只读😀\"]\nunlisted = \"off\"\nfeatures.read = true\n");
     assert!(quiet.remembers() && !quiet.on("shell"));
+    // CT-3（2026-12-14 项目主人定）：`shell` 同别的功能照 `unlisted`：`unlisted = "off"` 没写的没有 shell（上面那一个）；
+    // `unlisted = "on"` 没写的有；写了 `false` 的没有。（没写 `unlisted` 的整个预设不算，`presets.rs` 的测试。）
+    assert!(only("[presets.x]\nunlisted = \"on\"\nfeatures.read = true\n").on("shell"));
+    let no_shell = only("[presets.x]\nunlisted = \"on\"\nfeatures.shell = false\n");
+    assert!(!no_shell.on("shell"));
     // 新的键。
     let off = only("[presets.x]\nunlisted = \"on\"\nfeatures.memory = false\n");
     assert!(!off.remembers());

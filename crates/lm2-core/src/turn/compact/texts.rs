@@ -65,12 +65,14 @@ pub fn notes(listed: &[String], upto: usize) -> String {
 }
 
 /// 隔离式的摘要请求的开头、结尾：system 换成那一句，不带工具（旧程序 `summarize_isolated`）。温度、思考强度同平常的请求一样带
-/// （旧程序的摘要请求走同一条路，照同一份模型资料带），输出上限不写（摘要请求不压）。
+/// （旧程序的摘要请求走同一条路，照同一份模型资料带）。输出上限照模型的最大输出写（`limit`：写在哪一格、多少，CT-9l；以前不写，
+/// 官方 DeepSeek 照它的默认 65536 截断），摘要请求不另压；没有最大输出的不写。
 pub fn isolated(
     model: &str,
     temperature: Option<f64>,
     effort: Option<&str>,
     toggle: Option<&crate::models::Toggle>,
+    limit: Option<(&str, u64)>,
 ) -> (Vec<u8>, Vec<u8>) {
     let mut head = Vec::new();
     let mut w = lm2_json::Writer::new(&mut head);
@@ -89,6 +91,9 @@ pub fn isolated(
         w.end_object()
     })();
     let mut tail = br#"],"stream":true,"stream_options":{"include_usage":true}"#.to_vec();
+    if let Some((field, limit)) = limit {
+        tail.extend_from_slice(format!(",\"{field}\":{limit}").as_bytes());
+    }
     // 写进 Vec 不会出错。
     let _ = crate::drivers::write_temperature(&mut tail, temperature);
     crate::turn::conn::chat_effort(&mut tail, effort, toggle);

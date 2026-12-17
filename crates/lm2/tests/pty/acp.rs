@@ -12,11 +12,13 @@ use crate::cli::{Home, serve, stream};
 use crate::replies::{calls, says};
 
 // 旧文件 1070 行，超过门禁的 500 行：后两截原样挪进子模块。
+mod inner;
 mod later;
 mod load;
 // 比旧程序多补的（规范 v1）：新写的，不是搬来的。
 mod spec;
 // 比旧程序多补的第二批：思考程度做成配置项、`session/delete`（新写的）。
+mod effort;
 mod more;
 // 后台命令的回报叫醒她开一轮（帮手四十三，照发行版）。
 mod woke;
@@ -43,6 +45,15 @@ mod packed;
 mod limit;
 // 分段重放、取更早的一段、列你说的话（PG-1）。
 mod pages;
+// 日志里的图的 blob 没有了时照常接着说（FL-7）。
+mod lost;
+// 主会话的定时醒来（CT-14）。
+mod wakeup;
+mod wakeup_end;
+// 「工具使用教学」那一块 ACP 的会话也照预设带（EG-1）。
+mod guide;
+// `usage_update` 的金额和底栏、`session_usage` 同一个数（SU-3）。
+mod cost;
 
 /// 等一行最多多久。
 const WAIT: Duration = Duration::from_secs(30);
@@ -59,8 +70,12 @@ struct Editor {
 
 impl Editor {
     fn start(home: &Home) -> Editor {
-        let mut child = home
-            .command(&["acp"])
+        Editor::spawn(home.command(&["acp"]))
+    }
+
+    /// 照 `command`（[`Home::command`] 起的 `acp`，调用方可以再加环境变量）起程序。
+    fn spawn(mut command: std::process::Command) -> Editor {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -121,17 +136,6 @@ impl Editor {
         }
     }
 
-    /// 读到方法是 `method` 的请求为止（agent 问编辑器的）；路上的攒进 `seen`。
-    fn asked(&mut self, method: &str) -> Value {
-        loop {
-            let value = self.read();
-            if value["method"] == method && value.get("id").is_some() {
-                return value;
-            }
-            self.seen.push(value);
-        }
-    }
-
     /// 握手、新建会话，交回会话编号。
     fn session(&mut self, home: &Home) -> String {
         let id = self.request("initialize", json!({"protocolVersion": 1}));
@@ -160,6 +164,16 @@ impl Editor {
             .map(|value| value["params"]["update"].clone())
             .filter(|update| update["sessionUpdate"] != "available_commands_update")
             .collect()
+    }
+
+    /// 攒下的通知、请求连成的字（不取走，CT-5 的测试照它等）。
+    fn updates_so_far(&self) -> String {
+        serde_json::to_string(&self.seen).unwrap_or_default()
+    }
+
+    /// 攒下读到的一条。
+    fn keep(&mut self, value: Value) {
+        self.seen.push(value);
     }
 
     /// 关掉标准输入，等它退出，交回退出码。
@@ -218,7 +232,7 @@ fn initialize_answers_version_1_whatever_the_editor_offers() {
 #[test]
 fn a_prompt_streams_the_tool_call_and_the_answer_then_ends_the_turn() {
     let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"notes.txt"}"#)),
+        stream(calls("view", r#"{"path":"notes.txt"}"#)),
         stream(says(&["笔记里", "写着 hello。"])),
         stream(says(&["标题"])),
     ]);
@@ -245,9 +259,9 @@ fn a_prompt_streams_the_tool_call_and_the_answer_then_ends_the_turn() {
         ],
         "{updates:?}"
     );
-    assert_eq!(updates[0]["name"], "read");
+    assert_eq!(updates[0]["name"], "view");
     assert_eq!(updates[0]["kind"], "read");
-    assert_eq!(updates[0]["title"], "读取 notes.txt");
+    assert_eq!(updates[0]["title"], "查看 notes.txt");
     assert_eq!(updates[0]["status"], "in_progress");
     assert_eq!(updates[1]["toolCallId"], updates[0]["toolCallId"]);
     assert_eq!(updates[1]["status"], "completed");
@@ -282,9 +296,9 @@ fn sessions_in_different_directories_each_work_in_their_own() {
     // 两个会话各读各目录里的 `notes.txt`（相对路径），第二个再跑一次 `pwd`。程序自己是在 `work` 里起的。
     let pwd = json!({"command": "pwd", "description": "Test"}).to_string();
     let server = serve(vec![
-        stream(calls("read", r#"{"file_path":"notes.txt"}"#)),
+        stream(calls("view", r#"{"path":"notes.txt"}"#)),
         stream(says(&["甲"])),
-        stream(calls("read", r#"{"file_path":"notes.txt"}"#)),
+        stream(calls("view", r#"{"path":"notes.txt"}"#)),
         stream(says(&["乙"])),
         stream(calls("shell", &pwd)),
         stream(says(&["丙"])),

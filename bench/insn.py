@@ -99,7 +99,7 @@ class Talk(scene.Talk):
                 k = int(m.group(1))
                 steps = sum(1 for x in messages[at + 1:] if x.get("role") == "assistant")
                 if steps < k:
-                    return scene.Reply(scene.calls([(f"t{steps}", "read", {"file_path": os.path.join(self.project, "tiny.txt")})]),
+                    return scene.Reply(scene.calls([(f"t{steps}", "view", {"path": os.path.join(self.project, "tiny.txt")})]),
                                        finish="tool_calls")
                 tags.append(("tiny", k))
                 return scene.Reply(scene.text(["小步走完了。"]))

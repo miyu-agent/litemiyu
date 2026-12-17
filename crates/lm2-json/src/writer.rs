@@ -190,3 +190,51 @@ pub fn escape(out: &mut dyn Write, text: &str) -> io::Result<()> {
     }
     out.write_all(&bytes[start..])
 }
+
+/// 照 `serde_json` 写一段带两边引号的字，接在 `out` 后面：`"`、`\`、`\b`、`\t`、`\n`、`\f`、`\r` 写短的，别的控制字符写
+/// `\u00xx`，别的原样。和 [`escape`] 不同的是 `\b`、`\f` 也写短的（写出的字节要和 `serde_json` 一字不差的地方用：界面的状态文件、
+/// MCP 的请求、工具参数照原样写回）。CL-2 起三处共用这一份（原来界面 `json/text.rs`、主干 `mcp/json.rs`、`tools/json.rs` 各写一份）。
+pub fn quote(out: &mut String, text: &str) {
+    quoted(text, &mut |piece| out.push_str(piece));
+}
+
+/// 同 [`quote`]，写进字节。
+pub fn quote_bytes(out: &mut Vec<u8>, text: &str) {
+    quoted(text, &mut |piece| out.extend_from_slice(piece.as_bytes()));
+}
+
+fn quoted(text: &str, put: &mut dyn FnMut(&str)) {
+    put("\"");
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    // 要转义的都是单个 ASCII 字节（引号、反斜杠、小于 0x20 的），切开的地方一定在字的边界上。
+    while let Some(k) = crate::reader::stop_at(&bytes[start..]) {
+        let i = start + k;
+        put(&text[start..i]);
+        let b = bytes[i];
+        match b {
+            b'"' => put("\\\""),
+            b'\\' => put("\\\\"),
+            0x08 => put("\\b"),
+            b'\t' => put("\\t"),
+            b'\n' => put("\\n"),
+            0x0c => put("\\f"),
+            b'\r' => put("\\r"),
+            _ => {
+                const HEX: &[u8; 16] = b"0123456789abcdef";
+                let code = [
+                    b'\\',
+                    b'u',
+                    b'0',
+                    b'0',
+                    HEX[(b >> 4) as usize],
+                    HEX[(b & 15) as usize],
+                ];
+                put(std::str::from_utf8(&code).unwrap_or_default());
+            }
+        }
+        start = i + 1;
+    }
+    put(&text[start..]);
+    put("\"");
+}

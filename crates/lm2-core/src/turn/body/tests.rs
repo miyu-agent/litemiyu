@@ -31,7 +31,16 @@ fn encoded(conn: &Conn, s: &store::Session) -> String {
     let text = String::from_utf8(out).expect("utf8");
     let start = String::from_utf8_lossy(&conn.ends().head).len();
     let end = text.len() - conn.ends().tail.len();
-    text[start..end].to_owned()
+    every_with_a_comma(conn, &text[start..end])
+}
+
+/// `messages` 那一截照「每一条前面一个逗号」交回：开头没写 system 那一条的（提示词是空的，SY-3），头一条前面的逗号不写，这里补回来，
+/// 下面各条测试照原样比。有没有 system 两种的长度、字节另见 [`an_empty_prompt_leaves_out_only_the_system_message`]。
+fn every_with_a_comma(conn: &Conn, messages: &str) -> String {
+    match conn.ends().head.ends_with(b"[") && !messages.is_empty() {
+        true => format!(",{messages}"),
+        false => messages.to_owned(),
+    }
 }
 
 #[test]
@@ -234,4 +243,74 @@ fn an_unfinished_turn_is_said_before_the_next_words() {
         )
     );
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// 写出整份请求体，先报的长度要和写出去的一样。
+fn whole(conn: &Conn, s: &store::Session) -> String {
+    let mut body = Body::new(conn, s, s.len());
+    let len = body.len().expect("数得出");
+    let mut out = Vec::new();
+    body.write_to(&mut out).expect("编得出");
+    assert_eq!(out.len() as u64, len, "先报的长度和写出去的一样");
+    String::from_utf8(out).expect("utf8")
+}
+
+/// SY-3：提示词是空的，三种接口都不发系统提示；OpenAI Chat 的请求体和提示词不空的那一份比，只少了 system 那一条（连它后面的
+/// 逗号），别的逐字节一样，先报的长度两种都和写出去的一样。只有一条消息的、带事实（中文、表情）、工具调用和结果的都算。
+#[test]
+fn an_empty_prompt_leaves_out_only_the_system_message() {
+    use crate::drivers::Driver;
+    for driver in [Driver::Chat, Driver::Anthropic, Driver::Responses] {
+        let (root, empty, s) = setup(&format!("bare-system-{driver:?}"), driver);
+        let paths = Paths::under(&root);
+        std::fs::create_dir_all(&paths.config).expect("建得了");
+        std::fs::write(paths.config.join("prompt.md"), "人格😀\n").expect("写得进");
+        let model = Model {
+            provider: "p".into(),
+            name: "m".into(),
+            base_url: "http://127.0.0.1:9".into(),
+            key: None,
+            driver: Some(driver),
+            ..Model::default()
+        };
+        let with = Conn::new(&paths, &model).expect("备得好");
+        s.append(&record::user("头一句😀", Some("<env cwd=\"/工作\"/>\n")))
+            .expect("写得进");
+        // 只有一条消息的。
+        let (bare, full) = (whole(&empty, &s), whole(&with, &s));
+        let check = |bare: &str, full: &str| match driver {
+            Driver::Chat => {
+                assert!(!bare.contains(r#""role":"system""#), "{bare}");
+                assert_eq!(
+                    full,
+                    bare.replacen(
+                        r#""messages":["#,
+                        r#""messages":[{"role":"system","content":"人格😀"},"#,
+                        1
+                    )
+                );
+            }
+            Driver::Anthropic => {
+                assert!(!bare.contains(r#""system":"#), "{bare}");
+                assert!(
+                    full.contains(r#""system":[{"type":"text","text":"人格😀""#),
+                    "{full}"
+                );
+            }
+            Driver::Responses => {
+                assert!(!bare.contains(r#""instructions":"#), "{bare}");
+                assert!(full.contains(r#""instructions":"人格😀""#), "{full}");
+            }
+        };
+        check(&bare, &full);
+        s.append(&answer("看一下", &["c1"], 1)).expect("写得进");
+        s.append(&record::tool("c1", "read", true, "结果🙂"))
+            .expect("写得进");
+        s.append(&answer("好", &[], 3)).expect("写得进");
+        s.append(&record::user("再说", None)).expect("写得进");
+        let (bare, full) = (whole(&empty, &s), whole(&with, &s));
+        check(&bare, &full);
+        drop(s);
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

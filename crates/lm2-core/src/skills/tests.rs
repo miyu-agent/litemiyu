@@ -157,36 +157,3 @@ fn a_skill_left_in_the_cache_by_an_older_version_is_not_listed() {
     assert_eq!(on[1].head.description, "Installed copy.");
     assert!(skipped.is_empty(), "{skipped:?}");
 }
-
-/// WS-2b：随程序带的技能（程序旁边的 `skills/`）排在最后、算自带的；`{dir}` 没换过的不认；人在自己的技能文件夹里放了同名的，
-/// 以人的为准，不报「已忽略」；随程序带的目录不在就当没有。
-#[test]
-fn skills_beside_the_program_come_last_and_yield_to_the_own_ones_quietly() {
-    let root = Root::new("beside");
-    let paths = root.paths();
-    let beside = root.0.join("release/skills");
-    let put = |folder: &str, text: &str| {
-        std::fs::create_dir_all(beside.join(folder)).unwrap();
-        std::fs::write(beside.join(folder).join(FILE), text).unwrap();
-    };
-    put("web", &head("web", "Search the web."));
-    put(
-        "raw",
-        "---\nname: raw\ndescription: Not installed.\n---\nsh \"{dir}/x.sh\"\n",
-    );
-    let (found, skipped) = find_with(&paths, Some(beside.clone()));
-    let names: Vec<(&str, bool)> = found
-        .iter()
-        .map(|s| (s.head.name.as_str(), s.shipped))
-        .collect();
-    assert_eq!(names, [("web", true)]);
-    assert_eq!(found[0].file, beside.join("web").join(FILE));
-    assert!(skipped.is_empty(), "{skipped:?}");
-    root.skill("web", &head("web", "My own copy."));
-    let (found, skipped) = find_with(&paths, Some(beside));
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].head.description, "My own copy.");
-    assert!(!found[0].shipped);
-    assert!(skipped.is_empty(), "同名的以人的为准，不报：{skipped:?}");
-    assert!(find_with(&paths, Some(root.0.join("gone"))).0.len() == 1);
-}

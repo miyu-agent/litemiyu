@@ -45,9 +45,6 @@ const BARRIER_LOOK: Duration = Duration::from_millis(20);
 /// 被打断的退出码（同 `ask`）。
 const INTERRUPTED: u8 = 3;
 
-/// 一个抽屉开着满这么久才画（坑 P7）：接上会话时补发来的、以前问过又答了的，开一下马上收起，画出来会一闪。
-const DRAWER_SETTLE: Duration = Duration::from_millis(150);
-
 /// 留着的时候多久看一眼 shell 还在不在。
 const SHELL_CHECK: Duration = Duration::from_secs(5);
 
@@ -189,7 +186,6 @@ pub fn run(
         shown: None,
         laying: Laying::default(),
         printed: 0,
-        asked: None,
         unopened: false,
         results: Vec::new(),
         restored: false,
@@ -445,8 +441,6 @@ struct Run {
     laying: Laying,
     /// 印进滚动历史的有几行。
     printed: usize,
-    /// 抽屉从什么时候开着的（没开着的是 `None`）：开满 [`DRAWER_SETTLE`] 才画。
-    asked: Option<Instant>,
     /// 要接着说的会话没开成。
     unopened: bool,
     /// 斜杠命令办完要留的那几行结果（换了模型、换了会话）。

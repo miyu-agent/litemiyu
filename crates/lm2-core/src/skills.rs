@@ -1,16 +1,15 @@
 //! 技能（阶段 3 的 P10；照 litemiyu `02f0b081` 的 `lm-engine/src/skills.rs`、`skills/links.rs`、`skills/listing.rs`、
 //! `skills/shipped.rs`、`skills/switches.rs` 搬）：一个技能是一个文件夹，里面一份 `SKILL.md`（开头的读法在 [`head`]）。她平时
-//! 只看到名字、一句说明和路径，用得上时自己用 `read` 读正文。从三处找（[`find`]），同名的先找到的赢：
+//! 只看到名字、一句说明和路径，用得上时自己用 `read` 读正文。从两处找（[`find`]），同名的先找到的赢：
 //!
 //! 1. 人自己放的：配置目录的 `skills/<名字>/SKILL.md`；
 //! 2. 自带的：`skill-creator`，原文编在程序里，开会话时写进缓存目录的 `skills/`（[`write_shipped`]）。缓存目录里别的文件夹不认。
-//! 3. 随程序带的（WS-2b）：联网搜索的 `web` 不编进程序，原文在仓库的 `assets/skills/web/`，随发行包和各种包放在程序文件旁边
-//!    （[`bundled_dir`]），只读。`SKILL.md` 里的 `{dir}` 由安装脚本、打包时换成那里的绝对路径；还没换的（只解开了发行包、
-//!    没经安装脚本）不认，不把一个错的路径交给她。人在自己的技能文件夹里放了同名的，以人的为准，不报「已忽略」。
 //!
-//! 开关是配置里的 `features.skill-<名字>`，没写的算开（[`crate::mcp::config::switched_on`]，同 MCP 服务的）。系统提示里列出来
-//! 的那一块（[`listing`]）在会话头一句话时定下、记进日志（`prompt/pin.rs`）；会话中途列表变了，回合开始在那一句前面交一份新的
-//! 完整列表（`prompt/facts.rs`，旧程序 `skills/watch.rs`），系统提示不改，前缀缓存不掉。
+//! 联网的 `web` 原来是随程序带的第三处（WS-2b），CT-10 起换成随程序装的工具（[`crate::tooldir::bundled_dir`]），不再是技能。
+//!
+//! 开关是配置里的 `features.skill-<名字>`，没写的算开（[`crate::mcp::config::switched_on`]，同 MCP 服务的）。列出来的那一块
+//! （[`listing`]）是回合开始带的事实（SY-1 起不进系统提示，`prompt/facts.rs`、`prompt/pin.rs`）：有效历史里没有的交原文，会话中途
+//! 列表变了的在那一句前面交一份新的完整列表（旧程序 `skills/watch.rs`），交过的不再交，前缀缓存不掉。
 //!
 //! 什么时候找：会话的头一句话，和配置界面的技能页。起来时、空闲时什么都不找（P12）。以后每个回合开始（`prompt::facts`）照旧程序
 //! `skills/watch.rs` 先量一个小指纹（[`watch::Stamp`]：人放技能的文件夹里有哪几项、各自的 `SKILL.md` 的样子，加上技能的开关），
@@ -29,9 +28,6 @@ pub use head::Head;
 
 /// 技能文件的名字。
 pub const FILE: &str = "SKILL.md";
-
-/// 随程序带的技能的 `SKILL.md` 里换成它自己文件夹的占位（安装脚本、打包时换）：还在的说明没换过。
-const OWN_DIR: &str = "{dir}";
 
 /// 自带的技能：文件夹名、`SKILL.md` 的原文。
 const SHIPPED: &[(&str, &str)] = &[(
@@ -56,7 +52,7 @@ macro_rules! skill_text {
 }
 
 /// 列出来的那一块的头一行；一个技能一行（`name`、`description`、`path`）。
-const OPEN: &str = skill_text!("open.txt");
+pub(crate) const OPEN: &str = skill_text!("open.txt");
 const LINE: &str = skill_text!("line.txt");
 
 /// 一个找到的技能。
@@ -66,7 +62,7 @@ pub struct Skill {
     pub head: Head,
     /// `SKILL.md` 在哪：她照它读。
     pub file: PathBuf,
-    /// 自带的：写在缓存目录里的那一份，和随程序带的（[`bundled_dir`]）。界面上照它写「自带」。
+    /// 自带的：写在缓存目录里的那一份。界面上照它写「自带」。
     pub shipped: bool,
 }
 
@@ -98,56 +94,26 @@ pub fn shipped_dir(paths: &Paths) -> PathBuf {
     paths.cache.join("skills")
 }
 
-/// 随程序带的技能放在哪（WS-2b）：程序文件的真实位置（解开符号链接）旁边的 `skills/`（发行包解开的样子，安装脚本装的
-/// `<库>/releases/<版本>/`），没有的再看上一层的 `share/litemiyu/skills/`（系统包的 `/usr/bin` 对 `/usr/share`，Homebrew 的
-/// `Cellar/litemiyu/<版本>/bin` 对 `…/share`，npm 主包的 `bin` 对 `share`）。都没有的是 `None`。
-pub fn bundled_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
-    let dir = exe.parent()?;
-    let beside = dir.join("skills");
-    let share = dir.parent().map(|up| up.join("share/litemiyu/skills"));
-    std::iter::once(beside)
-        .chain(share)
-        .find(|place| place.is_dir())
-}
-
-/// 找技能：人自己放的先，自带的、随程序带的（[`bundled_dir`]）后，同名的先找到的赢；读不了的、开头写错的、撞了名的跳过并说
-/// 为什么（随程序带的被人放的盖过是有意的，不算）。照名字排。
+/// 找技能：人自己放的先，自带的后，同名的先找到的赢；读不了的、开头写错的、撞了名的跳过并说为什么。照名字排。
 pub fn find(paths: &Paths) -> (Vec<Skill>, Vec<Skipped>) {
-    find_with(paths, bundled_dir())
-}
-
-/// 同 [`find`]，随程序带的在 `bundled`（单元测试另给）。
-fn find_with(paths: &Paths, bundled: Option<PathBuf>) -> (Vec<Skill>, Vec<Skipped>) {
     let mut skills: Vec<Skill> = Vec::new();
     let mut skipped = Vec::new();
     let fence = Fence::of(paths);
-    let places = [
-        (Some(paths.skills()), false, false),
-        (Some(shipped_dir(paths)), true, false),
-        (bundled, true, true),
-    ];
-    for (place, shipped, beside) in places {
-        let Some(place) = place else { continue };
+    let places = [(paths.skills(), false), (shipped_dir(paths), true)];
+    for (place, shipped) in places {
         let (entries, unlisted) = list(&place, &fence);
         skipped.extend(unlisted);
         for (at, name, real) in entries {
-            // 缓存目录里只认程序现在自带的：以前的版本写在那里、现在不再自带的（WS-1 的 `web`）不算，不然它和随程序带的那一份
+            // 缓存目录里只认程序现在自带的：以前的版本写在那里、现在不再自带的（WS-1 的 `web`）不算，不然它和人装的那一份
             // 撞名，回回报「已忽略」。
-            if shipped && !beside && !SHIPPED.iter().any(|(folder, _)| *folder == name) {
+            if shipped && !SHIPPED.iter().any(|(folder, _)| *folder == name) {
                 continue;
             }
             // 跳过的照它在 `skills/` 里的位置说；读照真实的位置。
             let dir = real.unwrap_or_else(|| at.clone());
             let file = dir.join(FILE);
             let head = match std::fs::read_to_string(&file) {
-                // 随程序带的、`{dir}` 还没换成路径的（只解开了发行包）：不认，正文里的脚本路径是错的。
-                Ok(text) if beside && text.contains(OWN_DIR) => continue,
-                Ok(text) => match (shipped && !beside)
-                    .then(|| shipped_head(&name, &text))
-                    .flatten()
-                {
+                Ok(text) => match shipped.then(|| shipped_head(&name, &text)).flatten() {
                     Some(head) => Ok(head),
                     None => head::read(&name, &text).map_err(|p| p.to_string()),
                 },
@@ -160,7 +126,6 @@ fn find_with(paths: &Paths, bundled: Option<PathBuf>) -> (Vec<Skill>, Vec<Skippe
                     why,
                 }),
                 Ok(head) => match skills.iter().find(|found| found.head.name == head.name) {
-                    Some(_) if beside => {}
                     Some(winner) => skipped.push(Skipped {
                         why: format!(
                             "skill {:?} is already provided by {}",
@@ -209,7 +174,7 @@ fn shipped_head(folder: &str, text: &str) -> Option<Head> {
     };
     Some(Head {
         name: "skill-creator".to_owned(),
-        description: "Write a new LiteMiyu skill or change one. Use when asked to make, write or improve a skill (写技能、做个技能).".to_owned(),
+        description: "Write a new LiteMiyu skill or change one.".to_owned(),
         display_name: pairs(&[("en", "Write a skill"), ("zh", "写技能")]),
         summary: pairs(&[
             ("en", "Write a skill into the skills folder"),
@@ -232,7 +197,7 @@ pub fn feature_id(name: &str) -> String {
     format!("skill-{name}")
 }
 
-/// 系统提示里列出来的那一块（旧程序 `listing::lines`）：头一行，一个技能一行（名字、说明、`SKILL.md` 的路径，照模板转义）。
+/// 列出来的那一块（旧程序 `listing::lines`；回合开始带的事实，`prompt/facts.rs`）：头一行，一个技能一行（名字、说明、`SKILL.md` 的路径，照模板转义）。
 /// 只许人点名用的不列；一个都没有的没有。
 pub fn listing(skills: &[Skill]) -> Option<String> {
     let skills: Vec<&Skill> = skills.iter().filter(|s| s.head.model_invocable).collect();

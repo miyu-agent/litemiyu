@@ -115,6 +115,18 @@ impl<'w> Text<'w> {
 
     /// 一步结束：标题一行，执行命令的下面印模型看到的输出，编辑的下面印改动。
     fn step(&mut self, step: &Step, done: &Done) {
+        // `apply_patch` 成了的（CT-5）：补丁动了的每个文件照原来的编辑印一步，不印这一步自己。
+        if done.status == Status::Ok && !step.files.is_empty() {
+            let each = Done {
+                status: Status::Ok,
+                summary: None,
+                text: String::new(),
+            };
+            for file in &step.files {
+                self.step(file, &each);
+            }
+            return;
+        }
         let failed = done.status == Status::Error;
         // 被拒的同出错的一样标红（旧程序：`$` 不标红，只标那个词）。
         let bad = failed || done.status == Status::Denied;

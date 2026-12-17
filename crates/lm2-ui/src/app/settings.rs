@@ -69,6 +69,19 @@ impl App {
                 Some((crate::compat::config::Value::Text(chat), _)) => Some(chat.to_string()),
                 _ => None,
             };
+            self.link.default_effort = chat.as_deref().and_then(|chat| {
+                let (provider, model) = chat.split_once('/')?;
+                let key = crate::compat::config::key::fill(
+                    "providers.<id>.models.<model>.effort",
+                    &[provider, model],
+                );
+                match settings.snapshot.resolved.get(&key) {
+                    Some((crate::compat::config::Value::Text(level), _)) if !level.is_empty() => {
+                        Some(level.to_string())
+                    }
+                    _ => None,
+                }
+            });
             self.chat_configured(chat);
         }
         // 默认预设照配置界面里的值换：首页当场照它写（`presets.rs`）。

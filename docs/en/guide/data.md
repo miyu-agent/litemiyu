@@ -15,7 +15,7 @@ LiteMiyu follows the XDG convention and spreads its files over four directories.
 | `~/.cache/litemiyu/` | Cache | Any time; it is rebuilt automatically |
 | `~/.local/state/litemiyu/` | Input history and logs | Yes; you only lose the input history |
 
-The program itself is a single file wherever you installed it (for example `/usr/bin/litemiyu` or `~/.local/bin/litemiyu`); the [web search](skills-mcp.md#where-web-search-lives) skill released with it sits next to the program, not in the four directories below. Apart from these, LiteMiyu only keeps a few small runtime files in temporary directories; see [Temporary runtime files](#temporary-runtime-files) below.
+The program itself is a single file wherever you installed it (for example `/usr/bin/litemiyu` or `~/.local/bin/litemiyu`); the web tool [`web`](tools.md#where-it-lives) released with it sits next to the program, not in the four directories below. Apart from these, LiteMiyu only keeps a few small runtime files in temporary directories; see [Temporary runtime files](#temporary-runtime-files) below.
 
 Directories LiteMiyu creates are accessible only to you (mode `700`), and files it creates are readable and writable only by you (mode `600`).
 
@@ -27,6 +27,7 @@ Directories LiteMiyu creates are accessible only to you (mode `700`), and files 
 | `secrets.toml` | Keys, one per line |
 | `prompt.md` | The prompt you changed. Absent if you never changed it, changed it back to the built-in one, or went back to the built-in one |
 | `skills/` | Your skills, one folder each |
+| `tools/` | Commands you add, one executable file each; see [Tools and permissions](tools.md#the-tools-directory-commands-you-add) |
 
 ### Data: ~/.local/share/litemiyu/
 
@@ -34,7 +35,8 @@ Directories LiteMiyu creates are accessible only to you (mode `700`), and files 
 |---|---|
 | `sessions/<session ID>/` | One folder per session, with the session log, background command output and messages from other sessions |
 | `blobs/` | Larger pieces of session content (for example very long command output), shared between sessions |
-| `memory/` | Memory; see [Prompt, profile and memory](memory.md#memory) |
+| `memory/` | Global memory; see [Prompt, profile and memory](memory.md#memory) |
+| `projects/<project>/memory/` | Project memory; `projects/<project>/origin` holds the path of the project root, see [What counts as a project](memory.md#what-counts-as-a-project) |
 
 A session's folder mainly holds three files:
 
@@ -49,8 +51,9 @@ A session's folder mainly holds three files:
 | Path | Content |
 |---|---|
 | `models/` | The model catalog downloaded from models.dev, and each provider's model list |
-| `skills/` | The built-in skills `skill-creator` and `web` (`web` also holds two scripts, `web-search.sh` and `web-fetch.sh`) |
+| `skills/` | The built-in skill `skill-creator` |
 | `mcp/` | The tool lists of your MCP servers |
+| `tool-help/` | The `--help` output of the commands in the tools directories, fetched again when a file changes |
 | `tui/pasted/` | Pasted images not sent yet; deleted on exit. Images pasted with `Ctrl+V` in [shell integration](shell.md) go in `tui/pasted/<shell pid>/` and are cleaned up by the same rules after that shell exits. Images left behind when LiteMiyu did not exit normally are cleaned up at a later start, once that process is gone and they have not changed for a day. On Linux and BSD an image read from the clipboard is first written to `tui/.clip-<pid>-<n>` and moved into `tui/pasted/` once accepted; one that is not accepted is deleted at once, and one left behind when LiteMiyu did not exit normally is cleaned up at a later start, once that process is gone |
 | `tui/edit/` | Drafts for the external editor opened with `Ctrl+G`; when the editor fails, what you wrote stays here |
 

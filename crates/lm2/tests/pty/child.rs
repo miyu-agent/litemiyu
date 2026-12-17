@@ -5,7 +5,7 @@
 //! 子会话等的是工作目录里一个文件（数着最多等 30 秒，测试中途失败也自己退出，不留进程；不写 GNU 的 `timeout`，macOS 上没有，
 //! LM-7）：测试切进去以后才放这个文件，它接着做完，看得到它接着出字；不靠睡几毫秒碰运气。
 
-use crate::replies::{calls, says};
+use crate::replies::{calls, says, spawns};
 use crate::support::{Options, Session, served_by};
 
 /// 子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -29,10 +29,7 @@ fn waiting(body: &str) -> String {
     } else if tool {
         says(&["派出去了。"])
     } else {
-        calls(
-            "subagent",
-            r#"{"description":"Wait it","prompt":"Wait for the go file."}"#,
-        )
+        spawns(r#"{"description":"Wait it","prompt":"Wait for the go file."}"#)
     }
 }
 

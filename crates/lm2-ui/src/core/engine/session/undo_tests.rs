@@ -85,7 +85,10 @@ fn undo_and_restore_after_reopening_match_without_reopening() {
     );
     // 重做：撤掉最后一轮（带着命令编号），那一句带着同一个编号再说一次。
     got.lock().expect("锁").clear();
-    second.redo(Some("二，改过".into()));
+    second.redo(Some(super::super::super::live::Edited {
+        text: "二，改过".into(),
+        ..Default::default()
+    }));
     let log = second.session.log();
     let mut buf = Vec::new();
     log.read(log.len() - 1, &mut buf).expect("读得了");
@@ -201,7 +204,10 @@ fn undo_takes_back_the_words_said_mid_turn_first_and_restore_puts_back_the_same_
     );
     // 重做、编辑的是最近发出的那一句：撤它（带着命令编号），改过的那一句带着同一个编号再说一次。
     got.lock().expect("锁").clear();
-    second.redo(Some("改过的插话 🐍".into()));
+    second.redo(Some(super::super::super::live::Edited {
+        text: "改过的插话 🐍".into(),
+        ..Default::default()
+    }));
     let log = second.session.log();
     let mut buf = Vec::new();
     log.read(log.len() - 1, &mut buf).expect("读得了");

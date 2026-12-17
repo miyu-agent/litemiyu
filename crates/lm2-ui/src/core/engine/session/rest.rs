@@ -77,6 +77,15 @@ impl Owner {
         true
     }
 
+    /// 子代理向上报以前还要等的（CT-21 甲法）：还在跑的子代理、自己的后台命令，加上交来了、还没被哪一次请求带上的回报。
+    pub(super) fn waiting(&self) -> usize {
+        let jobs = self
+            .session
+            .jobs()
+            .map_or(0, |j| j.agents_running() + j.commands_running());
+        jobs + self.ctx.shared().wakers.len()
+    }
+
     /// 歇得下：派出来的（往上报的）、回报交过了、这一轮没在跑、没有排着的话和回报、没有交来没办完的、没在等人答、
     /// 后台命令都结束了（回报都交出去了）、没派过子代理（歇下时任务表跟着关，它们就叫不着了）。
     fn restful(&self, role: &Role) -> bool {
@@ -93,7 +102,6 @@ impl Owner {
             && shared.wakers.is_empty()
             && shared.deferred == 0
             && shared.switching == 0
-            && shared.waiting.is_none()
             && !shared.closing
             && !shared.released
             && !shared.looping.active()

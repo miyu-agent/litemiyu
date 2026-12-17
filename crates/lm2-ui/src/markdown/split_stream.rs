@@ -8,8 +8,8 @@
 //! 2. 字至少有前一截那么长，切口落在字的边界上；
 //! 3. 切口前面的 [`SEAM`] 个字节还是记的时候那几个（改了字却没加一的，碰到切口附近、变短了的也认得出来）。
 
-use super::super::{Kit, MdLine};
-use super::{Marks, Seed, render_tail};
+use super::super::{Kit, MdLine, Sink};
+use super::{Marks, Seed, render_rest, render_tail};
 
 /// 切口前面核对几个字节。
 const SEAM: usize = 16;
@@ -109,5 +109,40 @@ impl Stream {
             head,
             tail: rest,
         }
+    }
+
+    /// 收尾（长篇定稿、整段重排时，`ui/live_rows.rs`）：照记着的前一截把 `text`（改写过 `rewrites` 次）余下的那一截排完，
+    /// 排出来的行一行行交给 `sink`，不攒成一整份。交给 `sink` 的行和 [`Stream::next`] 排同一个 `text` 交回的 `head`、`tail`
+    /// 接起来一样；记着的前一截不算了的（同 `next` 的 `reset`）交回真，`sink` 先从头再收。判法和 `next` 一样，不找切口。
+    pub fn finish(
+        mut self,
+        text: &str,
+        rewrites: u64,
+        width: u16,
+        kit: &Kit,
+        flipped: &[usize],
+        sink: &mut dyn Sink,
+    ) -> bool {
+        let mut reset = false;
+        if self.settled > 0 && !self.follows(text, rewrites) {
+            self = Self::default();
+            reset = true;
+            sink.restart();
+        }
+        let start = self.settled;
+        let marks = render_rest(
+            &text[start..],
+            width,
+            kit,
+            flipped,
+            self.seed.as_ref(),
+            sink,
+        );
+        if start > 0 && self.marks.and(marks).whole() {
+            sink.restart();
+            render_rest(text, width, kit, flipped, None, sink);
+            return true;
+        }
+        reset
     }
 }

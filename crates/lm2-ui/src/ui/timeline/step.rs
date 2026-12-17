@@ -164,6 +164,20 @@ pub fn title(
                     label.push_str(&crate::sheet::sep());
                     label.push_str(&text.on_session.replace("{id}", &id));
                 }
+                // `apply_patch` 拆出来的一个文件（CT-5，`transcript/inner.rs`）：新建、删掉、改名写出来。
+                let op = match step.arg(crate::transcript::inner::OP) {
+                    Some("add") => Some(text.patch_added.clone()),
+                    Some("delete") => Some(text.patch_deleted.clone()),
+                    Some(_) => step.arg(crate::transcript::inner::FROM).map(|from| {
+                        text.patch_moved
+                            .replace("{from}", &crate::local::home_short(from))
+                    }),
+                    None => None,
+                };
+                if let Some(op) = op {
+                    label.push_str(&crate::sheet::sep());
+                    label.push_str(&op);
+                }
                 // 别的工具后面跟结果那一句（「读取 · src · 12 项」）；命令有预览，编辑有加减的行数，不写；留言只有没发出去的写为什么。
                 let says = kind.is_none() || (kind == Some(ToolKind::Message) && step.failed());
                 if says
@@ -172,14 +186,6 @@ pub fn title(
                 {
                     label.push_str(&crate::sheet::sep());
                     label.push_str(&text);
-                }
-                // 在跑的：最新的一行进度接在后面（「时间线」第 8a 条）；有了结果、被打断停了表的不写。
-                if *state == ToolState::Running
-                    && step.took.is_none()
-                    && let Some(progress) = &step.progress
-                {
-                    label.push_str(&crate::sheet::sep());
-                    label.push_str(progress);
                 }
                 // 出错、被拒的编辑没改成：不写加减的行数，和收起那一行一个算法（第 12、17 条；2026-10-13 验收 T-101：
                 // 原来照参数写绿的 `+1`、红的 `-0`，整行红里夹着绿字，看着像写成了）。
@@ -240,10 +246,17 @@ fn path_link(
 }
 
 /// 编辑、写入的 `· +3 -3`：照参数排出来的差异数（点开过的，和点开以后画的是同一份；比一次记在那一步上，`step_cache.rs`）。
+/// 补丁删掉的文件只写删了几行（`· -3`，CT-9a）：前面已经写了「已删除」，`+0` 不带信息。
 fn counts(step: &Step) -> Vec<Span<'static>> {
     let (added, removed) = step.diff_counts().unwrap_or((0, 0));
     if added + removed == 0 {
         return Vec::new();
+    }
+    if step.arg(crate::transcript::inner::OP) == Some("delete") && added == 0 {
+        return vec![
+            Span::styled(crate::sheet::sep(), theme::dim()),
+            Span::styled(format!("-{removed}"), theme::removed()),
+        ];
     }
     vec![
         Span::styled(crate::sheet::sep(), theme::dim()),
@@ -253,9 +266,9 @@ fn counts(step: &Step) -> Vec<Span<'static>> {
     ]
 }
 
-/// 收着时标题下面的预览：思考滚最后几行（想完也留着）；命令预览命令本身，放不下的写「⋮ 已省略 N 行」。
-/// 每一行打头是 `│ `，和上下的连接线在同一列（`tui.md`「时间线」第 5、6 条）。
-pub fn preview(step: &Step, style: Style, ctx: &Ctx) -> Vec<Piece> {
+/// 收着时标题下面的预览：思考滚最后几行（想完也留着）；命令预览命令本身的前 `rows` 行（平常是配置的 `preview_rows`，混着内层
+/// 调用的是两行，CT-9a），放不下的写「⋮ 已省略 N 行」。每一行打头是 `│ `，和上下的连接线在同一列（`tui.md`「时间线」第 5、6 条）。
+pub fn preview(step: &Step, style: Style, rows: usize, ctx: &Ctx) -> Vec<Piece> {
     let tl = &ctx.config.timeline;
     let width = ctx.width.saturating_sub(2).max(1);
     let bar = |style: Style| Some(Span::styled(format!("{} ", tl.line), style));
@@ -290,7 +303,7 @@ pub fn preview(step: &Step, style: Style, ctx: &Ctx) -> Vec<Piece> {
             let lines = pieces(&crate::tabs::shown(command), width);
             let mut out: Vec<Piece> = lines
                 .iter()
-                .take(tl.preview_rows)
+                .take(rows)
                 .map(|(l, joined)| Piece {
                     // 竖线不跟着悬停变亮，出错时照旧红（`tui.md`「时间线」第 6、12 条）。
                     lead: bar(rail),
@@ -299,7 +312,7 @@ pub fn preview(step: &Step, style: Style, ctx: &Ctx) -> Vec<Piece> {
                     links: Vec::new(),
                 })
                 .collect();
-            let more = lines.len().saturating_sub(tl.preview_rows);
+            let more = lines.len().saturating_sub(rows);
             if more > 0 {
                 let note = ctx
                     .config

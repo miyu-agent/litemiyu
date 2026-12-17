@@ -65,6 +65,7 @@ impl App {
         let mut transcript = Transcript::default();
         transcript.link = self.talk.transcript.link.clone();
         transcript.session = Some(session.clone());
+        transcript.workdir.clone_from(&self.talk.transcript.workdir);
         // 视口照屏幕上这一份的大小：读的时候照它定留几屏（默认的高是 0、字宽是 1，排出来的行数全不对）。
         let view = self.screen.view.fresh();
         self.talk.entering = Some(Box::new(Entering {

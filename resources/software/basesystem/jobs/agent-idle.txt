@@ -1,1 +1,1 @@
-({job} has reported and is idle. A message wakes it.)
+({job} has reported and is idle.)

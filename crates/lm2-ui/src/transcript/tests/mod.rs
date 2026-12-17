@@ -17,6 +17,7 @@ mod done;
 mod failure;
 mod folds;
 mod images;
+mod inner;
 mod model;
 mod notes;
 mod pasted;

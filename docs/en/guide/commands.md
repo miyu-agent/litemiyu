@@ -186,7 +186,7 @@ You can write the model name right after `/model`, for example `/model deepseek/
 
 ### /effort
 
-Opens the thinking effort levels of the current model. The first entry, `Inherit default`, uses the default set for this model. If the model has no adjustable effort, you see `This model has no effort levels to choose`.
+Opens the thinking effort levels of the current model. The first entry, `Default`, leaves the effort unspecified, so the provider uses its own default. If the model has no adjustable effort, you see `This model has no effort levels to choose`.
 
 | Key | What it does |
 |---|---|
@@ -194,7 +194,7 @@ Opens the thinking effort levels of the current model. The first entry, `Inherit
 | `s`, `Ctrl+S` | Switch only the current session; the default does not change |
 | `Esc` | Close |
 
-On `Inherit default`, `Enter` and `s` do the same thing: the current session drops the level it chose and follows the default, and the default itself does not change. If the default cannot be written to the configuration file, you see the same message as with `/model`.
+On `Default`, `Enter` makes the current session drop the level it chose and also removes the level saved for this model in the configuration file, so later requests no longer specify an effort; `s` only returns the current session to this model's default setting and leaves the configuration file unchanged. If the default cannot be written to the configuration file, you see the same message as with `/model`.
 
 You can write the level right after `/effort`, for example `/effort high`. The list does not open and the level is switched right away, the same as pressing `Enter` in the list (it also becomes this model's default). If the current model has no such level, the list opens.
 

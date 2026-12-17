@@ -14,6 +14,7 @@ impl Body<'_> {
         let conn = self.conn;
         let ends = std::sync::Arc::clone(&self.ends);
         let mut frame = conn.frame(&ends);
+        (frame.stale_upto, frame.drop_thinking) = self.replay;
         if self.isolated.is_some() {
             frame.system = Some(texts::SYSTEM);
             frame.tools = None;
@@ -25,6 +26,50 @@ impl Body<'_> {
             self.loaded = None;
         }
         result
+    }
+}
+
+impl Body<'_> {
+    /// 先数长度（[`lm2_net::Body::len`]）。看不了图的模型：替它看过的图照转述写、转述时发现 blob 不在了的照那一句写（`sight.rs`、
+    /// `drivers/media.rs` 的 `omitted`），长度照同一份数。记下这时「不在了的 blob」变过几次（`drivers/gone.rs`）。
+    pub(super) fn measured(&mut self) -> io::Result<u64> {
+        let (described, missing) = (self.conn.described(), self.conn.missing());
+        let len = crate::drivers::media::with_described(described, missing, || self.counted());
+        self.gone_at = Some(crate::drivers::gone::generation(&self.conn.blobs));
+        len
+    }
+
+    /// 写出去（[`lm2_net::Body::write_to`]）。数过长度以后有 blob 不在了、又存进来了（别的会话发现的、重新附的）：图和那一句
+    /// 说明长短不一样，照「blob 取不出来」报，`turn/request.rs` 重数再发一次（[`Body::recount`]）。
+    pub(super) fn sent(&mut self, out: &mut dyn Write) -> io::Result<()> {
+        let now = crate::drivers::gone::generation(&self.conn.blobs);
+        if self.gone_at.is_some_and(|at| at != now) {
+            let lost = crate::drivers::media::Unreadable(String::new());
+            return Err(io::Error::other(lost));
+        }
+        let (described, missing) = (self.conn.described(), self.conn.missing());
+        crate::drivers::media::with_described(described, missing, || self.written(out))
+    }
+
+    /// 编码时才发现要用的 blob 没有了（FL-7，`turn/request.rs`：OpenAI Chat 照记着的长度先报，记长度时图还在）：长度缓存整份
+    /// 作废，照同一份重编；重数时这张图换成文件已经不在的那一句（`drivers/media.rs` 的 `gone`）。不回传思考的照旧不回传。
+    pub(in crate::turn) fn recount(self) -> Self {
+        *self.conn.lens.borrow_mut() = Default::default();
+        let mut again = Body::new(self.conn, self.session, self.seen);
+        again.replay.1 = self.replay.1;
+        again
+    }
+
+    /// 一个思考块都不回传（CT-7a1）：签名对不上被拒以后再发的那一次。
+    pub(in crate::turn) fn drop_thinking(&mut self) {
+        self.replay.1 = true;
+    }
+
+    /// 这一次请求的系统提示和工具的指纹（CT-7a1，[`crate::drivers::anthropic::fingerprint`]），记进回答：只有 Anthropic 的
+    /// 平常请求有。
+    pub(in crate::turn) fn bound(&self) -> Option<String> {
+        (self.conn.driver == crate::drivers::Driver::Anthropic && self.isolated.is_none())
+            .then(|| crate::drivers::anthropic::fingerprint(&self.conn.frame(&self.ends)))
     }
 }
 

@@ -88,8 +88,8 @@ FEATURES = (
     ("f-preset", "preset", "/preset"), ("f-config", "config", "设置页"), ("f-agents", "agents", "子代理"),
     ("f-mcp", "mcp", "MCP"), ("f-bgdone", "bgdone", "后台命令跑完"), ("f-bgkill", "bgkill", "后台命令被打断"),
     ("f-watch", "watch", "后台命令 watch"), ("f-compact", "compact", "压缩"), ("f-undo", "undo", "撤回和重做"),
-    ("f-ask", "ask", "ask_user 提问"), ("f-askimg", "askimg", "ask_user 里贴图"), ("f-image", "image", "read 图片"),
-    ("f-readbig", "readbig", "读大文件"), ("f-big", "big", "大的工具输出"), ("f-longans", "longans", "几万 token 的长回答"),
+    ("f-patch", "patch", "经命令改文件"), ("f-image", "image", "view 图片"),
+    ("f-readbig", "readbig", "view 大文件"), ("f-big", "big", "大的工具输出"), ("f-longans", "longans", "几万 token 的长回答"),
     ("f-files", "files", "/files"), ("f-editor", "editor", "外部编辑器"), ("f-interrupt", "interrupt", "回答中途打断"),
     ("f-copy", "copy", "/copy"), ("f-suspend", "suspend", "Ctrl+Z"), ("f-resize", "resize", "改窗口大小"),
     ("f-redraw", "redraw", "整屏重画"),
@@ -117,7 +117,7 @@ EVERYDAY = ("everyday", "英文用户平常的起法")
 WALKS = ("mixed", "stream", "view", "typing", "everyday", *(name for name, _op, _what in FEATURES), *(name for name, _what in LAST))
 # 只读数据补量的几件，照排的先后：(走法名, 量多久封顶（秒）)。
 RODATA_WALKS = (("ro-everyday", 900), ("ro-typing", 900), ("ro-stream", 1500), ("ro-view", 1500), ("ro-features", 2400))
-RODATA_FEATURE_OPS = ("round,paste,pasteimg,model,preset,config,agents,mcp,bgdone,watch,compact,undo,ask,askimg,image,"
+RODATA_FEATURE_OPS = ("round,paste,pasteimg,model,preset,config,agents,mcp,bgdone,watch,compact,undo,patch,image,"
                       "readbig,big,files,editor,interrupt,copy,resize,redraw,history,pgkeys,round")
 # 等输入框最多等多久（秒）：gdb 里起来要先插一万多个断点（几秒到十几秒），只读数据那几件被拦着走更慢。
 READY = 600.0
@@ -943,9 +943,9 @@ def walk_askcli(rec, root):
 
 def walk_shellhook(rec, root):
     """shell 集成（开头「录法」）：前台 `shellhook say` 经启动脚本起（它起的后台进程不录）；后台 `shellhook worker` 照前台起它的
-    样子经启动脚本直接起三次（打 `/model` 开选择框再关上、说一句后被问一个问题再答、说一句让假模型调一次 `shell`），前台的消息由
-    这边发（同 `order.py` 的 `shell_say`）。"""
-    import shellhook  # noqa: PLC0415  （借它的「说一句以后问一个问题」那一种假模型）
+    样子经启动脚本直接起三次（打 `/model` 开选择框再关上、说一句后等一条前台命令跑完（CT-3d 以前是被问一个问题再答）、说一句
+    让假模型调一次 `shell`），前台的消息由这边发（同 `order.py` 的 `shell_say`）。"""
+    import shellhook  # noqa: PLC0415  （借它的「说一句以后跑一条前台命令」那一种假模型）
 
     url, trusted = fake_model.start_tls(os.path.join(root, "certs"), fake_model.REMOTE)
     env = fake_model.home(os.path.join(root, "data"), url, trusted, fake_model.generated())
@@ -980,13 +980,14 @@ def walk_shellhook(rec, root):
         try:
             data = text.encode()
             near.sendall(b"M" + struct.pack("<I", len(data)) + data)
-            want = {"model": "╰".encode(), "asked": "要接着做吗".encode(), "shell": fake_model.ANSWER[-1].encode()}[kind]
+            want = {"model": "╰".encode(), "asked": fake_model.ANSWER[-1].encode(), "shell": fake_model.ANSWER[-1].encode()}[kind]
             seen, end = b"", time.monotonic() + READY
             while want not in seen and time.monotonic() < end:
                 seen += pty_run.pump(fd, 0.2)
             pty_run.pump(fd, 2.0)
-            if kind != "shell":
-                os.write(fd, b"\x1b" if kind == "model" else b"\r")
+            # 选择框按 Esc 关掉；`asked` 那一次（CT-3d 起回完话跑一条前台命令，`shellhook.HOLD`）、`shell` 那一次等它自己了结。
+            if kind == "model":
+                os.write(fd, b"\x1b")
             near.setblocking(False)
             got, end = b"", time.monotonic() + 60
             while b"X" not in got and time.monotonic() < end:

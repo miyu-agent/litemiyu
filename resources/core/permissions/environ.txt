@@ -1,1 +1,0 @@
-"{path}" is LiteMiyu's own environment, where its API keys are; no tool can read or change it.

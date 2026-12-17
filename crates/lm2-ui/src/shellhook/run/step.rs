@@ -9,7 +9,7 @@ use std::time::Instant;
 use super::super::Texts;
 use super::super::paint;
 use super::super::wire::ToFront;
-use super::{Ask, BARRIER, BARRIER_LOOK, CLOSING, DRAWER_SETTLE, Run, SHELL_CHECK, sized};
+use super::{Ask, BARRIER, BARRIER_LOOK, CLOSING, Run, SHELL_CHECK, sized};
 use crate::app::inline::{Shown, Slash};
 use crate::core::Command;
 
@@ -67,9 +67,7 @@ impl Run {
         let identity = shell.map(crate::shellhook::listens::Identity::of);
         let mut notified = false;
         loop {
-            let unseen = notify.is_some()
-                && (self.app.last_entry_inline() > self.shown.unwrap_or(0)
-                    || self.app.asking_inline());
+            let unseen = notify.is_some() && self.app.last_entry_inline() > self.shown.unwrap_or(0);
             if let (true, false, Some(mark), Some(shell), Some(identity)) =
                 (unseen, notified, notify, shell, identity.as_ref())
             {
@@ -122,7 +120,7 @@ impl Run {
         let (text, redo) = (ask.text.as_str(), ask.redo);
         self.size = sized(crate::term::terminal::size().ok(), self.size);
         (self.interrupted, self.failed, self.gone, self.unopened) = (false, false, false, false);
-        (self.restored, self.asked) = (false, None);
+        self.restored = false;
         (self.fresh, self.withdrawing, self.withdrawn) = (false, None, false);
         self.results.clear();
         if ask.report {
@@ -266,18 +264,9 @@ impl Run {
                 }
                 None => {}
             }
-            // 最晚到界面自己要醒的时刻（转圈、用时跳秒），和刚开的抽屉该画出来的时刻。
-            let drawer = self
-                .asked
-                .map(|since| since + DRAWER_SETTLE)
-                .filter(|due| *due > Instant::now());
-            let until = [self.app.deadline(), drawer].into_iter().flatten().min();
-            self.wait(until);
+            // 最晚到界面自己要醒的时刻（转圈、用时跳秒）。
+            self.wait(self.app.deadline());
             self.app.tick();
-            self.asked = match (self.app.asking_inline(), self.asked) {
-                (true, since) => since.or(Some(Instant::now())),
-                (false, _) => None,
-            };
         }
     }
 

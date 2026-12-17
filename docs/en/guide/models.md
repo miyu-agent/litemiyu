@@ -92,10 +92,12 @@ lite = "deepseek/deepseek-flash"
 
 ### Choosing a tier for a subagent
 
-When the AI starts a subagent it can name a tier (the subagent tool has an optional `model` parameter that takes `flagship`, `normal` or `lite`). A subagent started on a tier uses that tier's current model, and its context window, effort and price are those of that model; its cost is still included in the main session's cost. A subagent started without a tier uses the model of the session that started it. A fork subagent always uses the model of the session that started it and ignores the parameter.
+When the AI starts a subagent it can name a tier (the `tool agent` command that starts subagents has an optional `--model` parameter that takes `flagship`, `normal` or `lite`). A subagent started on a tier uses that tier's current model, and its context window, effort and price are those of that model; its cost is still included in the main session's cost. A subagent started without a tier uses the model of the session that started it. A fork subagent always uses the model of the session that started it and ignores the parameter.
 
-- When the named tier has no model, the subagent is not started. The AI gets a result saying that no model is set for that tier, and the call shows `No model is set for @lite` in the interface.
-- When the tier's model cannot be used (for example its provider has been removed, or its key cannot be found), the subagent is not started either, and the call shows `Could not start the subagent`.
+A subagent's effort is decided as follows. A subagent that uses the same model as the session that started it (one started without a tier, or a fork subagent) uses the effort that session was actually using when it started the subagent: the level picked with `/effort` in that session, or, if none was picked, this model's default effort from the config. A subagent started on a tier with a different model uses that model's default effort from the config, and sends no effort if no default is set. Changing the effort in the main session afterwards does not affect subagents that were already started. When you switch into a subagent's session, the footer and `/status` show the model and effort it actually uses, and the same holds when you reopen it later with `-s`.
+
+- When the named tier has no model, the subagent is not started: the `tool agent` command ends with exit status `1`, and the AI gets a result saying that no model is set for that tier.
+- When the tier's model cannot be used (for example its provider has been removed, or its key cannot be found), the subagent is not started either, and the `tool agent` command ends with exit status `1`.
 
 To have the AI hand out work in a certain way, tell it in the conversation, for example "give the research to a lite subagent".
 

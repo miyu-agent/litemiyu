@@ -1,38 +1,11 @@
-//! 提问交了被拒（核心 YC-7 新加的拒绝原因 `id_reused`）：抽屉重新打开，提示写界面的短话，不写空白、不崩。旧日志里问过人的
-//! 确认（要人确认的那一套 2026-12-05 去掉了，RM-1）读回时不开抽屉，不允许的照旧写那一行。
+//! 旧日志里问过人的确认（要人确认的那一套 2026-12-05 去掉了，RM-1）读回时不允许的照旧写那一行，答了的提问写那一块，都跟着这一轮
+//! 撤掉、恢复。CT-3b 删了 `ask_user` 和抽屉，原来测「交了被拒重新打开抽屉」的一条跟着删了。
 
 use crate::json::json;
 
 use crate::app::App;
 use crate::config::Config;
 use crate::core::{Asking, Core, Push, Update};
-
-#[test]
-fn an_answer_refused_as_id_reused_reopens_the_drawer_and_says_why() {
-    let mut app = App::new(
-        Config::builtin().expect("出厂的配置读得懂"),
-        Core::new(|_| true),
-    );
-    app.core(Update::Ready("main".into()));
-    let asked = crate::json::from_value(json!({"call_id": "call_1_1", "questions": [
-        {"question": "哪一个😀？", "options": [{"label": "甲"}]}
-    ]}))
-    .expect("事件读得懂");
-    app.core(Update::Push(Push::Asking(Asking::Asked(asked))));
-    assert!(app.talk.drawers.current.is_some(), "抽屉开着");
-    app.talk.drawers = Default::default();
-    app.core(Update::AnswerRefused {
-        call: "call_1_1".into(),
-        reason: Some("id_reused".into()),
-        message: "id_reused".into(),
-    });
-    assert!(app.talk.drawers.current.is_some(), "重新打开");
-    let notice = app.typing.notice.as_ref().map(|n| n.text.clone());
-    assert_eq!(
-        notice.as_deref(),
-        Some("这个请求编号已经用于不同的参数，请求未执行。请使用新的编号")
-    );
-}
 
 fn app() -> App {
     let mut app = App::new(
@@ -68,9 +41,7 @@ fn what_a_subagent_asked_is_not_reported_in_the_main_transcript() {
     };
     let before = app.talk.transcript.entries.len();
     app.core(child(Push::Asking(approval())));
-    assert!(app.talk.drawers.current.is_none(), "读回的确认不开抽屉");
     app.core(child(Push::Asking(denied("不行"))));
-    assert!(app.talk.drawers.current.is_none());
     assert_eq!(
         app.talk.transcript.entries.len(),
         before,
@@ -79,16 +50,12 @@ fn what_a_subagent_asked_is_not_reported_in_the_main_transcript() {
     );
 }
 
-/// Miyu `app/drawer.rs::report_into`（`job_line(JobMark::Failed, text, full)`）：不允许留在正文的那一行照后台任务结束的那一行
+/// Miyu `app/drawer.rs::report_into`（这里是 `app/asking.rs` 的 `write`，`job_line(JobMark::Failed, text, full)`）：不允许留在正文的那一行照后台任务结束的那一行
 /// 画，红 `✗` 打头，理由多行的点开看全文。
 #[test]
 fn a_denial_is_a_failed_mark_row_that_opens_to_the_whole_reason() {
     let mut app = app();
     app.core(Update::Push(Push::Asking(approval())));
-    assert!(
-        app.talk.drawers.current.is_none(),
-        "读回的确认不开抽屉（RM-1）"
-    );
     app.core(Update::Push(Push::Asking(denied("不行\n换个办法"))));
     let entry = app.talk.transcript.entries.last().expect("写了一行");
     assert_eq!(entry.text, "不允许 · 不行 …");

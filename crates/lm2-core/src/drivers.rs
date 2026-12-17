@@ -16,6 +16,7 @@
 pub mod anthropic;
 pub mod classify;
 pub mod fitted;
+pub mod gone;
 pub mod media;
 pub mod responses;
 
@@ -115,6 +116,11 @@ pub struct Frame<'a> {
     /// （或者是 `on`）时也要加密的思考（`include`），好原样回传；不发 `reasoning`，发给不会思考的模型会报错。另两种接口不认，
     /// 有没有都编出同样的字节。
     pub thinks: bool,
+    /// 压缩留下的尾巴（CT-7a1，只有 Anthropic 认）：请求带上的日志行数（`seen`）不超过它的回答是压缩以前产生的，签名绑的前缀
+    /// 已经换掉，思考块不回传。没有压缩的是 `None`。
+    pub stale_upto: Option<u64>,
+    /// 一个思考块都不回传（CT-7a1，只有 Anthropic 认）：签名对不上被拒以后再发的那一次、摘要请求截掉了最前面的消息的。
+    pub drop_thinking: bool,
 }
 
 /// 温度写成一个顶层字段 `,"temperature":<数>`（同旧程序 `drivers.rs` 的 `write_temperature`）：数照 Rust 最短的十进制写法

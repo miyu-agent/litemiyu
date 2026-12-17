@@ -71,7 +71,7 @@ fn footer(session: &Session, name: &str) {
     });
 }
 
-/// `/effort` 的框里挪到第 `n` 行（第 0 行「继承默认设置」）：开框时停在现在用的那一档，先挪到顶。
+/// `/effort` 的框里挪到第 `n` 行（第 0 行「默认」）：开框时停在现在用的那一档，先挪到顶。
 fn row(session: &Session, n: usize) {
     for _ in 0..4 {
         session.press(UP);
@@ -235,14 +235,19 @@ fn effort_enter_sets_the_models_default_and_s_or_ctrl_s_only_this_session() {
         .map_or(text.len(), |n| table + 1 + n);
     assert!(table < at && at < next, "写在 m1 那一节里：\n{text}");
     say(&session, "第二句", "二。");
-    // 「继承默认设置」上回车：会话跟着默认，配置里的默认不动。
+    // 「默认」上回车（CT-9c，2026-12-14 项目主人）：会话不再自己定，配置里给 m1 记的那一档也删掉。
+    let before = written(&session);
     open(&session);
     row(&session, 0);
     session.press_enter();
     session.wait_until("窗关了", |s| !s.screen().contains("─ 思考程度"));
-    assert!(
-        written(&session).contains("effort = \"medium\""),
-        "默认不动"
+    session.wait_until("配置里那一档删了", |s| {
+        !written(s).contains("effort =")
+    });
+    assert_eq!(
+        written(&session),
+        before.replace("effort = \"medium\"\n", ""),
+        "只删了那一行"
     );
     let screen = session.screen();
     assert!(!screen.contains("默认没有保存"), "{screen}");
@@ -294,4 +299,81 @@ fn in_rescue_mode_enter_and_ctrl_s_both_switch_for_this_run_only() {
     assert_eq!(root.bytes(), before, "一个字节没变");
     session.press(b"\x04");
     assert!(session.wait_exit(), "Ctrl+D 好好退出");
+}
+
+#[test]
+fn effort_enter_default_applies_and_shows_in_new_session_while_s_does_not_leak() {
+    let server = served(vec![says(&["一。"]), says(&["二。"]), says(&["三。"])]);
+    let config = format!(
+        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
+         [providers.fake.models.\"org/m-1.5\"]\nwindow = 128000\nreasoning = [\"low\", \"medium\", \"high\"]\n\n\
+         [models]\nchat = \"fake/org/m-1.5\"\n\n[tui]\nkeys = \"arrows\"\n",
+        server.base_url
+    );
+    let session = Session::launch(Some(&config), &[], &[]);
+    session.wait_for("❯", "输入框");
+    let open = |session: &Session| {
+        session.type_text("/effort");
+        session.press_enter();
+        session.wait_for("high", "列出几档");
+    };
+    let effort_shown = |session: &Session, level: &str| {
+        let want = format!("org/m-1.5 fake · {level}");
+        session.wait_until(&format!("底栏写成 {want}"), |s| {
+            s.screen().contains(&want)
+        });
+    };
+    // 还没说话时按 `s` 只切换当前会话（low），接着 `/new` 不该带进新会话。
+    open(&session);
+    row(&session, 1);
+    session.type_text("s");
+    session.wait_until("窗关了", |s| !s.screen().contains("─ 思考程度"));
+    effort_shown(&session, "low");
+    session.type_text("/new");
+    session.press_enter();
+    say(&session, "第一句", "一。");
+    let first_body = server
+        .received()
+        .into_iter()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .find(|b| b.contains("第一句"))
+        .expect("第一句请求");
+    assert!(
+        !first_body.contains("\"reasoning_effort\":\"low\""),
+        "还没说话时 s 选的不能带进 /new 后的新会话：{first_body}"
+    );
+    // 回车设为默认（high）。
+    open(&session);
+    row(&session, 3);
+    session.press_enter();
+    session.wait_until("窗关了", |s| !s.screen().contains("─ 思考程度"));
+    effort_shown(&session, "high");
+    session.wait_until("写进配置", |s| written(s).contains("effort = \"high\""));
+    // 再用 `s` 临时切到 low，然后用 `s` 切回「默认」（只这个会话，CT-9c 起回车会删掉配置里的那一档）：底栏应立刻回到默认 high。
+    open(&session);
+    row(&session, 1);
+    session.type_text("s");
+    session.wait_until("窗关了", |s| !s.screen().contains("─ 思考程度"));
+    effort_shown(&session, "low");
+    open(&session);
+    row(&session, 0);
+    session.type_text("s");
+    session.wait_until("窗关了", |s| !s.screen().contains("─ 思考程度"));
+    effort_shown(&session, "high");
+    // 新建会话：说话前底栏就应显示默认 high，说话后请求带着 high 且底栏仍显示 high。
+    session.type_text("/new");
+    session.press_enter();
+    effort_shown(&session, "high");
+    say(&session, "新会话一句", "二。");
+    effort_shown(&session, "high");
+    let second_body = server
+        .received()
+        .into_iter()
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .find(|b| b.contains("新会话一句"))
+        .expect("新会话请求");
+    assert!(
+        second_body.contains("\"reasoning_effort\":\"high\""),
+        "新会话请求应带上默认 high：{second_body}"
+    );
 }

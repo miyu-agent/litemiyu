@@ -40,10 +40,19 @@ pub struct Ran {
 /// 在 `cwd` 里跑 `command`；`stop` 交回真时整组杀掉；进程起来了先交 `live` 一次空的，跑着时有新的输出，隔一会儿把最近的
 /// 一截交给 `live`。起不来的照退出码
 /// 127 写，输出是起不来的原因。
-pub fn run(command: &str, cwd: &Path, stop: &dyn Fn() -> bool, live: &dyn Fn(&str)) -> Ran {
+///
+/// `inner` 是这个会话的通道（CT-1）：命令拿得到它的环境变量，跑着时经通道来的调用照它办（人自己打的命令里也能用
+/// `litemiyu tool …`）。
+pub fn run(
+    command: &str,
+    cwd: &Path,
+    stop: &dyn Fn() -> bool,
+    live: &dyn Fn(&str),
+    inner: crate::tools::Inner<'_>,
+) -> Ran {
     let started = Instant::now();
     let ms = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    match crate::tools::shell::execute(command, cwd, None, stop, None, Some(live)) {
+    match crate::tools::shell::execute(command, cwd, None, stop, None, Some(live), inner) {
         Ok(ran) => {
             // 同旧程序 `person.rs`：没有输出的是空的，别的照给模型看的那一份截（[`crate::tools::shell::Capture::body`]）。
             let text = ran.output.body();
@@ -134,7 +143,7 @@ mod tests {
         };
         assert_eq!(
             block("ls src", &ran),
-            "<user-shell reason=\"exited\">\n$ ls src\na.rs\nb.rs\nExit code 0.\n</user-shell>\n"
+            "<user-shell reason=\"exited\">\n$ ls src\na.rs\nb.rs\nExit status 0.\n</user-shell>\n"
         );
         let killed = Ran {
             signal: Some(9),
@@ -153,10 +162,16 @@ mod tests {
     #[test]
     fn a_command_runs_in_the_directory_and_says_how_it_ended() {
         let dir = std::env::temp_dir();
-        let ran = run("echo purple-cat; exit 3", &dir, &|| false, &|_| {});
+        let ran = run(
+            "echo purple-cat; exit 3",
+            &dir,
+            &|| false,
+            &|_| {},
+            Default::default(),
+        );
         assert_eq!((ran.exit, ran.reason), (Some(3), None));
         assert_eq!(ran.text, "purple-cat\n");
-        let stopped = run("sleep 30", &dir, &|| true, &|_| {});
+        let stopped = run("sleep 30", &dir, &|| true, &|_| {}, Default::default());
         assert_eq!(stopped.reason, Some("interrupted"));
         assert!(stopped.ms < 10_000);
     }
@@ -171,6 +186,7 @@ mod tests {
             &dir,
             &|| false,
             &|text| seen.lock().unwrap().push(text.to_owned()),
+            Default::default(),
         );
         assert_eq!(ran.exit, Some(0));
         let seen = seen.into_inner().unwrap();

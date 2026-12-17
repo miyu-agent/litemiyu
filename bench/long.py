@@ -4,10 +4,11 @@
 `realuse.py`（红线 7～11 的尺子）是固定的 80 轮，每轮只有读、跑命令、改、写。真用的人杂得多。这一份在一个进程里连着做几百轮，
 次序照种子打乱（同一个种子同一份程序走出同一串操作，能重放），中间夹着：
 
-- 派子代理（一次并排三四个，子会话各自读文件、跑 `grep`，报回来叫醒主会话）；
-- 后台命令：跑完的、被模型用 `jobs stop` 打断的、`watch` 着一行一行叫醒的；
-- MCP 的工具（`fake_mcp.sh`）；`ask_user` 提问（选项带预览，按 ↓ 回车答；不带选项的在「其他」里写字再 `Ctrl+V` 贴一张图）；
-- 读图片（`read` 一张几百 kB 的 PNG）、几 MB 的工具输出（`cat` 一个大文件）、几万 token 的流式回答、几百 kB 的粘贴、输入框里贴图；
+- 派子代理（一次并排三四条后台的 `tool agent` 命令，子会话各自看文件、跑 `grep`，命令跑完带着报告叫醒主会话）；
+- 后台命令：跑完的、被模型用 `tool jobs --action stop` 打断的、`watch` 着一行一行叫醒的；
+- MCP 的工具（`fake_mcp.sh`，经 `tool bench.echo` 命令调）；经命令改文件（`tool apply_patch`：新建一个中文、表情结尾的文件，同一个补丁里
+  再改它一行，另改一个已有的文件）；
+- 看图片（`view` 一张几百 kB 的 PNG）、几 MB 的工具输出（`cat` 一个大文件）、几万 token 的流式回答、几百 kB 的粘贴、输入框里贴图；
 - `/model` 换模型（另一个模型的窗口设得小，换过去以后几轮就自动压缩）、`/compact`、`/undo` 再 `/restore`、`/files`、
   `/new` 开一个会话说一轮再 `/sessions` 切回来、`/config` 开了关、改窗口大小、鼠标滚轮翻到很早以前再翻回来、点开很多步骤再收起、
   `/copy`（OSC 52）、`Ctrl+Z`（伪终端里没有作业控制，挂起当场回来）、`Ctrl+G` 外部编辑器（替身是一句 `printf`）、回答中途 `Esc` 打断。
@@ -26,7 +27,7 @@
 
 用法：
     long.py <程序> [--turns 300] [--seed 1] [--json 输出] [--until N] [--skip op,op] [--strace 60] [--keep]
-    long.py <程序> --ops round,agents,ask,...   只按给的次序做这几步（调试用）
+    long.py <程序> --ops round,agents,patch,...   只按给的次序做这几步（调试用）
 
 `--turns` 数的是「说话的轮数」（每一步要么说一轮、要么是不说话的界面操作）；界面操作照轮数按比例插进去。
 """
@@ -199,7 +200,7 @@ class Policy:
             if steps < 2:
                 path = rng.choice(self.paths["logs"])
                 grep = f"grep -rn {rng.choice(realuse.WORDS)} src | head -n 40"
-                r = scene.Reply(scene.calls([(f"c{k}_{steps}a{rng.randint(0, 1 << 30)}", "read", {"file_path": path, "offset": 1 + rng.randint(0, 1000), "limit": 300}),
+                r = scene.Reply(scene.calls([(f"c{k}_{steps}a{rng.randint(0, 1 << 30)}", "view", {"path": path, "offset": 1 + rng.randint(0, 1000), "limit": 300}),
                                              (f"c{k}_{steps}b{rng.randint(0, 1 << 30)}", "shell", {"command": grep, "description": "找"})]),
                                 finish="tool_calls", delay=0.1)
                 return r
@@ -264,7 +265,7 @@ class Policy:
     def op_readbig(self, k, steps, messages, rng):
         if steps == 0:
             picks = rng.sample(self.paths["logs"], 3)
-            return self.tool([(f"rb{k}_{i}", "read", {"file_path": p}) for i, p in enumerate(picks)])
+            return self.tool([(f"rb{k}_{i}", "view", {"path": p}) for i, p in enumerate(picks)])
         return self.final(k, "三个日志读完了。", rng)
 
     def op_longans(self, k, steps, messages, rng):
@@ -278,7 +279,10 @@ class Policy:
             n = 3 + (k % 2)
             with self.lock:
                 self.agents[k] = n
-            return self.tool([(f"s{k}_{i}", "subagent", {"description": f"子任务{k}-{i}", "prompt": f"子任务{k}-{i}：读一读日志，找出和 {rng.choice(realuse.WORDS)} 有关的行，写一份报告。"}) for i in range(n)])
+            # CT-3 起子代理只经命令派：每个子代理一条放到后台的 `tool agent`，跑完（子代理报回来）叫醒主会话。
+            return self.tool([(f"s{k}_{i}", "shell", {"command": fake_model.tool_command(
+                "agent", "--description", f"子任务{k}-{i}", f"子任务{k}-{i}：读一读日志，找出和 {rng.choice(realuse.WORDS)} 有关的行，写一份报告。"),
+                "description": f"子任务{k}-{i}", "run_in_background": True}) for i in range(n)])
         return self.final(k, "派出去了。", rng)
 
     def op_bgdone(self, k, steps, messages, rng):
@@ -292,7 +296,8 @@ class Policy:
         if steps == 1:
             text = scene.content_text(messages[-1]) if messages else ""
             m = JOB.search(text)
-            return self.tool([(f"bks{k}", "jobs", {"action": "stop", "id": m.group(1) if m else "j1"})])
+            stop = fake_model.tool_command("jobs", "--action", "stop", "--id", m.group(1) if m else "j1")
+            return self.tool([(f"bks{k}", "shell", {"command": stop, "description": "停掉"})])
         return self.final(k, "停掉了。", rng)
 
     def op_watch(self, k, steps, messages, rng):
@@ -303,26 +308,26 @@ class Policy:
 
     def op_mcp(self, k, steps, messages, rng):
         if steps == 0:
-            return self.tool([(f"m{k}", fake_model.MCP_TOOL, {"text": f"mcp-{k}"})])
+            return self.tool([(f"m{k}", "shell", {"command": fake_model.tool_command("bench.echo", "--text", f"mcp-{k}"), "description": "MCP"})])
         return self.final(k, "MCP 回来了。", rng)
 
-    def op_ask(self, k, steps, messages, rng):
+    def op_patch(self, k, steps, messages, rng):
+        # 经命令改文件（CT-3d，替掉原来的 `ask_user` 两种）：新建一个中文、表情结尾的文件，同一个补丁里接着改它一行，再改一个已有的
+        # 日志的头一行（找上下文、拼回去那一路）。
         if steps == 0:
-            q = {"questions": [{"question": f"第{k}题用哪种布局？", "header": "布局", "options": [
-                {"label": "网格", "preview": "+--+--+\n|  |  |\n+--+--+"},
-                {"label": "列表", "preview": "- one\n- two\n- three"},
-                {"label": "卡片", "description": "一张一张"}]}]}
-            return self.tool([(f"a{k}", "ask_user", q)])
-        return self.final(k, "照你选的做。", rng)
-
-    def op_askimg(self, k, steps, messages, rng):
-        if steps == 0:
-            return self.tool([(f"ai{k}", "ask_user", {"questions": [{"question": f"第{k}题哪里不对？"}]})])
-        return self.final(k, "看到图了。", rng)
+            name = os.path.join(self.project, f"笔记{k}.txt")
+            log = rng.choice(self.paths["logs"])
+            with open(log, encoding="utf-8") as f:
+                first = f.readline().rstrip("\n")
+            patch = (f"*** Begin Patch\n*** Add File: {name}\n+第{k}题：颜色 🎨\n+布局：网格\n+完 🙂\n"
+                     f"*** Update File: {name}\n@@\n 第{k}题：颜色 🎨\n-布局：网格\n+布局：列表 📋\n"
+                     f"*** Update File: {log}\n@@\n-{first}\n+{first} 改过{k}\n*** End Patch")
+            return self.tool([(f"pa{k}", "shell", {"command": fake_model.patch_command(patch), "description": "改文件"})])
+        return self.final(k, "改好了。", rng)
 
     def op_image(self, k, steps, messages, rng):
         if steps == 0:
-            return self.tool([(f"im{k}", "read", {"file_path": self.paths["image"]})])
+            return self.tool([(f"im{k}", "view", {"path": self.paths["image"]})])
         return self.final(k, "看了这张图。", rng)
 
     def op_slow(self, k, steps, messages, rng):
@@ -810,37 +815,8 @@ class Script:
         self.last_done = k
         return k
 
-    def op_ask(self):
-        d = self.d
-        k = self.next_k()
-        d.say("ask", k)
-        d.wait(lambda s: f"第{k}题用哪种布局？" in s, 60, "提问的抽屉")
-        d.wait(lambda s: "+--+--+" in s, 20, "选中第一项时画预览")
-        d.send(b"\x1b[B")
-        d.wait(lambda s: "- three" in s, 20, "换到第二项预览跟着换")
-        d.send(b"\r")
-        d.wait_done(k)
-        d.idle()
-        self.check_end(k)
-        self.last_done = k
-        return k
-
-    def op_askimg(self):
-        d = self.d
-        k = self.next_k()
-        d.say("askimg", k)
-        d.wait(lambda s: f"第{k}题哪里不对？" in s, 60, "提问的抽屉（不带选项）")
-        d.send(b"\r")
-        d.wait(lambda s: "Enter 保存" in s, 20, "进了「其他」的编辑")
-        d.type("看这张 ")
-        d.send(b"\x16")
-        d.wait(lambda s: "[图片 1]" in s, 30, "Ctrl+V 把图收进写字的地方")
-        d.send(b"\r")
-        d.wait_done(k)
-        d.idle()
-        self.check_end(k)
-        self.last_done = k
-        return k
+    def op_patch(self):
+        return self.talk("patch")
 
     def op_paste(self):
         d = self.d
@@ -1235,7 +1211,7 @@ class Script:
 
 
 # 每一种的权重（说话的、不说话的）。
-TALK_OPS = {"round": 60, "agents": 4, "bgdone": 3, "bgkill": 2, "watch": 2, "mcp": 3, "ask": 2, "askimg": 2, "image": 2,
+TALK_OPS = {"round": 60, "agents": 4, "bgdone": 3, "bgkill": 2, "watch": 2, "mcp": 3, "patch": 2, "image": 2,
             "big": 2, "readbig": 3, "longans": 1, "paste": 2, "pasteimg": 2, "editor": 2, "interrupt": 2, "sessions": 2}
 UI_OPS = {"model": 2, "compact": 1, "undo": 3, "files": 2, "config": 2, "resize": 3, "scroll": 4, "expand": 3, "copy": 2,
           "suspend": 2, "redraw": 3}

@@ -6,7 +6,7 @@ use crate::replies::{calls, says};
 /// 调一次 `read` 读 `notes.txt`，再说一句：几样测试都照它。
 fn read_then_say() -> Vec<lm2_testkit::Reply> {
     vec![
-        stream(calls("read", r#"{"file_path":"notes.txt"}"#)),
+        stream(calls("view", r#"{"path":"notes.txt"}"#)),
         stream(says(&["笔记里", "写着 hello。"])),
         stream(says(&["标题"])),
     ]
@@ -97,9 +97,9 @@ fn jsonl_streams_events_in_order_and_ends_with_done() {
         out.stdout
     );
     assert_eq!(events[0]["new"], true);
-    assert_eq!(events[2]["tool"], "read");
+    assert_eq!(events[2]["tool"], "view");
     assert_eq!(events[2]["id"], events[3]["id"]);
-    assert_eq!(events[2]["title"], "读取 notes.txt");
+    assert_eq!(events[2]["title"], "查看 notes.txt");
     assert_eq!(events[3]["ok"], true);
     assert_eq!(events[1]["turn"], events[6]["turn"]);
     assert_eq!(events[6]["text"], "笔记里写着 hello。");

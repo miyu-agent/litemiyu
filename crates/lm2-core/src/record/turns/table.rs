@@ -6,8 +6,7 @@
 //! 游标照它认失效。
 
 use super::Turns;
-use crate::record::read::Kind;
-use crate::record::{Record, Usage};
+use crate::record::Record;
 use crate::store::Log;
 
 /// 改了「哪一轮从哪一行开始」的那几种记录的开头（数代用）；最后一种（压缩、清空）不改跳过的几段。
@@ -31,19 +30,19 @@ pub struct Table {
 }
 
 impl Table {
-    /// 照日志 `log` 从头读一遍建好；`used` 有的另把每次回答的用量（没跳过的，同 ACP 整份重放交的）记进去。
-    pub fn build(log: &Log, used: Option<&mut Vec<Usage>>) -> Table {
+    /// 照日志 `log` 从头读一遍建好。
+    pub fn build(log: &Log) -> Table {
         let mut table = Table::default();
-        table.read(log, used);
+        table.read(log);
         table.starts.shrink_to_fit();
         table
     }
 
     /// 接着读到日志现在的末尾。读到撤回、恢复、退回的从头重建。
     pub fn catch_up(&mut self, log: &Log) {
-        if self.seen < log.len() && self.read(log, None) {
+        if self.seen < log.len() && self.read(log) {
             *self = Table::default();
-            self.read(log, None);
+            self.read(log);
         }
     }
 
@@ -76,7 +75,7 @@ impl Table {
     }
 
     /// 从 `seen` 读到末尾；交回读到的新行里有没有改了跳过的几段的记录。
-    fn read(&mut self, log: &Log, mut used: Option<&mut Vec<Usage>>) -> bool {
+    fn read(&mut self, log: &Log) -> bool {
         let mut buf = Vec::new();
         let mut skips = false;
         let end = log.len();
@@ -94,9 +93,6 @@ impl Table {
             let Ok(rec) = Record::skim(&buf) else {
                 continue;
             };
-            if let (Some(used), Kind::Assistant) = (used.as_deref_mut(), rec.kind) {
-                used.push(rec.usage);
-            }
             if let Some(at) = self.turns.read(i, &rec) {
                 self.starts.push(u32::try_from(at).unwrap_or(u32::MAX));
             }

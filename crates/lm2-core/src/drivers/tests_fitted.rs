@@ -23,6 +23,8 @@ fn frame() -> Frame<'static> {
         max_output: None,
         temperature: None,
         thinks: false,
+        stale_upto: None,
+        drop_thinking: false,
     }
 }
 

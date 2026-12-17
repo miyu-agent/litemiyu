@@ -10,13 +10,14 @@ use crate::support::{Options, Served, Session, served};
 fn config(base_url: &str, more: &str) -> String {
     format!(
         "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
-         [providers.fake.models.\"m1\"]\n\n[models]\nchat = \"fake/m1\"\n\n{more}"
+         [providers.fake.models.\"m1\"]\ninputs = [\"text\", \"image\"]\n[models]\nchat = \"fake/m1\"\n\n{more}"
     )
 }
 
-/// 两个自己定义的预设：`web` 只开 `shell`、`read`，`web-lite` 只开 `read`。
-const TWO: &str = "[presets.web]\nunlisted = \"off\"\n\n[presets.web.features]\nshell = true\nread = true\n\n\
-                   [presets.web-lite]\nunlisted = \"off\"\n\n[presets.web-lite.features]\nread = true\n";
+/// 两个自己定义的预设：`web` 只开 `shell`、`view`，`web-lite` 只开 `view`（CT-3：原来是 `web` 开 `shell`、`read`，`web-lite`
+/// 只开 `read`；`read` 不再是交给模型的工具，换成 `view`）。
+const TWO: &str = "[presets.web]\nunlisted = \"off\"\n\n[presets.web.features]\nshell = true\nview = true\n\n\
+                   [presets.web-lite]\nunlisted = \"off\"\n\n[presets.web-lite.features]\nview = true\n";
 
 /// 带着 `said` 那句话的对话请求里的工具名（起标题那一类旁路的请求不带工具，不算）；没有这样的请求是 `None`。
 fn tools_for(server: &Served, said: &str) -> Option<Vec<String>> {
@@ -41,6 +42,20 @@ fn wait_tools(session: &Session, server: &Served, said: &str) -> Vec<String> {
         tools_for(server, said).is_some()
     });
     tools_for(server, said).expect("刚等到")
+}
+
+/// 带着 `said` 那句话的对话请求里，能经命令用的工具的名字那一行（`<litemiyu-tools names="…"/>`，CT-3 带过，CT-9b 起不带）
+/// 写的名字；没有这样的请求、请求里没有这一行的是 `None`。
+fn commands_for(server: &Served, said: &str) -> Option<String> {
+    let body = server
+        .received()
+        .into_iter()
+        .map(|body| String::from_utf8_lossy(&body).into_owned())
+        .rev()
+        .find(|body| body.contains(said) && body.contains("\"tools\""))?;
+    let at = body.find("<litemiyu-tools names=\\\"")? + "<litemiyu-tools names=\\\"".len();
+    let end = body[at..].find("\\\"")?;
+    Some(body[at..at + end].to_owned())
 }
 
 /// 数据目录里的配置。
@@ -93,23 +108,24 @@ fn a_preset_made_in_the_list_limits_the_tools_then_becomes_the_default() {
     );
     assert!(screen.contains("名称  cmd"), "{screen}");
     // 新建的一开始全开（同 Miyu）。
-    session.wait_for("内置工具  12/12", "一开始全开");
+    session.wait_for("可用的工具  9/9", "一开始全开");
     session.wait_until("写进了配置", |s| {
         written(s).contains("unlisted = \"on\"")
     });
     // `Ctrl+A`：都开着，全关。
     session.press(b"\x01");
-    session.wait_for("内置工具  0/12", "全关了");
+    session.wait_for("可用的工具  0/9", "全关了");
     session.wait_until("全关写进了配置", |s| {
         written(s).contains("unlisted = \"off\"")
     });
-    // 单独打开 shell、jobs：每按一下等光标到了（窗的右上角写工具名）、等它写进配置。
-    for id in ["read", "write", "edit", "shell"] {
+    // 单独打开 view、jobs：每按一下等光标到了（窗的右上角写工具名）、等它写进配置。CT-3 起列表里没有 shell（一直开着），
+    // 原来开的是 shell、jobs。
+    down_on(&session, "cmd", "view");
+    session.press(b"\t");
+    session.wait_until("view 开了", |s| written(s).contains("view = true"));
+    for id in ["schedule_wakeup", "apply_patch", "jobs"] {
         down_on(&session, "cmd", id);
     }
-    session.press(b"\t");
-    session.wait_until("shell 开了", |s| written(s).contains("shell = true"));
-    down_on(&session, "cmd", "jobs");
     session.type_text(" ");
     session.wait_until("jobs 开了", |s| written(s).contains("jobs = true"));
     // `Tab` 也开关：关上再打开。
@@ -117,7 +133,7 @@ fn a_preset_made_in_the_list_limits_the_tools_then_becomes_the_default() {
     session.wait_until("jobs 关了", |s| written(s).contains("jobs = false"));
     session.press(b"\t");
     session.wait_until("jobs 又开了", |s| written(s).contains("jobs = true"));
-    session.wait_for("内置工具  2/12", "开着两件");
+    session.wait_for("可用的工具  2/9", "开着两件");
     session.shot("preset-window");
     // `Esc`：回到对话里的那个框，停在刚建的那一个上。
     session.press(b"\x1b");
@@ -140,8 +156,13 @@ fn a_preset_made_in_the_list_limits_the_tools_then_becomes_the_default() {
     session.wait_for("在。", "她回了");
     assert_eq!(
         wait_tools(&session, &server, "第一句"),
-        ["jobs", "shell"],
-        "请求里只有这两件工具"
+        ["shell", "view"],
+        "请求里只有这两件原生工具"
+    );
+    assert_eq!(
+        commands_for(&server, "第一句").as_deref(),
+        None,
+        "不带工具名那一行（CT-9b）"
     );
     session.wait_for("预设 cmd", "侧边栏写着这个会话的预设");
     session.shot("preset-side");
@@ -169,7 +190,8 @@ fn a_preset_made_in_the_list_limits_the_tools_then_becomes_the_default() {
     session.type_text("第二句");
     session.press_enter();
     session.wait_for("预设 cmd", "新会话也是它");
-    assert_eq!(wait_tools(&session, &server, "第二句"), ["jobs", "shell"]);
+    assert_eq!(wait_tools(&session, &server, "第二句"), ["shell", "view"]);
+    assert_eq!(commands_for(&server, "第二句").as_deref(), None);
 }
 
 #[test]
@@ -195,7 +217,7 @@ fn new_takes_a_preset_name_completes_it_with_tab_and_s_starts_a_session_once_fix
     session.type_text("头一句");
     session.press_enter();
     session.wait_for("预设 web-lite", "侧边栏");
-    assert_eq!(wait_tools(&session, &server, "头一句"), ["read"]);
+    assert_eq!(wait_tools(&session, &server, "头一句"), ["view"]);
     // 等这一轮收了尾：请求到了服务器、回答画出来以后一轮还没结束的那一段里按 `s`，照发行版先说「回答进行中」、不新建
     // （2026-11-27 帮手四十六：忙的机器上整套跑时这样红过）。
     session.wait_done("在。", "这一轮收了尾");
@@ -217,7 +239,7 @@ fn new_takes_a_preset_name_completes_it_with_tab_and_s_starts_a_session_once_fix
     session.type_text("另一句");
     session.press_enter();
     session.wait_for("预设 web", "侧边栏");
-    assert_eq!(wait_tools(&session, &server, "另一句"), ["read", "shell"]);
+    assert_eq!(wait_tools(&session, &server, "另一句"), ["shell", "view"]);
     assert!(!written(&session).contains("default"), "默认预设一直没改");
 }
 
@@ -230,7 +252,7 @@ fn a_reopened_session_keeps_the_tools_it_started_with_after_its_preset_is_delete
     first.type_text("开头那句");
     first.press_enter();
     first.wait_for("预设 web", "照 --preset 开的");
-    assert_eq!(wait_tools(&first, &server, "开头那句"), ["read", "shell"]);
+    assert_eq!(wait_tools(&first, &server, "开头那句"), ["shell", "view"]);
     // 在 `/preset` 里删掉它：`d` 先提示，再按一次才删。
     first.type_text("/preset");
     first.wait_for("选择、新建、编辑预设", "命令列表");
@@ -249,7 +271,7 @@ fn a_reopened_session_keeps_the_tools_it_started_with_after_its_preset_is_delete
     first.wait_until("框关了", |s| !s.screen().contains("s 只切换"));
     first.type_text("删了以后");
     first.press_enter();
-    assert_eq!(wait_tools(&first, &server, "删了以后"), ["read", "shell"]);
+    assert_eq!(wait_tools(&first, &server, "删了以后"), ["shell", "view"]);
     first.wait_until("第二轮答完", |s| {
         s.screen().matches("在。").count() >= 2
     });
@@ -264,7 +286,7 @@ fn a_reopened_session_keeps_the_tools_it_started_with_after_its_preset_is_delete
     again.shot("preset-gone");
     again.type_text("重开以后");
     again.press_enter();
-    assert_eq!(wait_tools(&again, &server, "重开以后"), ["read", "shell"]);
+    assert_eq!(wait_tools(&again, &server, "重开以后"), ["shell", "view"]);
 }
 
 #[test]
@@ -301,17 +323,17 @@ fn the_settings_page_opens_a_window_that_edits_and_deletes_the_preset() {
     );
     assert!(screen.contains("Enter 打开"), "列表的按键提示：{screen}");
     session.shot("settings-presets");
-    // `Enter`：在 web 上开它的窗，关掉 read。
+    // `Enter`：在 web 上开它的窗，关掉 view（原来关掉 read）。
     for place in ["2/4", "3/4"] {
         down_to(&session, place);
     }
     session.press_enter();
     session.wait_for("名称  web", "预设的窗");
-    session.wait_for("内置工具  2/12", "开着 shell、read");
-    down_on(&session, "web", "read");
+    session.wait_for("可用的工具  1/9", "开着 view");
+    down_on(&session, "web", "view");
     session.press(b"\t");
-    session.wait_until("read 关了", |s| written(s).contains("read = false"));
-    session.wait_for("内置工具  1/12", "数跟着变");
+    session.wait_until("view 关了", |s| written(s).contains("view = false"));
+    session.wait_for("可用的工具  0/9", "数跟着变");
     session.shot("settings-preset-window");
     // 窗里 `d`：先问，选「删除」。它是默认预设：默认回到全部功能。
     session.type_text("d");
@@ -344,10 +366,7 @@ fn the_settings_page_opens_a_window_that_edits_and_deletes_the_preset() {
     session.press_enter();
     session.wait_for("预设 全部功能", "侧边栏");
     let tools = wait_tools(&session, &server, "回来以后");
-    assert!(
-        tools.len() >= 11 && tools.contains(&"read".to_string()),
-        "{tools:?}"
-    );
+    assert!(tools == ["schedule_wakeup", "shell", "view"], "{tools:?}");
 }
 
 #[test]
@@ -364,10 +383,7 @@ fn a_default_preset_that_no_longer_exists_opens_all_features_and_says_so() {
     );
     session.wait_for("预设 全部功能", "照全部功能开了");
     let tools = wait_tools(&session, &server, "在吗");
-    assert!(
-        tools.contains(&"read".to_string()) && tools.len() >= 11,
-        "{tools:?}"
-    );
+    assert!(tools == ["schedule_wakeup", "shell", "view"], "{tools:?}");
 }
 
 /// 不进伪终端跑一次（`--preset` 写错了的当场退出、`ask`）：环境清空，只给数据目录、家目录、假 key、语言。
@@ -436,7 +452,7 @@ fn the_command_line_checks_the_preset_name_and_ask_takes_it_too() {
     assert_eq!(String::from_utf8_lossy(&out.stdout), "在。\n");
     assert_eq!(
         tools_for(&server, "脚本里问一句"),
-        Some(vec!["read".to_string()])
+        Some(vec!["view".to_string()])
     );
     let out = run(&session, &["ask", "--preset", "nope", "问一句"]);
     assert_eq!(out.status.code(), Some(2));
@@ -468,5 +484,6 @@ fn rescue_mode_has_no_preset_command_and_new_only_takes_the_built_in_ones() {
 
 include!("presets/places.rs");
 include!("presets/switch.rs");
+include!("presets/switch_kids.rs");
 include!("presets/memory.rs");
 include!("presets/built_in.rs");

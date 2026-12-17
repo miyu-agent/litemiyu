@@ -1,11 +1,12 @@
-//! `read`：读图片的几条照旧程序 `lm-engine/tests/basesystem/read_image.rs` 搬来（2026-11-27 帮手四十一，断言照搬：说法的编号去掉
-//! `software/basesystem/`，效果换成这一步记下的 `files`）；读文本的编码、目录分页、相近的名字、参数照 serde 报错几条是照发行版的
-//! 结果新写的（`bench/toolcmp.py` 比过）。临时目录在 `target/lm2-test/` 下。
+//! 读文件（原来的 `read`，CT-3b 起经 `view` 调，参数照旧写 `file_path`，`view` 认这个别名）：读图片的几条照旧程序
+//! `lm-engine/tests/basesystem/read_image.rs` 搬来（2026-11-27 帮手四十一，断言照搬：说法的编号去掉 `software/basesystem/`，效果换成
+//! 这一步记下的 `files`）；读文本的编码、目录分页、相近的名字几条是照发行版的结果新写的。临时目录在
+//! `target/lm2-test/` 下。
 
 use std::path::PathBuf;
 
 use crate::fs::tests::Scratch;
-use crate::tools::{Done, Seen, run, run_in};
+use crate::tools::{Done, run};
 
 fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
@@ -40,7 +41,7 @@ fn webp(width: u32, height: u32) -> Vec<u8> {
 
 fn read(s: &Scratch, name: &str) -> Done {
     run(
-        "read",
+        "view",
         &format!(r#"{{"file_path":"{name}"}}"#),
         &s.0,
         &|| false,
@@ -86,7 +87,7 @@ fn each_kind_comes_back_as_a_picture_whatever_its_name() {
     }
     // offset、limit 不管。
     let done = run(
-        "read",
+        "view",
         r#"{"file_path":"a.png","offset":5,"limit":1}"#,
         &s.0,
         &|| false,
@@ -105,7 +106,7 @@ fn too_big_files_are_refused_but_read_through_for_the_hash() {
     assert!(done.images().is_empty());
     assert_eq!(
         done.output,
-        "\"big.png\" is 6.0 MiB, over the 5 MiB image limit. A smaller copy made with a command can be read.\n"
+        "\"big.png\" is 6.0 MiB, over the 5 MiB image limit.\n"
     );
     let said = done.said.as_ref().expect("有说法");
     assert_eq!(said.key, "read/image-too-big");
@@ -132,7 +133,7 @@ fn too_wide_images_are_refused() {
     // 2026-12-08 帮手一百五十九（PX-1）：上限从 8000 改成 2000，这一句跟着改（给模型看的字，等项目主人过目）。
     assert_eq!(
         done.output,
-        "\"wide.png\" is 9000×10 pixels, over the 2000-pixel image side limit. A smaller copy made with a command can be read.\n"
+        "\"wide.png\" is 9000×10 pixels, over the 2000-pixel image side limit.\n"
     );
     let said = done.said.as_ref().expect("有说法");
     assert_eq!(said.key, "read/image-too-wide");
@@ -157,11 +158,6 @@ fn an_image_that_cannot_be_measured_is_binary() {
     assert_eq!(done.output, "\"broken.png\" is a binary file.\n");
     assert_eq!(done.said.as_ref().expect("有说法").key, "read/binary");
     assert_eq!(done.files(), read_effect(&s, "broken.png", &broken));
-}
-
-#[test]
-fn the_description_says_images_are_read_too() {
-    assert!(crate::prompt::TOOLS.contains("Read a text file or an image, or list a directory."));
 }
 
 /// 照发行版：UTF-16（带 BOM）、不是 UTF-8 的单字节编码都照字读（坏字节换成替代字），开头 8 KiB 里有 NUL 的才算二进制；带 BOM
@@ -204,7 +200,7 @@ fn directories_are_paged_like_the_release() {
     assert!(first.starts_with("f0000\n"));
     assert!(first.ends_with("f1999\n(Entries 1-2000 of 2100. Next: offset=2001.)\n"));
     let next = run(
-        "read",
+        "view",
         r#"{"file_path":"big","offset":2001}"#,
         &s.0,
         &|| false,
@@ -215,7 +211,7 @@ fn directories_are_paged_like_the_release() {
         "{next}"
     );
     let past = run(
-        "read",
+        "view",
         r#"{"file_path":"big","offset":5000}"#,
         &s.0,
         &|| false,
@@ -252,34 +248,6 @@ fn a_missing_file_lists_near_names() {
     );
 }
 
-/// 照发行版：参数照 serde 的写法报错（带位置）；写成字符串的整数先照参数格式修正；负数、0 照默认。
-#[test]
-fn arguments_are_read_like_serde() {
-    let s = Scratch::new("read-args");
-    std::fs::write(s.0.join("a.txt"), "1\n2\n3\n").unwrap();
-    let out = |args: &str| run("read", args, &s.0, &|| false).output;
-    assert_eq!(
-        out("{}"),
-        "Bad arguments: missing field `file_path` at line 1 column 2.\n"
-    );
-    assert_eq!(
-        out(r#"{"file_path":3}"#),
-        "Bad arguments: invalid type: integer `3`, expected a string at line 1 column 14.\n"
-    );
-    assert_eq!(
-        out(r#"{"file_path":"a.txt","offset":1.5}"#),
-        "Bad arguments: invalid type: floating point `1.5`, expected i64 at line 1 column 33.\n"
-    );
-    assert_eq!(
-        out(r#"{"file_path":"a.txt","offset":"2","limit":"1"}"#),
-        "2\t2\n(Lines 2-2 of 3. Next: offset=3.)\n"
-    );
-    assert_eq!(
-        out(r#"{"file_path":"a.txt","offset":-3,"limit":0}"#),
-        "1\t1\n2\t2\n3\t3\n"
-    );
-}
-
 /// 太大的图（开头是 PNG）撑成几 GB 的稀疏文件（LM-40）：算哈希时叫停了就不往下读，照读不了交回、不记读过。数的是问了几次叫停。
 #[test]
 fn a_huge_picture_stops_hashing_when_asked() {
@@ -297,7 +265,7 @@ fn a_huge_picture_stops_hashing_when_asked() {
         asked.set(asked.get() + 1);
         asked.get() >= 3
     };
-    let done = run("read", r#"{"file_path":"巨大的图🙂.png"}"#, &s.0, &stop);
+    let done = run("view", r#"{"file_path":"巨大的图🙂.png"}"#, &s.0, &stop);
     assert!(!done.ok);
     assert_eq!(
         done.said.as_ref().expect("有说法").key,
@@ -308,59 +276,6 @@ fn a_huge_picture_stops_hashing_when_asked() {
     assert!(done.files().is_empty(), "没读完的不记读过");
     assert_eq!(asked.get(), 3, "问到第三次就停下");
     std::fs::remove_file(&path).unwrap();
-}
-
-/// 读过的二进制文件（整份算了哈希）`write` 盖得了；读到一半被叫停的不记成读过，`write` 回「先读」（LM-40 和 WG-1 挨着的那一处）。
-#[test]
-fn a_binary_read_through_can_be_overwritten_but_a_cancelled_one_cannot() {
-    let s = Scratch::new("read-binary-then-write");
-    std::fs::write(s.0.join("权重🙂.bin"), b"\0\x01\xE4\xB8\xAD").unwrap();
-    let done = read(&s, "权重🙂.bin");
-    assert_eq!(done.files().len(), 1, "读完的记成读过");
-    let mut seen = Seen::default();
-    seen.note(done.files());
-    let wrote = run_in(
-        "write",
-        r#"{"file_path":"权重🙂.bin","content":"新的😀\n"}"#,
-        &s.0,
-        &|| false,
-        None,
-        Some(&seen),
-    );
-    assert!(wrote.ok, "{}", wrote.output);
-    let big = s.0.join("大的🙂.bin");
-    std::fs::write(&big, b"\0binary").unwrap();
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&big)
-        .unwrap()
-        .set_len(1 << 30)
-        .unwrap();
-    let asked = std::cell::Cell::new(0u32);
-    let stop = || {
-        asked.set(asked.get() + 1);
-        asked.get() >= 3
-    };
-    let done = run("read", r#"{"file_path":"大的🙂.bin"}"#, &s.0, &stop);
-    assert!(done.files().is_empty(), "叫停的不记成读过");
-    let mut seen = Seen::default();
-    seen.note(done.files());
-    let wrote = run_in(
-        "write",
-        r#"{"file_path":"大的🙂.bin","content":"新的😀\n"}"#,
-        &s.0,
-        &|| false,
-        None,
-        Some(&seen),
-    );
-    assert!(!wrote.ok);
-    assert_eq!(
-        wrote.said.as_ref().expect("有说法").key,
-        "common/not-read",
-        "{}",
-        wrote.output
-    );
-    std::fs::remove_file(&big).unwrap();
 }
 
 /// 2026-12-08 帮手一百五十九（PX-1）：大图不再缩。一张真的 3840×2160 截图拦下、说宽高和上限，不交图，照样记读过；最长边正好
@@ -375,7 +290,7 @@ fn a_4k_screenshot_is_refused_and_one_within_the_limit_is_given_byte_for_byte() 
     assert!(done.images().is_empty(), "超了的不交给模型");
     assert_eq!(
         done.output,
-        "\"截图😀.png\" is 3840×2160 pixels, over the 2000-pixel image side limit. A smaller copy made with a command can be read.\n"
+        "\"截图😀.png\" is 3840×2160 pixels, over the 2000-pixel image side limit.\n"
     );
     assert_eq!(
         done.said.as_ref().expect("有说法").key,
@@ -402,6 +317,6 @@ fn a_4k_screenshot_is_refused_and_one_within_the_limit_is_given_byte_for_byte() 
     assert!(done.images().is_empty());
     assert_eq!(
         done.output,
-        "\"动图😀.gif\" is 2500×10 pixels, over the 2000-pixel image side limit. A smaller copy made with a command can be read.\n"
+        "\"动图😀.gif\" is 2500×10 pixels, over the 2000-pixel image side limit.\n"
     );
 }

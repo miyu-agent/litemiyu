@@ -5,7 +5,7 @@
 //!
 //! 开会话时定下一个，记进 `meta.json`（[`Chosen::write`]）；预设后来改了、删了，会话照造它时记下的那一张走。说过话的会话里人可以
 //! 当场换一张（2026-11-30，`/preset`；[`crate::turn::Conn::switch_preset`]，日志里另记一条，`store/preset.rs`）。全局开关
-//! （`features.<编号>`）和预设是「都开着才开」。无功能的一件工具都不给，回合开始什么都不注入（系统提示也不写本机那一行）。
+//! （`features.<编号>`）和预设是「都开着才开」。无功能的一件工具都不给，回合开始什么都不注入（系统提示哪个预设都只有提示词）。
 
 use std::collections::BTreeMap;
 
@@ -22,11 +22,27 @@ pub const DEFAULT: &str = "sessions.default";
 /// 预设名最多几个字。
 pub const NAME_CHARS: usize = 32;
 /// 「记忆」那一项的键（2026-11-30 项目主人：「预设里加上记忆功能的开关」；照 Miyu 记忆那个包的功能编号）。关掉的这个预设下
-/// AI 用不了记忆：回合开始不交记忆的目录那一块，记忆的文件夹也不再对文件工具放开（[`Chosen::remembers`]）。同注入的环境信息：
+/// AI 用不了记忆：回合开始不交记忆的目录那一块（[`Chosen::remembers`]；记忆的文件夹照旧是普通文件，文件工具读写得到，OP-1）。同注入的环境信息：
 /// 只存关掉的（`false`），没写的开着，不跟 `unlisted`。
 pub const MEMORY: &str = "memory";
 /// 这一步以前「注入环境信息」里「记忆的索引」那一项的键（2026-11-28 起）：读进来当成 [`MEMORY`]（[`renamed`]），以后存照新的键。
 pub const OLD_MEMORY: &str = "env-memory";
+
+/// `apply_patch` 的开关（CT-3b：它只做成命令，说明不在工具说明里，开关另认这个键，[`crate::turn::Conn::allows_patch`]）。
+pub const PATCH: &str = "apply_patch";
+
+/// CT-3b 以前管改文件的那一件（`edit`）的键：读进来当成 [`PATCH`]（[`renamed`]），以后存照新的键。`read`、`write`、`ask_user`
+/// 的键照旧留在名单里，没有工具再问它们（设置页照「已经没有的」列，可以去掉）。
+pub const OLD_PATCH: &str = "edit";
+
+/// 随程序装的联网工具的键（CT-10，[`crate::tooldir::bundled_on`]）：同全局开关 `features.web`。
+pub const WEB: &str = "web";
+
+/// CT-10 以前联网是技能，键是 `skill-web`：读进来当成 [`WEB`]（[`renamed`]），以后存照新的键。
+pub const OLD_WEB: &str = "skill-web";
+
+/// 改过名的键：旧的、新的。
+pub const RENAMED: [(&str, &str); 3] = [(OLD_MEMORY, MEMORY), (OLD_PATCH, PATCH), (OLD_WEB, WEB)];
 
 /// 一个自己定义的预设（旧内核 `PresetPin`）：名字、名单里没写的开不开、名单。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,7 +53,9 @@ pub struct Pin {
 }
 
 impl Pin {
-    /// 功能 `feature` 开不开：名单里写了的照写的，没写的照 `unlisted`。
+    /// 功能 `feature` 开不开：名单里写了的照写的，没写的照 `unlisted`。`shell` 也一样（CT-3，2026-12-14 项目主人定：旧配置里
+    /// `unlisted = "off"`、没写 `shell` 的照旧没有 shell，不多给权限；设置页不再给 shell 的开关，新建预设、全开全关时把
+    /// `shell = true` 明着写进去）。
     pub fn on(&self, feature: &str) -> bool {
         self.features.get(feature).copied().unwrap_or(self.unlisted)
     }
@@ -53,16 +71,18 @@ impl Pin {
     }
 }
 
-/// 名单里旧的键 [`OLD_MEMORY`] 换成 [`MEMORY`]（读配置、读 `meta.json` 时）：两个都写了的照新的。
+/// 名单里改过名的旧键（[`RENAMED`]：[`OLD_MEMORY`]、[`OLD_PATCH`]、[`OLD_WEB`]）换成新的（读配置、读 `meta.json` 时）：两个都写了的照新的。
 pub fn renamed(features: &mut BTreeMap<String, bool>) {
-    if let Some(on) = features.remove(OLD_MEMORY) {
-        features.entry(MEMORY.to_owned()).or_insert(on);
+    for (old, new) in RENAMED {
+        if let Some(on) = features.remove(old) {
+            features.entry(new.to_owned()).or_insert(on);
+        }
     }
 }
 
 /// 注入的环境信息里能单独关掉的一项（2026-11-28，照 Miyu 的「注入环境信息」那一组：`base-env` 包）。存在预设的名单里，键是
 /// [`Fact::key`]；只存关掉的（`false`），没写的注入。LiteMiyu 没有权限级别，不列；项目说明（Miyu 的「自动注入 AGENTS 文档」）
-/// 2026-11-28 整个去掉了；技能列表归技能那一组，「相对路径怎么算」那一句是规则，记忆的目录 2026-11-30 并进了「记忆」那一项
+/// 2026-11-28 整个去掉了；技能列表归技能那一组，「相对路径怎么算」那一句 2026-12-12 删了（RP-1），记忆的目录 2026-11-30 并进了「记忆」那一项
 /// （[`MEMORY`]），都不在这里。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fact {
@@ -74,17 +94,20 @@ pub enum Fact {
     Session,
     /// 模型那一行（供应商、模型名、思考强度）。
     Model,
-    /// 系统提示里「你跑在 LiteMiyu 哪一版里」那一行。
+    /// 「你跑在 LiteMiyu 哪一版里」那一行（SY-1 起是回合开始带的事实，原来在系统提示里）。
     Harness,
-    /// 系统提示里说本机系统的那一行。
+    /// 说本机系统的那一行（同上）。
     Machine,
-    /// 系统提示里用户身份那一块（`<user>`，[`crate::prompt::profile`]）。
+    /// 用户身份那一块（`<user>`，[`crate::prompt::profile`]；同上）。
     Profile,
+    /// 「工具使用教学」那一块（EG-1，2026-12-17：原来在起始提示词里的两段，`facts/tool-guide.txt`；EG-2 起换成量过的短写法，
+    /// 预设里没有 `shell` 的不给）。
+    Guide,
 }
 
 impl Fact {
     /// 全部，照界面里排的先后（Miyu 那一栏的先后）。
-    pub const ALL: [Fact; 7] = [
+    pub const ALL: [Fact; 8] = [
         Fact::Time,
         Fact::Workdir,
         Fact::Session,
@@ -92,6 +115,7 @@ impl Fact {
         Fact::Harness,
         Fact::Machine,
         Fact::Profile,
+        Fact::Guide,
     ];
 
     /// 名单里的键（照 Miyu 的功能编号）。和工具名、`mcp-`、`skill-` 开头的、[`MEMORY`] 都不撞。
@@ -104,10 +128,12 @@ impl Fact {
             Fact::Harness => "env-harness",
             Fact::Machine => "env-machine",
             Fact::Profile => "env-profile",
+            Fact::Guide => "env-tool-guide",
         }
     }
 
-    /// 键是 `key` 的那一项。
+    /// 键是 `key` 的那一项（测试用）。
+    #[cfg(test)]
     pub fn of_key(key: &str) -> Option<Fact> {
         Fact::ALL.into_iter().find(|fact| fact.key() == key)
     }
@@ -145,8 +171,8 @@ impl Chosen {
         matches!(self, Chosen::Bare)
     }
 
-    /// 环境信息 `fact` 注入不注入：全部功能的都注入；无功能的都不注入（它的系统提示另照 [`crate::prompt::system_bare`]，同以前
-    /// 留着「相对路径」和版本那两行；不支持在无功能里单开几项）；自己定义的照 [`Pin::tells`]。
+    /// 环境信息 `fact` 注入不注入：全部功能的都注入；无功能的都不注入（系统提示哪个预设都只有提示词，[`crate::prompt::system`]，
+    /// 2026-12-12 起 LiteMiyu 一个字都不加；不支持在无功能里单开几项）；自己定义的照 [`Pin::tells`]。
     pub fn tells(&self, fact: Fact) -> bool {
         match self {
             Chosen::Full => true,
@@ -156,7 +182,7 @@ impl Chosen {
     }
 
     /// 这个预设下 AI 用不用得了记忆（[`MEMORY`]）：全部功能的用得了，无功能的用不了，自己定义的照 [`Pin::remembers`]。用不了的
-    /// 回合开始不交记忆的目录那一块（`prompt/facts.rs`），记忆的文件夹同数据目录里别的地方一样不让文件工具碰（`turn/dispatch.rs`）。
+    /// 回合开始不交记忆的目录那一块（`prompt/facts.rs`）。
     pub fn remembers(&self) -> bool {
         match self {
             Chosen::Full => true,

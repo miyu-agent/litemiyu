@@ -203,6 +203,15 @@ impl Renderer<'_> {
         });
     }
 
+    /// 收着的 `<details>` 里最外面那一块的内容从整段的第几行起（收尾时从这里截掉，交给 `Sink` 的只能是这以前的）。
+    pub(super) fn held_from(&self) -> Option<usize> {
+        self.details
+            .iter()
+            .filter(|d| !d.open)
+            .filter_map(|d| d.body)
+            .min()
+    }
+
     fn close_details(&mut self) {
         if self.details.is_empty() {
             return;
@@ -220,7 +229,7 @@ impl Renderer<'_> {
             self.containers.remove(at);
         }
         if let (false, Some(body)) = (details.open, details.body) {
-            self.out.truncate(body);
+            self.out.truncate(body - self.spill.gone);
         }
         self.just_titled = false;
     }
@@ -251,15 +260,16 @@ impl Renderer<'_> {
                 " ".repeat(marker.width())
             };
             lead.push(Span::styled(mark, theme::md_list()));
-            self.out.push(MdLine {
+            self.put(MdLine {
                 lead,
                 folded,
                 copy: true,
                 details: Some(index),
             });
         }
+        let lines = self.lines();
         if let Some(details) = self.details.last_mut() {
-            details.body = Some(self.out.len());
+            details.body = Some(lines);
         }
         self.containers.push(Container::Details);
         self.just_titled = true;

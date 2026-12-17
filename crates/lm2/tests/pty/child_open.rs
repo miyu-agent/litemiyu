@@ -6,7 +6,7 @@
 //! 知道上文在不在。打的字只用 ASCII：请求体里的字照原样找。
 
 use crate::cli::Input;
-use crate::replies::{calls, says};
+use crate::replies::{says, spawns};
 use crate::support::{DONE, Session, served_by};
 
 /// 普通子会话的 system 末尾接的那一段（`resources/core/jobs/subagent-venue.txt`）的开头。
@@ -39,15 +39,9 @@ fn answer(body: &str) -> String {
     } else if body.contains(r#""role":"tool""#) {
         says(&["派出去了。"])
     } else if body.contains("spawn a fork") {
-        calls(
-            "subagent",
-            r#"{"description":"Fork it","prompt":"TASK-FORK: do the first step.","fork":true}"#,
-        )
+        spawns(r#"{"description":"Fork it","prompt":"TASK-FORK: do the first step.","fork":true}"#)
     } else if body.contains("spawn a plain one") {
-        calls(
-            "subagent",
-            r#"{"description":"Do it","prompt":"TASK-CHILD: do the first step."}"#,
-        )
+        spawns(r#"{"description":"Do it","prompt":"TASK-CHILD: do the first step."}"#)
     } else {
         says(&["记下了。"])
     }

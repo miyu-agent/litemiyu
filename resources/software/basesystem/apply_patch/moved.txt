@@ -1,0 +1,1 @@
+Moved "{path}" to "{to}": {count} hunks.

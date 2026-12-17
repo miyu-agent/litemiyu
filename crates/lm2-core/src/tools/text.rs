@@ -187,13 +187,5 @@ fn utf16(text: &str, bom: [u8; 2], bytes: fn(u16) -> [u8; 2]) -> Vec<u8> {
     out
 }
 
-/// 一段字有几行：以换行结尾的，最后那一段空的不算；什么都没有的是 0 行。给人看的说法里用。
-pub(super) fn line_count(text: &str) -> usize {
-    if text.is_empty() {
-        return 0;
-    }
-    text.matches('\n').count() + usize::from(!text.ends_with('\n'))
-}
-
 #[cfg(test)]
 mod tests;

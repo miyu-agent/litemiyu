@@ -1,0 +1,1 @@
+Some files could not be restored. Changed: {changed}. Not changed: {unchanged}.

@@ -16,7 +16,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 
 use super::{Cancel, Conn, request};
-use crate::drivers::media::{Described, Image};
+use crate::drivers::media::{Described, Image, Missing};
 use crate::record::read::Kind;
 use crate::record::{self, Record};
 use crate::store::Session;
@@ -34,6 +34,8 @@ pub(crate) struct Sight {
     described: Described,
     /// 这一轮没看成的（这一轮不再试）。
     unseen: BTreeSet<String>,
+    /// 转述以前发现 blob 不在了的（FL-7）：不交给 `models.vision` 看，照文件已经不在的那一句发（`drivers/media.rs` 的 `omitted`）。
+    missing: Missing,
 }
 
 impl Conn {
@@ -44,6 +46,15 @@ impl Conn {
         }
         let sight = self.sight.borrow();
         (!sight.described.is_empty()).then(|| Arc::clone(&sight.described))
+    }
+
+    /// 编请求时用的转述时发现 blob 不在了的图：看得了图的、一张都没有的没有。
+    pub(super) fn missing(&self) -> Option<Missing> {
+        if self.sees {
+            return None;
+        }
+        let sight = self.sight.borrow();
+        (!sight.missing.is_empty()).then(|| Arc::clone(&sight.missing))
     }
 }
 
@@ -62,15 +73,20 @@ pub(super) fn look(s: &mut Session, conn: &Conn, cancel: &Cancel, fresh: bool) {
     if wanted.is_empty() {
         return;
     }
-    let vision = crate::setup::config(conn.paths())
-        .ok()
-        .flatten()
-        .and_then(|doc| doc.str(&["models", "vision"]).map(str::to_owned))
-        .and_then(|reference| crate::setup::model(conn.paths(), Some(&reference)).ok());
+    let vision = vision(conn.paths());
     let mut seen_any = false;
     for (image, said) in wanted {
         if cancel.is_cancelled() {
             break;
+        }
+        // blob 不在了的（FL-7）：不发转述的请求，记下来照文件已经不在的那一句发；这一轮不再查。
+        if vision.is_some() && crate::drivers::fitted::missing(&conn.media(true), &image) {
+            let mut sight = conn.sight.borrow_mut();
+            sight.unseen.insert(image.blob.clone());
+            if Arc::make_mut(&mut sight.missing).insert(image.blob.clone()) {
+                seen_any = true;
+            }
+            continue;
         }
         let text = vision
             .as_ref()
@@ -93,9 +109,23 @@ pub(super) fn look(s: &mut Session, conn: &Conn, cancel: &Cancel, fresh: bool) {
         }
     }
     if seen_any {
-        // 记过长度的那几条照占位算的：换成转述以后长度变了，长度缓存整份重算。
+        // 记过长度的那几条照占位算的：换成转述、文件已经不在的那一句以后长度变了，长度缓存整份重算。
         *conn.lens.borrow_mut() = Default::default();
     }
+}
+
+/// 配置里 `[models] vision` 点名的模型（配置里有这一家的）。
+fn vision(paths: &crate::setup::Paths) -> Option<crate::setup::Model> {
+    crate::setup::config(paths)
+        .ok()
+        .flatten()
+        .and_then(|doc| doc.str(&["models", "vision"]).map(str::to_owned))
+        .and_then(|reference| crate::setup::model(paths, Some(&reference)).ok())
+}
+
+/// 配了用得上的转述模型（[`vision`]，`setup/usable.rs` 说用得上的）：`view` 的说明照它算不算能看图（CT-7c，`prompt/view.rs`）。
+pub(super) fn ready(paths: &crate::setup::Paths) -> bool {
+    vision(paths).is_some_and(|model| model.unusable.is_none())
 }
 
 /// 这一次请求里还没转述过、这一轮也没看成过的图（同一张只算一次），各带人这一轮最近说的那一句。读到日志的末尾。

@@ -13,15 +13,12 @@ mod bottom_button;
 mod compaction_rows;
 mod diff_rows;
 mod done_row;
-mod drawer;
 pub(crate) mod effort_list;
 pub mod estimate;
+pub(crate) mod field;
 mod files_page;
 pub(crate) mod preset_list;
 pub use files_page::FilesFrame;
-mod jobs_panel;
-mod loop_tag;
-pub use drawer::PreviewLook;
 pub(crate) mod footer;
 mod foreign_rows;
 pub mod help;
@@ -29,6 +26,8 @@ pub mod hint_keys;
 mod history;
 mod home;
 mod input_box;
+mod jobs_panel;
+mod loop_tag;
 
 mod layout;
 pub mod live;
@@ -61,7 +60,6 @@ pub(crate) mod status_box;
 mod timeline;
 pub use timeline::{release_on_fold, tail_rows};
 // shell 集成借的几样（`app/inline.rs`）：抽屉排几行、画抽屉，输入框里的一行字。
-pub(crate) use drawer::{draw as draw_drawer, rows as drawer_rows};
 pub(crate) use input_box::styled_line;
 
 /// shell 集成（`shellhook/run/`）：开着的面板（`/model`、`/sessions` 这些）画成一块，`width` 宽、连边框最高 `most` 行；样子同全屏贴在输入框
@@ -172,43 +170,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     };
     let above_lines = above::lines(app, above_width);
     let above_rows = u16::try_from(above_lines.len()).unwrap_or(u16::MAX);
-    // 框里占几行：抽屉开着时是抽屉的行数，连边框最高半屏；带文字画的放得下整张为止，屏幕顶上留几行
-    // （`tui.md`「确认和提问的抽屉」第 2 条）。
-    // 抽屉的字用到才取：取了就要读整份界面上的字（`Config::text`），首页、没开抽屉时不读。
-    let texts = || &app.config.text().drawer;
-    // 抽屉跟着正文滚（「确认和提问的抽屉」第 4a 条，`body_view/slide.rs`）：往上滚先往下滑 `slid` 行，整个滑出去了、正文
-    // 翻上去了（没在跟着最新的）就让开，正文用满它的位置。
-    let slide = app.screen.view.slide;
-    let aside = !home
-        && app.talk.drawers.current.is_some()
-        && (app.screen.view.top.is_some() || slide.away());
-    let slid = if home || aside { 0 } else { slide.by };
-    // 这一帧抽屉排出来几行（照框里的字宽算，排的时候才知道）。
-    let drawer_rows = std::cell::Cell::new(None);
-    let open_drawer = app.talk.drawers.current.as_ref().filter(|_| !aside);
-    let half = (main.height / 2).saturating_sub(2).max(3);
-    // 抽屉开着时框下面那一行、运行状态行和排队的消息让给它，让出几行就多几行（Miyu `7a177fd5`，`layout.rs`）。往上滚、抽屉整个
-    // 滑出去让开了（`aside`）也照抽屉开着办：原来照「画不画抽屉」定，滚上去以后底栏、运行状态行又画了出来、点得动（DR-1，
-    // 2026-12-07 项目主人：「是我向上滚，就又会出现footer」）。
-    let gives = app.talk.drawers.open() && !home;
-    let preview = open_drawer.is_some_and(|d| d.has_preview());
-    let keep = app.config.layout.drawer_keep_rows;
-    let drawer_max =
-        layout::drawer_max((main.height, half, keep), preview, (gives, running, count));
-    let box_rows = |w: u16| match open_drawer {
-        _ if aside => 0,
-        Some(d) => {
-            let rows =
-                drawer_box_rows(d, texts(), &app.config.layout.drawer_preview, w, drawer_max);
-            drawer_rows.set(Some(rows));
-            // 滑下去的那几行：框照少占这么多行排，上面几块跟着往下挪（下边不画，见下面）。
-            rows.saturating_sub(slid).max(1)
-        }
-        None => app.typing.input.rows(w),
-    };
-    // 抽屉这一页的预览比输入框宽：抽屉跟着放宽（最多整栏），选项往左让（2026-10-23 项目主人照 Claude Code，`drawer/preview.rs`）。
-    let widened = open_drawer.and_then(|d| widen(d, texts(), &app.config.layout, main.width));
-    let layout_used = widened.as_ref().unwrap_or(&app.config.layout);
+    // 框里占几行：输入的字的行数。
+    let box_rows = |w: u16| app.typing.input.rows(w);
+    let layout_used = &app.config.layout;
     // 子代理状态行（`agents.rs`）：没有列着的子代理不占行；有的底栏往上让这么多行（同 Miyu）。首页没有子代理。
     let agent_rows = if home {
         0
@@ -232,7 +196,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 menu_rows,
                 (running, count),
                 above_rows,
-                gives,
             )
         }
     };
@@ -294,20 +257,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         areas.agent_block =
             layout::agents_area(areas.footer, agent_rows, layout_used).intersection(main);
     }
-    // 记下抽屉几行，滚的时候照它滑；没开抽屉的回原位。滑着的：框的下边不画，放字的那一块往下多一行（`input_box.rs`）。
-    match (
-        app.talk.drawers.current.is_some() && !home,
-        drawer_rows.get(),
-    ) {
-        (true, Some(rows)) => app.screen.view.drawer(rows),
-        (false, _) => app.screen.view.drawer(0),
-        (true, None) => {}
-    }
-    if slid > 0 && drawer_rows.get().is_some() {
-        areas.slid = slid;
-        areas.text.height =
-            (areas.text.height + 1).min(areas.frame.bottom().saturating_sub(areas.text.y));
-    }
     if pad {
         areas.menu_text = panel::padded(areas.menu_text);
     }
@@ -329,18 +278,14 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             sidebar::clear(screen);
         }
     }
-    if !aside {
-        let facts = input_box::Facts::of(&app.seen(), home);
-        let drawer = app.talk.drawers.current.as_mut();
-        input_box::draw_box(
-            frame,
-            areas,
-            (&app.config, facts),
-            &mut app.typing.input,
-            drawer,
-            &mut app.screen,
-        );
-    }
+    let facts = input_box::Facts::of(&app.seen(), home);
+    input_box::draw_box(
+        frame,
+        areas,
+        (&app.config, facts),
+        &mut app.typing.input,
+        &mut app.screen,
+    );
     // 上面那一块、运行状态行、排队的消息先画：输入框上面的框是覆盖层，开着时盖在它们上面（「斜杠命令列表」第 1 条）。
     frame.render_widget(ratatui::widgets::Paragraph::new(above_lines), areas.above);
     live::pulse_row(frame, areas.pulse, app);
@@ -438,41 +383,6 @@ fn files_frame(frame: &mut Frame, app: &mut App) {
     if let Some(page) = &seen.boxes.files_page {
         files_page::draw(frame, page, &seen, &mut screen.files_page);
     }
-}
-
-/// 抽屉这一帧排几行（`drawer.rs`）。
-#[inline(never)]
-fn drawer_box_rows(
-    d: &crate::drawer::Drawer,
-    texts: &crate::drawer::Texts,
-    preview: &PreviewLook,
-    w: u16,
-    most: u16,
-) -> u16 {
-    drawer::rows(d, texts, preview, w, most)
-}
-
-/// 抽屉这一页的预览比输入框宽：抽屉跟着放宽（最多整栏），选项往左让（2026-10-23 项目主人照 Claude Code，`drawer/preview.rs`）。
-#[inline(never)]
-fn widen(
-    d: &crate::drawer::Drawer,
-    texts: &crate::drawer::Texts,
-    base: &crate::config::Layout,
-    main_width: u16,
-) -> Option<crate::config::Layout> {
-    let chrome =
-        layout::box_width(main_width, base).saturating_sub(layout::text_width(main_width, base));
-    let most = main_width.saturating_sub(chrome);
-    let want = drawer::preview_wanted(d, texts, &base.drawer_preview, most)?;
-    if want <= layout::text_width(main_width, base) {
-        return None;
-    }
-    let mut wide = base.clone();
-    let box_w = u32::from(want.min(most) + chrome);
-    wide.width_percent = u16::try_from((box_w * 100).div_ceil(u32::from(main_width.max(1))))
-        .unwrap_or(100)
-        .min(100);
-    Some(wide)
 }
 
 /// 循环的下一次（`loop_tag.rs`）。

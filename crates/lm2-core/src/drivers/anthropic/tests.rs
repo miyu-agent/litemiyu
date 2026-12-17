@@ -2,7 +2,7 @@
 //! （`docs/designs/samples/drivers/anthropic/`）逐字节比。每一次都另拿只数字节的写一遍核对长度（[`encode`]）。
 
 use super::testing::{
-    Lines, Owned, PNG, READ_TOOL, blob_dir, encode, lines, media, reply, with_images,
+    Lines, Owned, PNG, READ_TOOL, blob_dir, bound_to, encode, lines, media, reply, with_images,
 };
 use crate::drivers::media::{self, Image, put_blob};
 use crate::drivers::{Driver, Frame, Media};
@@ -21,6 +21,8 @@ fn frame<'a>(system: &'a str, tools: Option<&'a str>) -> Frame<'a> {
         max_output: None,
         temperature: None,
         thinks: false,
+        stale_upto: None,
+        drop_thinking: false,
     }
 }
 
@@ -155,10 +157,11 @@ fn neighbours_with_the_same_role_are_merged_and_empty_messages_are_left_out() {
 /// 旧测试 `thinking` 那一份：两块带签名的思考（一块字是空的）、一块加密的、一块断了没签名的，然后正文。
 const THINKING: &str = r#"{"family":"anthropic","blocks":[{"reasoning":12,"signature":"sig-A"},{"reasoning":0,"signature":"sig-B"},{"redacted":"ENCRYPTED"},{"reasoning":12},{"text":9}]}"#;
 
+/// 回答记着「You are Miyu.」、没有工具那一份的指纹（CT-7a1：同这几条测试发的，思考块照旧回传）。
 fn thought(reply: &crate::openai::Reply) -> Lines {
     lines(vec![
         user("想一想", None),
-        assistant(reply, "m"),
+        bound_to(assistant(reply, "m"), &frame("You are Miyu.", None)),
         user("接着", None),
     ])
 }
@@ -210,7 +213,10 @@ fn a_decoded_reply_goes_back_as_it_came() {
     let Ok(answer) = got else { panic!("读得完") };
     let mut items = lines(vec![
         user("看看目录", None),
-        assistant(&answer, "m"),
+        bound_to(
+            assistant(&answer, "m"),
+            &frame("You are Miyu.", Some(READ_TOOL)),
+        ),
         tool("toolu_01ABC", "read", true, "a\nb"),
     ]);
     let body = wire(&frame("You are Miyu.", Some(READ_TOOL)), &mut items);
@@ -242,19 +248,23 @@ fn effort_is_written_at_the_end() {
     );
 }
 
-fn tool_loop() -> Lines {
+/// 回答记着 `bound` 的指纹（CT-7a1：同发的那一份，思考块照旧回传）。
+fn tool_loop(bound: &Frame<'_>) -> Lines {
     lines(vec![
         user("示范：读文件", None),
         said("示范：好的"),
         user("读 a.txt", Some("<fact>now</fact>\n")),
-        assistant(
-            &reply(
-                "",
-                "先读",
-                &[("toolu_1", "read", r#"{"path":"a.txt"}"#)],
-                r#"{"family":"anthropic","blocks":[{"reasoning":6,"signature":"sig-1"},{"call":0}]}"#,
+        bound_to(
+            assistant(
+                &reply(
+                    "",
+                    "先读",
+                    &[("toolu_1", "read", r#"{"path":"a.txt"}"#)],
+                    r#"{"family":"anthropic","blocks":[{"reasoning":6,"signature":"sig-1"},{"call":0}]}"#,
+                ),
+                "m",
             ),
-            "m",
+            bound,
         ),
         tool("toolu_1", "read", true, "A"),
     ])
@@ -266,7 +276,7 @@ fn without_a_system_prompt_the_first_mark_goes_on_the_last_tool() {
     f.system = None;
     let messages = r#""messages":[{"role":"user","content":[{"type":"text","text":"示范：读文件"}]},{"role":"assistant","content":[{"type":"text","text":"示范：好的"}]},{"role":"user","content":[{"type":"text","text":"<fact>now</fact>\n"},{"type":"text","text":"读 a.txt","cache_control":{"type":"ephemeral"}}]},{"role":"assistant","content":[{"type":"thinking","thinking":"先读","signature":"sig-1"},{"type":"tool_use","id":"toolu_1","name":"read","input":{"path":"a.txt"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"text","text":"A"}],"cache_control":{"type":"ephemeral"}}]}],"stream":true}"#;
     assert_eq!(
-        wire(&f, &mut tool_loop()),
+        wire(&f, &mut tool_loop(&f)),
         format!(
             "{}{messages}",
             r#"{"model":"claude-opus-5","max_tokens":8192,"tools":[{"name":"read","description":"Read a text file.","input_schema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]},"cache_control":{"type":"ephemeral"}}],"#
@@ -274,7 +284,7 @@ fn without_a_system_prompt_the_first_mark_goes_on_the_last_tool() {
     );
     // 工具也没有：只剩消息里的两处。
     f.tools = None;
-    let body = wire(&f, &mut tool_loop());
+    let body = wire(&f, &mut tool_loop(&f));
     assert!(body.ends_with(messages), "{body}");
     assert_eq!(body.matches("cache_control").count(), 2);
 }
@@ -284,7 +294,10 @@ fn a_thinking_block_is_never_marked_the_mark_walks_back() {
     let last = |kept: &str, text: &str| {
         let mut items = lines(vec![
             user("问", None),
-            assistant(&reply(text, "想", &[], kept), "m"),
+            bound_to(
+                assistant(&reply(text, "想", &[], kept), "m"),
+                &frame("s", None),
+            ),
         ]);
         wire(&frame("s", None), &mut items)
     };

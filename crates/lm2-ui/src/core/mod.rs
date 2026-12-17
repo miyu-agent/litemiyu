@@ -6,10 +6,6 @@
 //! 收命令，会话线程跑回合，回合交出的事直接变成推送；块二接上了会话的进出（列会话、打开旧会话、读回）。块三到块五的命令还回
 //! 「还没有接上」。
 
-// 块三到块五、阶段 3 的命令和推送（压缩、后台任务……）缝下面还没人读、没人造（死代码的警告）：
-// 那几块接上以后去掉这一行。
-#![allow(dead_code)]
-
 mod engine;
 mod kinds;
 mod limits;
@@ -38,9 +34,6 @@ pub(crate) use engine::replay_lines;
 /// 界面要引擎做的事。
 #[derive(Debug)]
 pub enum Command {
-    /// 现在就开会话，不等第一句话（`litemiyu acp` 的 `session/new`：编辑器要先拿到会话编号）。开好了交 [`Update::Ready`]，
-    /// 开不成交 [`Update::Failed`]。已经开着的不办。
-    Begin,
     /// 说一句话。还没开会话的先开一个。
     Send {
         /// 说的字。
@@ -168,13 +161,12 @@ pub enum Command {
         upto: u64,
         /// 界面的字。
         texts: std::sync::Arc<crate::config::Texts>,
+        /// 会话的工作目录（CT-9d，`Transcript::workdir`）：在 shell 里 `cd` 了以后经命令改的文件照它写路径，同正文。
+        workdir: Option<std::path::PathBuf>,
     },
     /// 切进主会话派的子会话看它（Miyu「切进子会话」）：它的整个编号；`None` 是退回主会话。切进去以后说话、`!` 跑命令、
     /// 打断、撤回、压缩、清空都交给它。
     View(Option<String>),
-    /// 这一次运行里没人能确认、能回答（`litemiyu ask`）：开着的、以后开的会话和它们派的子会话
-    /// 要问人的当场拒、提问当场跳过。快照、请求照旧，同全屏。
-    Unattended,
     /// 换会话的模型（`litemiyu ask --model`，内核的 `Configure`）：模型 `<供应商>/<模型>` 或 `@池`，调的一方照配置查过。还没开会话
     /// 的先开一个；下一个回合起用它，以后都用它。
     Configure(String),
@@ -188,10 +180,12 @@ pub enum Command {
     /// 重做最后一轮（`/redo`、`/edit`，内核的 `Redo`）：`text` 是改过的那句（粘贴块换回了原文），`None` 原样重来。被拒的
     /// 照「没发出去」报（[`Update::Unsent`]），界面把先藏的那一轮显示回来、编辑的字放回输入框。
     Redo {
-        /// 改过的那句；`None` 是原样。
+        /// 改过的那句；`None` 是原样（原来那几句附的图、收成块的粘贴照日志里记的再带上，RI-1）。
         text: Option<String>,
-        /// 改过的那句附的图片（LM-28）；`None` 是附件照原来的，空的是不要附件。
-        images: Option<Vec<crate::compat::session::Attach>>,
+        /// 改过的那句附的图（编辑时删掉了的不在里面），同 [`Command::Send`]；`text` 是 `None` 的不看。
+        images: Vec<crate::compat::session::Attach>,
+        /// 改过的那句里收成块的粘贴，同 [`Command::Send`]；`text` 是 `None` 的不看。
+        pasted: Vec<(usize, usize, String)>,
     },
     /// 给正在说话的会话起名（`/rename`，内核的 `SetMeta`）。没有会话的不办。
     Title(String),
@@ -210,28 +204,17 @@ pub enum Command {
     /// [`Update::DefaultWritten`]。
     ChatDefault(String),
     /// 把这一档记成模型 `reference` 默认的思考程度（配置里这个模型的 `effort`，`/effort` 里回车选的，PK-1）：写完交
-    /// [`Update::DefaultWritten`]。
+    /// [`Update::DefaultWritten`]。`None`（「默认」那一行上回车，CT-9c）删掉配置里的那一项，交给供应商自己的默认。
     EffortDefault {
         /// 哪个模型（`供应商/模型`）。
         reference: String,
-        /// 哪一档。
-        level: String,
+        /// 哪一档；`None` 删掉那一项。
+        level: Option<String>,
     },
     /// 列一个模型有哪几档思考程度（`/effort`）：`None` 照默认的聊天模型；交回 [`Update::Efforts`]。
     Efforts(Option<String>),
     /// 换这个会话的思考程度（`/effort`，内核的 `SetEffort`）：`None` 回到跟着配置。还没开会话的记着，开了再交。
     Effort(Option<String>),
-    /// 回答一次确认或提问：问的会话、调用编号、答的什么。
-    Answer {
-        /// 问的那个会话的整个编号：主会话的，或者它派的子会话的（抽屉的 `owner`）。
-        session: String,
-        /// 调用编号。
-        call: String,
-        /// 答的什么。
-        answer: crate::compat::event::Answer,
-        /// 回答里贴的图（2026-11-28）：提问的一道一组、照题的先后，确认的一组（「不允许」的理由里的）；没贴的是空的。
-        images: Vec<Vec<crate::compat::session::Attach>>,
-    },
 }
 
 /// 引擎那一头交给界面的办法：交回假的是界面不收了（在退出）。

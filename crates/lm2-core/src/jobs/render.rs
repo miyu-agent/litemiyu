@@ -138,7 +138,7 @@ pub(crate) fn command_block(job: &str, title: &str, how: &Ended) -> String {
         }
     }
     if let Some((tail, chars)) = tail {
-        let shown = tail.chars().count() as u64;
+        let shown = how.shown.unwrap_or_else(|| tail.chars().count() as u64);
         if shown == chars {
             block.push_str(job_text!("command-tail.txt"));
         } else {
@@ -180,7 +180,8 @@ fn record(build: &mut dyn FnMut(&mut Writer<'_>) -> std::io::Result<()>) -> Vec<
 
 /// 后台命令结束写进日志的那一条。派它的那一轮撤掉了的（`hidden`）记成 `job`：不是一句话，拼请求时不带（同旧程序「派它的那一轮
 /// 撤掉了的不渲染」），界面照样画。
-pub(crate) fn report(job: &str, title: &str, how: &Ended, hidden: bool) -> Vec<u8> {
+/// `wakes` 是这一条叫不叫醒她（[`Why::wakes`]，另有只派了一个子代理的命令不叫醒，CT-9j）：不叫醒的记 `quiet`。
+pub(crate) fn report(job: &str, title: &str, how: &Ended, hidden: bool, wakes: bool) -> Vec<u8> {
     let text = command_block(job, title, how);
     record(&mut |w| {
         w.begin_object()?;
@@ -200,7 +201,7 @@ pub(crate) fn report(job: &str, title: &str, how: &Ended, hidden: bool) -> Vec<u
         }
         w.key("ms")?;
         w.u64(how.took.as_millis() as u64)?;
-        if !how.why.wakes() {
+        if !wakes {
             w.key("quiet")?;
             w.bool(true)?;
         }

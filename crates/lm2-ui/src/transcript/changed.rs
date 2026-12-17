@@ -1,5 +1,6 @@
 //! 这个会话改过的文件的小账（侧边栏「文件修改」、`/files` 那一页，照 Miyu 终端 `changes.rs`；2026-11-20 项目主人）：编辑、
-//! 写入成了的那几步按文件归在一起，先改的在前，记加了几行、删了几行。命令行改的不算；没成的（出错、被拒、打断）不算；
+//! 写入成了的那几步按文件归在一起，先改的在前，记加了几行、删了几行。外层 `shell` 里经命令 `apply_patch` 改的照拆出来的一个文件
+//! 一步算（CT-5，`inner.rs`）；别的命令改的、人用 `!` 打的命令里改的不算；没成的（出错、被拒、打断）不算；
 //! 撤销掉的那几轮不算，恢复了又算回来。
 //!
 //! 和 Miyu 不一样的：Miyu 每一帧照整份正文里的步骤现数，LiteMiyu 的正文只留几屏（`pieces.rs`），放掉的段里的步骤界面这头
@@ -27,6 +28,8 @@ struct Mark {
     added: u32,
     /// 删了几行。
     removed: u32,
+    /// 这一笔最后把文件删掉了（`apply_patch` 的 `*** Delete File`，CT-9c）。
+    deleted: bool,
 }
 
 /// 记着的账。
@@ -49,6 +52,8 @@ pub struct Changed<'a> {
     pub added: u32,
     /// 一共删了几行。
     pub removed: u32,
+    /// 最后一次改它是删掉（侧边栏写「已删除」，CT-9c）；删了以后又新建的不算。
+    pub deleted: bool,
 }
 
 impl Transcript {
@@ -71,20 +76,64 @@ impl Transcript {
         let (Some(turn), Some(step)) = (entry.turn, step) else {
             return;
         };
-        let StepKind::Tool { name, parsed, .. } = &step.kind else {
-            return;
-        };
-        if !EDIT_TOOLS.contains(&name.as_str()) {
+        let piece = entry.piece;
+        if let Some(edit) = edited(step) {
+            self.changes.mark(turn, piece, &edit);
+        }
+    }
+
+    /// 外层那一步（第 `i` 条，`at`）里的第 `k` 个内层调用（CT-5：`apply_patch` 拆出来的一个文件一步）有了结果，记一笔。
+    pub(super) fn note_inner_change(&mut self, i: usize, at: Option<(usize, usize)>, k: usize) {
+        if self.changes.off {
             return;
         }
-        let Some(path) = parsed["file_path"].as_str().filter(|p| !p.is_empty()) else {
+        let Some(entry) = self.entries.get(i) else {
             return;
         };
-        let Some((added, removed)) = crate::diff::counts(parsed) else {
+        let outer = at.and_then(|(_, j)| entry.segment.as_ref()?.steps.get(j));
+        let (Some(turn), Some(step)) = (entry.turn, outer.and_then(|o| o.inner.get(k))) else {
             return;
         };
         let piece = entry.piece;
-        let changes = &mut self.changes;
+        if let Some(edit) = edited(step) {
+            self.changes.mark(turn, piece, &edit);
+        }
+    }
+}
+
+/// 一步改动：路径、加了几行、删了几行、是不是把文件删掉了。
+struct Edited {
+    path: String,
+    added: usize,
+    removed: usize,
+    deleted: bool,
+}
+
+/// 一步是编辑、写入的：改的路径、加了几行、删了几行（照参数比），是不是把文件删掉了（`apply_patch` 拆出来的一步，`op` 是
+/// `delete`，`inner.rs`）。
+fn edited(step: &super::Step) -> Option<Edited> {
+    let StepKind::Tool { name, parsed, .. } = &step.kind else {
+        return None;
+    };
+    if !EDIT_TOOLS.contains(&name.as_str()) {
+        return None;
+    }
+    let path = parsed["file_path"].as_str().filter(|p| !p.is_empty())?;
+    let (added, removed) = crate::diff::counts(parsed)?;
+    Some(Edited {
+        path: path.to_owned(),
+        added,
+        removed,
+        deleted: step.arg(super::inner::OP) == Some("delete"),
+    })
+}
+
+impl Changes {
+    /// 记一笔：第 `turn` 轮、第 `piece` 段改了 `path`。
+    fn mark(&mut self, turn: u64, piece: u32, edit: &Edited) {
+        let changes = self;
+        let path = edit.path.as_str();
+        let deleted = edit.deleted;
         let file = match changes.paths.iter().position(|p| &**p == path) {
             Some(at) => at,
             None => {
@@ -93,7 +142,7 @@ impl Transcript {
             }
         };
         let file = u32::try_from(file).unwrap_or(u32::MAX);
-        let (added, removed) = (clamp(added), clamp(removed));
+        let (added, removed) = (clamp(edit.added), clamp(edit.removed));
         // 同一轮里又改了同一个文件：并进那一笔（一轮的几笔挨在末尾）。
         let same = changes
             .marks
@@ -105,6 +154,7 @@ impl Transcript {
             Some(mark) => {
                 mark.added = mark.added.saturating_add(added);
                 mark.removed = mark.removed.saturating_add(removed);
+                mark.deleted = deleted;
             }
             None => changes.marks.push(Mark {
                 turn,
@@ -112,10 +162,13 @@ impl Transcript {
                 piece,
                 added,
                 removed,
+                deleted,
             }),
         }
     }
+}
 
+impl Transcript {
     /// 这个会话改过的文件，照头一次改的先后（撤销掉的那几轮不算）。
     pub fn changed(&self) -> Vec<Changed<'_>> {
         let changes = &self.changes;
@@ -132,11 +185,13 @@ impl Transcript {
                     path,
                     added: 0,
                     removed: 0,
+                    deleted: false,
                 });
                 out.len() - 1
             });
             out[at].added = out[at].added.saturating_add(mark.added);
             out[at].removed = out[at].removed.saturating_add(mark.removed);
+            out[at].deleted = mark.deleted;
         }
         out
     }
@@ -167,7 +222,12 @@ pub fn steps_of<'a>(
 ) -> impl Iterator<Item = (u64, &'a crate::json::Value)> {
     entries.iter().flat_map(move |entry| {
         let steps = entry.segment.as_ref().map(|s| s.steps.as_slice());
-        steps.unwrap_or_default().iter().filter_map(move |step| {
+        // 外层 `shell` 里经通道改的（CT-5，`apply_patch` 拆出来的一个文件一步）排在那一步后面。
+        let all = steps
+            .unwrap_or_default()
+            .iter()
+            .flat_map(|step| std::iter::once(step).chain(step.inner.iter()));
+        all.filter_map(move |step| {
             let StepKind::Tool {
                 name,
                 parsed,
@@ -198,8 +258,6 @@ pub struct Found {
     pub diff: crate::diff::Diff,
 }
 
-// 缝下面（旧 `core/engine/readback.rs`）用的：阶段 2 块二、块三接上读回、文件修改时用，现在没人用。
-#[allow(dead_code)]
 /// 从日志里找改过一个文件的那几步（「文件修改」那一页，`app/files_page.rs`）：放掉的段里的步骤界面这头没有了，引擎在读完
 /// 就退的线程里把那一截日志补发一遍交给这里，办进一份草稿正文（同 [`super::Gather`]），一段办完就收走那一段里改这个文件的
 /// 几步、当场比出差异、放掉它的条目，草稿里只留在办的那一段。
@@ -213,7 +271,6 @@ pub struct Lookup {
     found: Vec<Found>,
 }
 
-#[allow(dead_code)]
 impl Lookup {
     /// 找改过 `path` 的；草稿里的旁白照 `texts` 写（同界面）。
     pub fn new(texts: std::sync::Arc<crate::config::Texts>, path: String) -> Lookup {
@@ -224,6 +281,12 @@ impl Lookup {
             done: 0,
             found: Vec::new(),
         }
+    }
+
+    /// 会话的工作目录（CT-9d，同 [`Transcript::workdir`]）：经命令改的文件照它写路径，和正文里记的一样。
+    pub fn within(mut self, workdir: Option<std::path::PathBuf>) -> Lookup {
+        self.draft.workdir = workdir;
+        self
     }
 
     /// 办一条推送：开了新的一段，前面办完的收走、放掉条目。

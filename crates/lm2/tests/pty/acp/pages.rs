@@ -36,6 +36,12 @@ fn made(home: &Home) -> (String, Vec<u64>) {
     let text = std::fs::read_to_string(&path).expect("读得了日志");
     let base = text.lines().count() as u64;
     let usage = r#""usage":{"input":100,"output":10},"model":"fake/m1""#;
+    // 那张图的 blob 真的存着（FL-7 以前写的是不存在的 `0000`：模型看得了图时请求要编它）。
+    let blob = lm2_core::drivers::media::put_blob(
+        &home.data.join("data").join("blobs"),
+        &crate::attach::png(0),
+    )
+    .expect("存得下");
     let lines = [
         r#"{"k":"user","text":"第一句：看看 notes.txt"}"#.to_owned(),
         format!(
@@ -56,8 +62,9 @@ fn made(home: &Home) -> (String, Vec<u64>) {
         r#"{"k":"end","reason":"completed"}"#.to_owned(),
         r#"{"k":"user","text":"$ ls\na\nb","shell":"ls","exit":0,"output":"a\nb"}"#.to_owned(),
         r#"{"k":"end","reason":"completed"}"#.to_owned(),
-        r#"{"k":"user","text":"","images":[{"blob":"0000","type":"image/png","path":"/nowhere/图.png"}]}"#
-            .to_owned(),
+        format!(
+            r#"{{"k":"user","text":"","images":[{{"blob":"{blob}","type":"image/png","path":"/nowhere/图.png"}}]}}"#
+        ),
         format!(r#"{{"k":"assistant","text":"这是一张图。",{usage}}}"#),
         r#"{"k":"end","reason":"completed"}"#.to_owned(),
         r#"{"k":"user","text":"<subagent-ended job=\"j1\">查完了✅</subagent-ended>","job":"j1","report":"done","agent":true,"session":"子会话"}"#

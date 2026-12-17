@@ -26,6 +26,7 @@ LiteMiyu 的配置保存在一个文件里：`~/.config/litemiyu/config.toml`。
 | `供应商和模型` | 供应商、默认模型，见[模型和供应商](models.md) |
 | `提示词` | AI 提示词、用户提示词（用户身份），见[提示词、用户身份和记忆](memory.md) |
 | `预设` | 新建、编辑、删除预设，见[预设](presets.md)。默认预设在 `通用` 页设置 |
+| `工具` | 随程序安装的工具的开关，现在只有 `联网`（`web`）。装了 `web` 才有这一页，见[工具和权限](tools.md#随程序安装的工具web) |
 | `MCP` | MCP 服务的状态、开关。配置了 MCP 服务才有这一页，见[技能和 MCP](skills-mcp.md) |
 | `技能` | 技能的说明、开关 |
 
@@ -88,7 +89,7 @@ LiteMiyu 没有可以切换的主题。界面的颜色是根据终端的前景�
 
 | 界面上的名字 | 键 | 说明 |
 |---|---|---|
-| `提示词` | （单独的文件 `prompt.md`） | 每个会话开头交给 AI 的一段话，内置的是空的。按 `Enter` 在大窗口里修改，`d` 恢复成内置的，见[提示词、用户身份和记忆](memory.md#提示词) |
+| `提示词` | （单独的文件 `prompt.md`） | 每个会话开头交给 AI 的一段话，内置的是空的；第一次启动的引导会写好一句 `You are a helpful software engineer.`。按 `Enter` 在大窗口里修改，`d` 恢复成内置的，见[提示词、用户身份和记忆](memory.md#提示词) |
 | `用户名称` | `profile.name` | AI 平时对你的称呼，最多 64 个字符 |
 | `期望回复语言` | `profile.preferred_reply_language` | AI 默认使用哪种语言回复，最多 64 个字符。不设时不告诉 AI |
 | `具体描述` | `profile.about` | 你想让 AI 了解的关于你的信息，可以写几行，最多 2000 个字符 |
@@ -133,6 +134,7 @@ chat = "deepseek/deepseek-chat"
 | `key` | 密钥的引用：`{ secret = "名字" }` 指向 `secrets.toml` 里的一行，`{ env = "变量名" }` 从环境变量读取。没有填写时请求不带认证。用 `{ env = … }` 引用的环境变量不会传给 AI 运行的命令，AI 无法从命令里读到它 |
 | `catalog` | 这家对应模型目录里的哪一家。例如一个只转发 DeepSeek 的中转站可以写 `catalog = "deepseek"`，这样模型的窗口和价格就按照 DeepSeek 的来计算 |
 | `local` | 是不是本机运行的模型服务（价格按 0 计算）。没有填写时按地址判断：地址在本机就是 |
+| `headers` | 另外发送的请求头，例如中转站要求的头，见[另配的请求头](#另配的请求头)。只能在文件里写 |
 
 每个模型一张 `[providers.<ID>.models.<模型名>]` 表，都是可选的，用来补充或者覆盖模型目录里的资料：
 
@@ -143,7 +145,7 @@ chat = "deepseek/deepseek-chat"
 | `inputs` | 能接收的输入，例如 `["text", "image"]`。可以写 `text`、`image`、`pdf`、`audio`、`video` |
 | `effort` | 默认的思考程度，必须是这个模型有的一档 |
 | `temperature` | 温度，0 到 2。没有填写时不发送 |
-| `reasoning` | 这个模型有哪几档思考程度，例如 `["low", "medium", "high"]`。只能在文件里写 |
+| `reasoning` | 这个模型有哪几档思考程度，例如 `["low", "medium", "high"]`。只能在文件里写。没有填写时使用模型目录里的档位；目录里也没有、而你填写了 `effort` 时，按接口的常见档位处理：DeepSeek 的模型（模型名里有 `deepseek`，或者供应商是 DeepSeek 官方）是 `high`、`max`，Anthropic 的接口是 `low`、`medium`、`high`、`max`，两种 OpenAI 的接口是 `low`、`medium`、`high`；能关闭思考的供应商（Anthropic 的接口、DeepSeek 官方）前面多一档 `off`。`effort` 不在这几档里时按未设置处理 |
 | `catalog` | 这个模型对应模型目录里的哪一个，写成 `供应商/模型`。只能在文件里写 |
 | `added` | 这个模型是你自己添加的（配置界面里按 `n` 添加时自动写上）。写了 `true` 的模型即使不在供应商的模型列表里也会列出，见[模型](models.md) |
 
@@ -154,6 +156,42 @@ chat = "deepseek/deepseek-chat"
 | `chat` | 新会话使用的模型，写成 `供应商/模型`，也可以写模型分级的一档，例如 `@normal` |
 | `vision` | 多模态模型：对话模型不支持多模态时，由它提供多模态能力。可以不写 |
 | `flagship`、`normal`、`lite` | 模型分级的三档（`@旗舰`、`@普通`、`@轻量`），每一档写一个模型，写成 `供应商/模型`。都可以不写。见[模型分级](models.md#模型分级) |
+
+#### 另配的请求头
+
+有的中转站要求请求带上特定的头，例如它自己的令牌，或者靠头来知道这一次请求的模型和上下文窗口。这时可以在供应商的表里写 `headers`，每一条写成「名字: 值」：
+
+```toml
+[providers.relay]
+base_url = "https://relay.example.com/v1"
+key = { secret = "relay" }
+headers = [
+  "X-Relay-Token: {secret:relay-token}",
+  "X-Model: {model}",
+  "X-Context-Window: {context_window}",
+  "X-Max-Output: {max_output}",
+]
+```
+
+值里可以写下面这些占位，发送请求时换成实际的值：
+
+| 占位 | 换成 |
+|---|---|
+| `{model}` | 这一次请求的模型名，也就是请求里 `model` 写的那一个 |
+| `{context_window}` | 这个模型的上下文窗口，单位 token |
+| `{max_output}` | 这一次请求的最大输出，单位 token。请求里写了输出上限时用它，没有写时用模型的最大输出 |
+| `{session_digest}` | 根据会话算出的一串字符，同一个会话总是同一个值 |
+| `{secret:名字}` | `secrets.toml` 里这个名字的那一行 |
+| `{env:变量名}` | 这个环境变量的值 |
+
+使用方法如下：
+
+- 令牌请写成 `{secret:名字}` 或 `{env:变量名}`，这样配置文件里不会出现令牌。它们和 `key` 一样，在找不到这个密钥、环境变量没有设置或者是空的时候，这个供应商就用不上，发话时会提示没有可用的模型。用 `{env:…}` 引用的环境变量也不会传给 AI 运行的命令。
+- 如果这一次不知道上下文窗口或者最大输出（配置里没写，模型目录里也没有），用到它的那一条头就不发送，其他的头照常发送。
+- 没有用到 `{model}`、`{context_window}`、`{max_output}` 的头，发给这个供应商的所有请求都会带上，包括获取模型列表和测试连接。用到它们的头只在对话的请求里发送，获取模型列表和测试连接时不发送。
+- 同一个名字（不区分大小写）只发送一条，写在这里的那一条代替 LiteMiyu 自带的同名的头，例如 `User-Agent`。`Host`、`Content-Length`、`Transfer-Encoding`、`Connection`、`Content-Type`、`Accept` 由 LiteMiyu 自己写，不能在这里写。
+- 每一条最多 8192 个字符。只要有一条写得不对（不是「名字: 值」、写了不能写的头、写了上表以外的占位），整个 `headers` 都不生效，第一次发话以后输入框上方会提示 `以下内容无效，已忽略：配置项 providers.<ID>.headers`，`/config` 主菜单的最下面也会列出它。
+- 设置界面不显示 `headers`，在设置界面里修改这个供应商的其他项时，这一行保持原样。
 
 #### 模型的价格
 
@@ -187,12 +225,13 @@ every = "24h"                          # 多久更新一次，范围 1 小时到
 
 MCP 服务写在 `[mcp.<名字>]` 表里，写法见[技能和 MCP](skills-mcp.md#添加-mcp-服务)。
 
-技能和 MCP 服务的开关在 `[features]` 表里。没有写的都是开着的：
+技能、MCP 服务和随程序安装的工具的开关在 `[features]` 表里。没有写的都是开着的：
 
 ```toml
 [features]
 skill-commit-message = false    # 关掉名叫 commit-message 的技能
 mcp-echo = false                # 关掉名叫 echo 的 MCP 服务
+web = false                     # 关掉随程序安装的工具 web（联网）
 ```
 
 ## 配置写错了会怎样

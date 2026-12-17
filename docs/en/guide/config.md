@@ -26,6 +26,7 @@ The main menu has these pages:
 | `Providers & models` | Providers and default models; see [Models and providers](models.md) |
 | `Prompts` | AI prompt and user prompt (your profile); see [Prompt, profile and memory](memory.md) |
 | `Presets` | Create, edit and delete presets; see [Presets](presets.md). The default preset is set on the `General` page |
+| `Tools` | Switches for the tools installed with LiteMiyu; for now only `Web` (`web`). Present only when `web` is installed; see [Tools and permissions](tools.md#the-bundled-tool-web) |
 | `MCP` | MCP server status and switches. Present only when MCP servers are configured; see [Skills and MCP](skills-mcp.md) |
 | `Skills` | Skill descriptions and switches |
 
@@ -88,7 +89,7 @@ When the terminal does not answer the color query, LiteMiyu uses the built-in To
 
 | Name in the interface | Key | Meaning |
 |---|---|---|
-| `Prompt` | (the separate file `prompt.md`) | The text given to the AI at the start of every session; the built-in one is empty. `Enter` edits it in a large window and `d` goes back to the built-in one; see [Prompt, profile and memory](memory.md#prompt) |
+| `Prompt` | (the separate file `prompt.md`) | The text given to the AI at the start of every session; the built-in one is empty, and the first-run setup writes the sentence `You are a helpful software engineer.`. `Enter` edits it in a large window and `d` goes back to the built-in one; see [Prompt, profile and memory](memory.md#prompt) |
 | `User name` | `profile.name` | How the AI addresses you, at most 64 characters |
 | `Preferred reply language` | `profile.preferred_reply_language` | The language the AI replies in by default, at most 64 characters. When not set, the AI is not told |
 | `Description` | `profile.about` | Anything you want the AI to know about you, over several lines if you like, at most 2000 characters |
@@ -133,6 +134,7 @@ Each provider has a `[providers.<ID>]` table:
 | `key` | A reference to the key: `{ secret = "name" }` points to a line in `secrets.toml`, and `{ env = "VARIABLE" }` reads an environment variable. When missing, requests carry no authentication. An environment variable referenced with `{ env = … }` is not passed on to the commands the AI runs, so the AI cannot read it from a command |
 | `catalog` | Which provider in the model catalog this one corresponds to. For example, a relay that only forwards DeepSeek can set `catalog = "deepseek"`, so that windows and prices are taken from DeepSeek's entries |
 | `local` | Whether this is a model service on your own machine (priced at 0). When missing, the address decides: an address on this machine means yes |
+| `headers` | Extra request headers, for example ones a relay requires; see [Extra request headers](#extra-request-headers). File only |
 
 Each model can have a `[providers.<ID>.models.<model>]` table. All keys are optional and add to or override the model catalog's data:
 
@@ -143,7 +145,7 @@ Each model can have a `[providers.<ID>.models.<model>]` table. All keys are opti
 | `inputs` | The inputs it accepts, for example `["text", "image"]`. Possible values: `text`, `image`, `pdf`, `audio`, `video` |
 | `effort` | The default thinking effort; must be one of the model's levels |
 | `temperature` | The temperature, 0 to 2. Not sent when missing |
-| `reasoning` | The thinking effort levels this model has, for example `["low", "medium", "high"]`. File only |
+| `reasoning` | The thinking effort levels this model has, for example `["low", "medium", "high"]`. File only. When it is not set, the levels come from the model catalog; when the catalog has none either and you set `effort`, the common levels of the API are used: `high` and `max` for DeepSeek models (the model name contains `deepseek`, or the provider is DeepSeek's own), `low`, `medium`, `high` and `max` for the Anthropic API, and `low`, `medium` and `high` for both OpenAI APIs; providers that can turn thinking off (the Anthropic API, DeepSeek's own) also have `off` first. An `effort` outside these levels is treated as not set |
 | `catalog` | Which catalog model this one corresponds to, written as `provider/model`. File only |
 | `added` | The model was added by you (written automatically when you press `n` in the settings). A model with `true` is listed even when it is not in the provider's model list; see [Models](models.md) |
 
@@ -154,6 +156,42 @@ The default models are in the `[models]` table:
 | `chat` | The model new sessions use, written as `provider/model`, or a model tier such as `@normal` |
 | `vision` | The multimodal model: it provides multimodal input when the chat model lacks it. May be left out |
 | `flagship`, `normal`, `lite` | The three model tiers (`@flagship`, `@normal`, `@lite`), each holding one model written as `provider/model`. Any of them may be left out. See [Model tiers](models.md#model-tiers) |
+
+#### Extra request headers
+
+Some relays require requests to carry particular headers, for example their own token, or headers that tell them the model and context window of a request. You can write these as `headers` in the provider's table, each entry written as "name: value":
+
+```toml
+[providers.relay]
+base_url = "https://relay.example.com/v1"
+key = { secret = "relay" }
+headers = [
+  "X-Relay-Token: {secret:relay-token}",
+  "X-Model: {model}",
+  "X-Context-Window: {context_window}",
+  "X-Max-Output: {max_output}",
+]
+```
+
+A value can contain the following placeholders, which are replaced with the actual values when a request is sent:
+
+| Placeholder | Replaced with |
+|---|---|
+| `{model}` | The model name of this request, that is, the one written as `model` in the request |
+| `{context_window}` | The model's context window, in tokens |
+| `{max_output}` | The maximum output of this request, in tokens. When the request sets an output limit, that limit is used; otherwise the model's maximum output is used |
+| `{session_digest}` | A string derived from the session; it is always the same within one session |
+| `{secret:name}` | The line with this name in `secrets.toml` |
+| `{env:VARIABLE}` | The value of this environment variable |
+
+Note the following:
+
+- Write tokens as `{secret:name}` or `{env:VARIABLE}`, so that the configuration file contains no token. As with `key`, when the secret cannot be found, or the environment variable is not set or is empty, the provider cannot be used, and sending a message reports that no model is available. An environment variable referenced with `{env:…}` is not passed on to the commands the AI runs either.
+- When the context window or the maximum output is unknown for a request (it is not in the configuration or in the model catalog), the header that uses it is not sent, and the other headers are sent as usual.
+- Headers that do not use `{model}`, `{context_window}` or `{max_output}` are sent with every request to this provider, including fetching the model list and testing the connection. Headers that use them are sent only with conversation requests, not when fetching the model list or testing the connection.
+- Only one header of a name is sent, regardless of case: the one written here replaces LiteMiyu's own header of the same name, for example `User-Agent`. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Content-Type` and `Accept` are written by LiteMiyu itself and cannot be set here.
+- Each entry can be at most 8192 characters long. If any entry is invalid (not written as "name: value", a header that cannot be set, or a placeholder not in the table above), the whole `headers` key is ignored: after your first message, a hint above the input box says `These entries are invalid and were ignored: setting providers.<ID>.headers`, and the bottom of the `/config` main menu lists it as well.
+- Settings does not show `headers`. When you change other settings of this provider in Settings, this line is kept as it is.
 
 #### Model prices
 
@@ -187,12 +225,13 @@ The environment variable `LITEMIYU_CATALOG_UPDATE=false` does the same as `updat
 
 MCP servers are written in `[mcp.<name>]` tables; see [Skills and MCP](skills-mcp.md#adding-an-mcp-server).
 
-The switches for skills and MCP servers are in the `[features]` table. Anything not written there is on:
+The switches for skills, MCP servers and the tools installed with LiteMiyu are in the `[features]` table. Anything not written there is on:
 
 ```toml
 [features]
 skill-commit-message = false    # switch off the skill named commit-message
 mcp-echo = false                # switch off the MCP server named echo
+web = false                     # switch off the bundled tool web
 ```
 
 ## What happens when the configuration is wrong

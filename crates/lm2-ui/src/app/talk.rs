@@ -4,7 +4,6 @@
 
 use super::Unsent;
 use crate::core::Usage;
-use crate::drawer::Drawers;
 use crate::transcript::Transcript;
 
 /// 会话。
@@ -16,10 +15,8 @@ pub struct Talk {
     pub(super) unsent: Option<Unsent>,
     /// Ctrl+C 打断时要退回排着的话，走到哪一步了（`takeback.rs`）。
     pub(super) takeback: Option<super::takeback::Takeback>,
-    /// 问过的确认、提问：交了被拒要重新打开（`drawer/asks.rs`）。
+    /// 读回的确认、提问：写结果时要用问的几道题（`drawer/asks.rs`）。
     pub asks: crate::drawer::Asks,
-    /// 开着的、排着的抽屉。
-    pub drawers: Drawers,
     /// 这一轮的压缩已经说过一次了：自动压缩那一行只写一次。
     pub compaction_announced: bool,
     /// 派出去的后台任务（`jobs.rs`）。

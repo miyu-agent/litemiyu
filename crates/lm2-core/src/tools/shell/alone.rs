@@ -231,7 +231,7 @@ mod tests {
     fn a_command_leads_its_own_session_without_a_terminal() {
         use std::io::Read;
         let dir = std::env::temp_dir();
-        let mut c = super::super::command("cat /proc/$$/stat", &dir, &[]);
+        let mut c = super::super::command("cat /proc/$$/stat", &dir, &[], &[]);
         let (mut reader, writer) = std::io::pipe().expect("开得了管道");
         c.stdout(writer).stderr(Stdio::null());
         let mut child = super::spawn(&mut c).expect("起得来");
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn ended_leaves_the_child_to_be_reaped() {
         let dir = std::env::temp_dir();
-        let mut c = super::super::command("exit 3", &dir, &[]);
+        let mut c = super::super::command("exit 3", &dir, &[], &[]);
         c.stdout(Stdio::null()).stderr(Stdio::null());
         let mut child = super::spawn(&mut c).expect("起得来");
         let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -293,9 +293,7 @@ mod tests {
         assert_eq!(
             done.output,
             format!(
-                "LiteMiyu's own program file {path} no longer exists (it was moved or removed after this window was \
-                 opened), and commands are started through it, so no command can run here. A newly opened LiteMiyu \
-                 window can run commands.\n"
+                "LiteMiyu's program file {path} no longer exists, and commands start through it.\n"
             )
         );
         let said = done.said.expect("有给人看的那一句");

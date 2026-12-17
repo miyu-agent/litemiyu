@@ -64,7 +64,7 @@ const TRICKY: &[&str] = &[
 /// `bench/realuse.py` 的 `answer` 照种子 1～8 造的回答、三篇接起来的一份（`split_answers.md`）。
 const ANSWERS: &str = include_str!("split_answers.md");
 
-fn kit(config: &Config) -> Kit<'_> {
+pub(super) fn kit(config: &Config) -> Kit<'_> {
     Kit {
         languages: config.languages(),
         scripts: config.scripts(),
@@ -75,7 +75,7 @@ fn kit(config: &Config) -> Kit<'_> {
 }
 
 /// 两份行一模一样：引子、片段（字和样子）、链接、折行、复制、`<details>`。
-fn same(a: &[MdLine], b: &[MdLine]) -> bool {
+pub(super) fn same(a: &[MdLine], b: &[MdLine]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
             x.lead == y.lead
@@ -126,7 +126,7 @@ fn every(sample: &str) -> Vec<usize> {
 }
 
 /// 随机的段长（1～`most` 个字节，落在字的边界上）。
-fn chunked(sample: &str, seed: u64, most: u64) -> Vec<usize> {
+pub(super) fn chunked(sample: &str, seed: u64, most: u64) -> Vec<usize> {
     let mut x = seed;
     let mut at = 0;
     let mut out = Vec::new();
@@ -143,7 +143,7 @@ fn chunked(sample: &str, seed: u64, most: u64) -> Vec<usize> {
     out
 }
 
-fn samples() -> Vec<&'static str> {
+pub(super) fn samples() -> Vec<&'static str> {
     let mut all: Vec<&str> = TRICKY.to_vec();
     all.extend(ANSWERS.split("\n%%%%%%%% 样本 %%%%%%%%\n"));
     all

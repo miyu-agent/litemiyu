@@ -125,7 +125,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::app::{App, Panel};
-    use crate::compat::presets::{Listed, PresetPin};
+    use crate::compat::presets::{Listed, Pin};
     use crate::config::Config;
     use crate::core::{Command, Core, PinState, Pinned, Switch, Update};
 
@@ -134,7 +134,7 @@ mod tests {
             default: "full".to_string(),
             custom: custom
                 .iter()
-                .map(|name| PresetPin {
+                .map(|name| Pin {
                     name: (*name).to_string(),
                     unlisted: false,
                     features: std::collections::BTreeMap::new(),

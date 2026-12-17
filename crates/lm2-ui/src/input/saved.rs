@@ -7,7 +7,7 @@ use std::io::Seek;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::json::{Error, Fields, FromJson, Value, quote};
+use crate::json::{Error, Fields, FromJson, Value};
 
 mod rewrite;
 mod whole;
@@ -218,7 +218,7 @@ impl Line {
         out.push_str("{\"at\":");
         out.push_str(&self.at.to_string());
         out.push_str(",\"text\":");
-        quote(&self.text, &mut out);
+        lm2_json::quote(&mut out, &self.text);
         if !self.blocks.is_empty() {
             out.push_str(",\"blocks\":[");
             for (i, block) in self.blocks.iter().enumerate() {
@@ -245,10 +245,10 @@ impl SavedBlock {
         out.push_str(",\"end\":");
         out.push_str(&self.end.to_string());
         out.push_str(",\"text\":");
-        quote(&self.text, out);
+        lm2_json::quote(out, &self.text);
         if let Some(path) = &self.path {
             out.push_str(",\"path\":");
-            quote(path.to_str()?, out);
+            lm2_json::quote(out, path.to_str()?);
         }
         if self.image {
             out.push_str(",\"image\":true");

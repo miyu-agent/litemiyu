@@ -87,6 +87,18 @@ flags! {
     }
 }
 
+impl KeyModifiers {
+    /// 一样都没有。
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// `other` 里有一样有。
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+}
+
 flags! {
     /// 键的状态（kitty 键盘协议才报）。
     KeyEventState {
@@ -254,7 +266,7 @@ pub enum KeyCode {
     /// 一个字。
     Char(char),
     /// 空键：读终端从来认不出它（crossterm 在 Unix 上也一样），界面的测试拿它当一个什么都不做的键。
-    #[allow(dead_code)]
+    #[cfg(test)]
     Null,
     Esc,
     CapsLock,

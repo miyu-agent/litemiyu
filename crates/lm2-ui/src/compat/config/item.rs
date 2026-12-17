@@ -138,6 +138,9 @@ pub enum Kind {
         /// 最多几个字符。
         max: usize,
     },
+    /// 一条另配的请求头（施工 PH-1，`providers.<id>.headers`）：`名字: 值`，认法同 [`lm2_core::models::headers::line`]（不许写的头、
+    /// 认不出的占位、太长的都不合）。
+    Header,
     /// 时长：`30m`、`24h`、`90s`、`60`（秒），两头都算。
     Duration {
         /// 最短几秒。
@@ -223,6 +226,9 @@ impl Kind {
                         .chars()
                         .any(|c| c.is_control() && c != '\n' && c != '\t'),
             ),
+            (Kind::Header, Value::Text(text)) => {
+                format_ok(lm2_core::models::headers::line(text).is_ok())
+            }
             (Kind::Duration { min, max }, Value::Text(text)) => match duration(text) {
                 Some(length) if (*min..=*max).contains(&length.as_secs()) => Ok(()),
                 Some(_) => Err(Code::OutOfRange),

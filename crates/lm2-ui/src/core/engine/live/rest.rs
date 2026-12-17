@@ -120,9 +120,7 @@ impl Live {
         if session.meta.preset != lm2_core::presets::Chosen::Full {
             conn.set_preset(session.meta.preset.clone());
         }
-        if session.meta.fork.is_none() {
-            lm2_core::agents::as_child(&mut conn, session.meta.depth);
-        }
+        lm2_core::agents::as_kid(&mut conn, &session.meta);
         conn.carry_on(carried);
         let kin = Kin {
             kids: Arc::clone(kids),

@@ -66,6 +66,10 @@ texts! {
         pub skills: [String; 2],
         /// MCP 页在主菜单里的名字和底下那一行。
         pub mcp: [String; 2],
+        /// 工具页（CT-10，随程序装的工具）在主菜单里的名字和底下那一行。
+        pub tools_page: [String; 2],
+        /// 工具页里联网那一行的名字和说明。
+        pub web: [String; 2],
         /// 一个都没有：技能、MCP。
         pub empty: [String; 2],
         /// 自带的技能。
@@ -114,9 +118,13 @@ texts! {
         /// 窗里的几组的名字：内置工具、MCP 服务、技能、注入环境信息、记忆（已经没有的那一组不写组名，同 Miyu）。
         pub groups: [String; 5],
         /// 「注入环境信息」那一组的几项的名字，照 `lm2_core::presets::Fact::ALL` 的先后（Miyu `base-env` 的叫法）。
-        pub facts: [String; 7],
+        pub facts: [String; 8],
         /// 「记忆」那一组里那一项的名字（2026-11-30）。
         pub memory: String,
+        /// 「可用的工具」那一组里 `view` 那一项的名字（CT-9b，项目主人 12-14 定）：时间线上那一步照旧叫「查看」。
+        pub view: String,
+        /// 「可用的工具」那一组里随程序装的 `web` 那一项的名字（CT-10）。
+        pub web: String,
         /// 一组一项都没有时写的：MCP 服务、技能各一句（内置工具一直有，已经没有的那一组没有项目就不画）。
         pub empty: [String; 2],
         /// 一项后面写的：MCP 页里关着。

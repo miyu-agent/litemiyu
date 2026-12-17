@@ -26,7 +26,6 @@ impl Ctx {
         shared.unheard.clear();
         shared.wakers.clear();
         shared.halt(false);
-        super::super::asking::wake(&mut shared, false);
         drop(shared);
         // 会话关了的没处交。
         if let Some(jobs) = locked(wake).as_ref()
@@ -66,7 +65,6 @@ impl Ctx {
             shared.unheard = waiting;
         }
         shared.halt(false);
-        super::super::asking::wake(&mut shared, false);
     }
 }
 

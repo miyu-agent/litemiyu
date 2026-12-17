@@ -110,8 +110,7 @@ pub fn sheet(frame: &mut Frame, sheet: &crate::settings::Sheet, hint: &str) -> O
     let rect = rect(frame.area());
     let inner = body(rect);
     let width = inner.width.saturating_sub(1).max(1);
-    let rows =
-        crate::ui::drawer::field::rows(&sheet.field, width, usize::from(inner.height.max(1)), "");
+    let rows = crate::ui::field::rows(&sheet.field, width, usize::from(inner.height.max(1)), "");
     let mut content = Content::sized(width, inner.height);
     content.lines = rows.lines.into_iter().map(Line::from).collect();
     let (row, col) = rows.cursor;

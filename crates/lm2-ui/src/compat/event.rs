@@ -1,10 +1,6 @@
 //! 旧内核的事件、回答里界面用到的几样（`lm-kernel/src/kernel/event/*.rs`、`kernel/session/*.rs`）。只留界面读的字段；旧的
 //! 带 serde、带编号的新类型（`CallId`、`Seq`）的，这里一律是普通的字和数。
 
-// 造这些、读这些的是缝下面的那一侧：1b 接上了说话、跑命令、打断、撤掉一轮，别的（会话列表、账、循环、确认……）等块二到块五、
-// 阶段 3，现在有的没人用。
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 
 /// 给人看的一句（旧 `kernel/event/tool.rs` 的 `Said`）：资源目录里那一句的位置，和换进去的字段。界面照 `human.rs` 的表
@@ -208,16 +204,23 @@ pub enum Decision {
     /// 允许这一次。
     Once,
     /// 此目录不再询问。
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "只有测试里读旧事件（`event_json.rs`）造它；发布前整理时定了留着"
+        )
+    )]
     Session,
     /// 这个工作区都允许（别处才有，界面不认）。
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "只有测试里读旧事件（`event_json.rs`）造它；发布前整理时定了留着"
+        )
+    )]
     Workspace,
     /// 不允许。
     Deny,
-}
-
-/// 交给会话的回答（旧 `kernel/session/input/command.rs` 的 `Answer`；附件界面从来不带，不留）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Answer {
-    /// 回答提问（以前另有确认的回答，要人确认的那一套 2026-12-05 去掉了，RM-1）。
-    Questions(Vec<Response>),
 }

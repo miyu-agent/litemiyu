@@ -11,7 +11,6 @@ mod colors;
 mod compose;
 mod deadline;
 mod defaults;
-mod drawer;
 mod effort;
 mod embed;
 mod export;
@@ -160,13 +159,12 @@ pub struct App {
 }
 
 impl App {
-    /// 这一下 Esc 归输入框（打断、清空）：列表（命令列表、输入历史列表）、面板、抽屉开着的，焦点在别处的，
+    /// 这一下 Esc 归输入框（打断、清空）：列表（命令列表、输入历史列表）、面板开着的，焦点在别处的，
     /// 有选区的，都先归它们（`13-终端界面.md` 第十节「由近及远」，`tui.md`「按键」Esc）。
     fn esc_for_input(&self, menu_open: bool) -> bool {
         !menu_open
             && !self.typing.history.open
             && self.boxes.panel.is_none()
-            && !self.talk.drawers.open()
             && self.typing.input.editor.selection().is_none()
             && self.screen.view.select.is_none()
             && self.typing.focus == crate::focus::Focus::Input
@@ -315,7 +313,6 @@ impl App {
             &layout.compaction,
             &mut self.screen.rng,
         );
-        self.drawer_tick();
         // 会话一时读不了：到点再试（`unread.rs`）。
         self.reread_due(Instant::now());
         // 等的时候攒着的按键扣满了：不等了，补办（`jump.rs`）。

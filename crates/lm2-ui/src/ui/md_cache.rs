@@ -33,7 +33,7 @@ pub struct MdCache {
 struct Kept {
     hash: u64,
     width: u16,
-    rows: Rc<Laid>,
+    rows: Vec<Rc<Laid>>,
     used: u64,
 }
 
@@ -48,15 +48,15 @@ impl MdCache {
         }
     }
 
-    /// 第 `index` 条回答照 `hash`、`width` 排好的行：记着的字、宽度对得上就用记着的（交的是同一份），不然用 `render`
+    /// 第 `index` 条回答照 `hash`、`width` 排好的行（一块或几块）：记着的字、宽度对得上就用记着的（交的是同一份），不然用 `render`
     /// 现排，记下来；超过篇数的丢掉最久没用的那篇。原文（`bytes`）超过 [`KEEP_UP_TO`] 的现排、不记，记过的丢掉。
     pub fn rows(
         &mut self,
         index: usize,
         (hash, bytes): (u64, usize),
         width: u16,
-        render: impl FnOnce() -> Rc<Laid>,
-    ) -> Rc<Laid> {
+        render: impl FnOnce() -> Vec<Rc<Laid>>,
+    ) -> Vec<Rc<Laid>> {
         if bytes > KEEP_UP_TO {
             self.kept.remove(&index);
             return render();
@@ -161,7 +161,7 @@ mod tests {
         let renders = Cell::new(0);
         let render = || {
             renders.set(renders.get() + 1);
-            Rc::new(super::super::rows::Laid::default())
+            vec![Rc::new(super::super::rows::Laid::default())]
         };
         let mut cache = MdCache::new(2);
         cache.rows(0, (1, 10), 80, render);
@@ -189,7 +189,7 @@ mod tests {
         let renders = Cell::new(0);
         let render = || {
             renders.set(renders.get() + 1);
-            Rc::new(super::super::rows::Laid::default())
+            vec![Rc::new(super::super::rows::Laid::default())]
         };
         let mut cache = MdCache::new(4);
         cache.rows(0, (1, 10), 80, render);

@@ -48,6 +48,12 @@ fn result(body: &str, id: &str) -> Option<String> {
     })
 }
 
+/// 子代理的头一次请求到了时立的记号文件（第 `n` 遍的；父会话在前台命令里等它）。
+fn asking_file(n: usize) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("agents-pulse-{}-{n}", std::process::id()))
+}
+
 /// 等 `flag` 立起来，最多 `secs` 秒。
 fn wait_for(flag: &AtomicBool, secs: u64) {
     let until = Instant::now() + Duration::from_secs(secs);
@@ -57,16 +63,21 @@ fn wait_for(flag: &AtomicBool, secs: u64) {
 }
 
 /// 子会话：头一次请求先等父会话看过它（最多 30 秒）再调一次 `jobs`；下一次请求（带上了两条留言）答 `child: done`。
-/// 主会话：派一个交代很长的；等子代理的头一次请求到了，连发两条留言；`jobs output` 看它；放子代理回答，带 `wait` 再看它；
-/// 说「看完了」。之后报回来叫醒的一轮说「好」。
+/// 主会话：派一个交代很长的；等子代理的头一次请求到了，连发两条留言；`jobs output` 看它；放子代理回答，等它报回来叫醒会话
+/// 以后再看它（CT-9f2 起 `jobs` 没有 `wait`）；说「看完了」。
 fn answer<const N: usize>(body: &str) -> String {
     if body.contains(CHILD) {
         if body.contains("留言二") || body.contains(r#""tool_call_id""#) {
             return says(&["child: done"]);
         }
         ASKING[N].store(true, Ordering::SeqCst);
+        let _ = std::fs::write(asking_file(N), "");
         wait_for(&RELEASE[N], 30);
-        return call("c_1", "jobs", &serde_json::json!({ "action": "list" }));
+        return call(
+            "c_1",
+            "shell",
+            &crate::replies::tool_json("jobs", &serde_json::json!({ "action": "list" })),
+        );
     }
     let seen = |id: &str| result(body, id);
     if body.contains("看完了") {
@@ -76,39 +87,63 @@ fn answer<const N: usize>(body: &str) -> String {
         SEEN[N].lock().unwrap().push(out);
         return says(&["看完了"]);
     }
+    if seen("call_4").is_some() && body.contains("<subagent-report") {
+        let args = serde_json::json!({ "action": "output", "id": "j2" });
+        return call("call_5", "shell", &crate::replies::tool_json("jobs", &args));
+    }
     if let Some(out) = seen("call_4") {
         SEEN[N].lock().unwrap().push(out);
         RELEASE[N].store(true, Ordering::SeqCst);
-        let args = serde_json::json!({ "action": "output", "id": "j1", "wait": 60 });
-        return call("call_5", "jobs", &args);
+        return says(&["等它报回来。"]);
     }
     if let Some(out) = seen("call_3") {
         SEEN[N].lock().unwrap().push(out);
-        let args = serde_json::json!({ "action": "output", "id": "j1" });
-        return call("call_4", "jobs", &args);
+        let args = serde_json::json!({ "action": "output", "id": "j2" });
+        return call("call_4", "shell", &crate::replies::tool_json("jobs", &args));
     }
     if let Some(out) = seen("call_2") {
         SEEN[N].lock().unwrap().push(out);
         // 第二条另订「空了告诉我」：子代理不用订，照实说它报完了会叫醒她，留言照样送到。
-        let args = serde_json::json!({ "to": "j1", "message": "留言二", "notify_when_idle": true });
-        return call("call_3", "send_message", &args);
+        let args = serde_json::json!({ "to": "j2", "message": "留言二", "notify_when_idle": true });
+        return call(
+            "call_3",
+            "shell",
+            &crate::replies::tool_json("send_message", &args),
+        );
     }
-    if seen("call_1").is_some() {
+    if seen("call_w").is_some() {
         wait_for(&ASKING[N], 20);
-        let args = serde_json::json!({ "to": "j1", "message": "留言一" });
-        return call("call_2", "send_message", &args);
+        let args = serde_json::json!({ "to": "j2", "message": "留言一" });
+        return call(
+            "call_2",
+            "shell",
+            &crate::replies::tool_json("send_message", &args),
+        );
     }
-    // 交代很长：子代理的上下文大（真实的那一次是 25 万 token、等了 135 秒才出第一个字）。
-    let prompt = format!("大活。{}", "上下文很长的交代。".repeat(20_000));
+    // 后台跑的 `tool agent` 经通道派子代理，会话在等模型回答时排着（CT-1），这一次回答里不能干等子代理的头一次请求：先在前台
+    // 跑一条命令等它（前台命令跑着时会话办通道来的调用），等到了再留言。
+    if seen("call_1").is_some() {
+        let file = asking_file(N);
+        let wait = format!(
+            "i=0; until [ -e '{}' ] || [ $i -ge 400 ]; do sleep 0.05; i=$((i+1)); done",
+            file.display()
+        );
+        let args = serde_json::json!({ "command": wait, "description": "Wait" });
+        return call("call_w", "shell", &args);
+    }
+    // 交代很长：子代理的上下文大（真实的那一次是 25 万 token、等了 135 秒才出第一个字）。经命令派（CT-3）的交代是命令的一个
+    // 参数，Linux 上一个参数最多 128 KiB，照 4000 遍写（约 108 KB）。
+    let prompt = format!("大活。{}", "上下文很长的交代。".repeat(4_000));
     let args = serde_json::json!({ "description": "Big", "prompt": prompt });
-    call("call_1", "subagent", &args)
+    call("call_1", "shell", &crate::replies::agent_json(&args))
 }
 
-/// 父会话读到的：两条留言的结果、在跑时的 `jobs output`、报回来以后带 `wait` 的那一次。
+/// 父会话读到的：两条留言的结果、在跑时的 `jobs output`、报回来以后的那一次。
 fn check(n: usize) {
+    let _ = std::fs::remove_file(asking_file(n));
     let seen = SEEN[n].lock().unwrap().clone();
     assert_eq!(seen.len(), 4, "{seen:#?}");
-    let busy = "Message sent to j1. j1 is busy and reads it with its next request. \
+    let busy = "Message sent to j2. j2 is busy and reads it with its next request. \
                 Its report wakes you when it finishes.\n";
     assert_eq!(seen[0], busy, "留言说清它在忙");
     assert_eq!(
@@ -121,17 +156,17 @@ fn check(n: usize) {
     );
     let running = &seen[2];
     assert!(
-        running.starts_with("No output.\n(j1 is still running.)\n(j1 has waited "),
+        running.starts_with("No output.\n(j2 is still running.)\n(j2 has waited "),
         "在等模型回答：{running}"
     );
     assert!(
         running.ends_with(
-            " seconds for the model's reply.)\n(j1 has not read 2 of your messages yet.)\n"
+            " seconds for the model's reply.)\n(j2 has not read 2 of your messages yet.)\n"
         ),
         "两条留言没读：{running}"
     );
     assert_eq!(
-        seen[3], "child: done\n(j1 has reported and is idle. A message wakes it.)\n",
+        seen[3], "child: done\n(j2 has reported and is idle.)\n",
         "回完了留言都读了、报完歇下"
     );
 }

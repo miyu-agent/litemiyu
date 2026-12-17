@@ -1,0 +1,9 @@
+The expected form:
+*** Begin Patch
+*** Update File: path/to/file
+@@ an optional line above the change, to search for first
+ an unchanged context line
+-a removed line
++an added line
+*** End Patch
+Run "$LITEMIYU_BIN" tool apply_patch --help for the full format.

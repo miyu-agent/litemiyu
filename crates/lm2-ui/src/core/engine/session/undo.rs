@@ -11,6 +11,7 @@
 use lm2_core::record::{self, read::Kind, read::Record};
 use lm2_core::store::Session;
 
+use super::super::live::Edited;
 use super::super::{Push, Update, push};
 use super::{Owner, Ran, point};
 use crate::compat::event::Undid;
@@ -198,7 +199,7 @@ impl Owner {
     /// 重做最后一轮（`text` 给了的是编辑过的那一句）：撤掉它（带着命令编号），开它的那几句你说的话原样（头一句换成编辑过的）再说
     /// 一次，开新的一轮。最后一轮不是你说的话开的（清空、压缩单开的，人用 `!` 打的命令开的）照 `not_redoable` 拒，编辑成空的照
     /// `empty_message` 拒，都照「没发出去」报。
-    pub(super) fn redo(&mut self, text: Option<String>) {
+    pub(super) fn redo(&mut self, edited: Option<Edited>) {
         let unsent = |o: &Owner, reason: &str| {
             o.report(Update::Unsent {
                 reason: Some(reason.to_owned()),
@@ -212,7 +213,7 @@ impl Owner {
             Some(said) if !said.is_empty() => said,
             _ => return unsent(self, "not_redoable"),
         };
-        if text.as_deref().is_some_and(|t| t.trim().is_empty()) {
+        if edited.as_ref().is_some_and(|e| e.text.trim().is_empty()) {
             return unsent(self, "empty_message");
         }
         let cause = format!("redo-{}-{}", plan.id, lm2_core::store::now_ms());
@@ -223,15 +224,28 @@ impl Owner {
         let mut shared = ctx.shared();
         let mut lines = vec![record::revert_by(plan.id, &plan.skips, Some(&cause))];
         let mut texts = Vec::new();
+        let mut edited = edited;
         for (k, original) in said.into_iter().enumerate() {
-            let words = match (k, &text) {
-                (0, Some(edited)) => edited.clone(),
+            // 编辑过的头一句照编辑过的（字、留下的图、粘贴块）；别的照原来那句（RI-1：原来只取字，图和粘贴块丢了）。
+            let one = match (k, edited.take()) {
+                (0, Some(edited)) => edited,
                 _ => original,
             };
             // 重发的头一句开一个回合：带变了的几块（后面几句是排着的，同 `say`）。
             let context = (k == 0).then(|| ctx.facts(&shared.now)).flatten();
-            lines.push(record::user_by(&words, context.as_deref(), Some(&cause)));
-            texts.push(words);
+            let pasted: Vec<(usize, usize, &str)> = one
+                .pasted
+                .iter()
+                .map(|(a, b, label)| (*a, *b, label.as_str()))
+                .collect();
+            lines.push(record::user_pasted(
+                &one.text,
+                context.as_deref(),
+                Some(&cause),
+                &one.images,
+                &pasted,
+            ));
+            texts.push(one);
         }
         let first = match self.session.log().append_all(&lines) {
             Ok(first) => first,
@@ -253,7 +267,7 @@ impl Owner {
             },
         );
         self.undone.clear();
-        for (k, words) in texts.into_iter().enumerate() {
+        for (k, one) in texts.into_iter().enumerate() {
             let seq = (first + 1 + k) as u64 + 1;
             push(&self.ctx.deliver, Push::Resent(cause.clone()));
             // 头一句界面先画上了（`app/redo.rs`），照序号认它；后面几句（排着接过来的）照你说的画。
@@ -262,9 +276,22 @@ impl Owner {
                 if k == 0 {
                     Push::UserMessage(seq)
                 } else {
-                    Push::Said { seq, text: words }
+                    Push::Said {
+                        seq,
+                        text: one.text,
+                    }
                 },
             );
+            // 附的图在哪（同 `live/said.rs` 落下一句话时）。
+            if !one.images.is_empty() {
+                push(
+                    &self.ctx.deliver,
+                    Push::Images {
+                        seq,
+                        files: one.images.iter().map(|i| i.path.clone()).collect(),
+                    },
+                );
+            }
             shared.unheard.push(seq);
         }
     }
@@ -336,16 +363,20 @@ impl Owner {
     }
 }
 
-/// 撤的那几段开头的那几句你说的话（头一条回答以前的；撤一轮中途的话时是那一句和同一次请求带上的几句）；头一句不是你说的话、是人
-/// 用 `!` 打的命令的是 `None`（不能重做）。
-fn said_in(session: &Session, skips: &[(usize, usize)]) -> Option<Vec<String>> {
+/// 撤的那几段开头的那几句你说的话（头一条回答以前的；撤一轮中途的话时是那一句和同一次请求带上的几句），连同附的图、收成块的
+/// 粘贴（RI-1）；头一句不是你说的话、是人用 `!` 打的命令的是 `None`（不能重做）。
+fn said_in(session: &Session, skips: &[(usize, usize)]) -> Option<Vec<Edited>> {
     let mut buf = Vec::new();
     let mut said = Vec::new();
     for i in skips.iter().flat_map(|&(a, b)| a..b) {
         session.read(i, &mut buf).ok()?;
         let rec = Record::parse(&buf, true).ok()?;
         match rec.kind {
-            Kind::User if rec.shell.is_none() => said.push(rec.text),
+            Kind::User if rec.shell.is_none() => said.push(Edited {
+                text: rec.text,
+                images: rec.images,
+                pasted: rec.pasted,
+            }),
             Kind::User => return None,
             _ => break,
         }

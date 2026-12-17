@@ -123,3 +123,51 @@ fn files_touched_again_in_the_tail_are_not_read_again() {
         ""
     );
 }
+
+#[test]
+fn one_file_written_two_ways_is_read_again_once() {
+    // CT-6：`view` 的参数常写绝对位置，旧会话的 `read`、`edit` 写相对的，`apply_patch` 照真实位置认；同一个文件只重读一份，取最近的写法。
+    let root = scratch("twice");
+    let work = root.join("work");
+    let paths = Paths::under(&root);
+    let s = store::create(&paths.data, "s1", &work, "p/m").expect("建得了");
+    read_line(&s, &work, "a.txt", "第一行\r\n结尾😀".as_bytes());
+    let upto = s.len();
+    let real = crate::fs::real_path(&work.join("a.txt")).unwrap();
+    let full = real.to_string_lossy().into_owned();
+    assert_eq!(
+        restored(
+            &conn(&root, 400_000),
+            &s,
+            &[full.clone(), "a.txt".into()],
+            upto,
+            Some(1_000_000)
+        ),
+        format!("<file path=\"{full}\">\n第一行\r\n结尾😀\n</file>\n")
+    );
+}
+
+#[test]
+fn a_shell_command_in_the_tail_does_not_keep_a_file_from_being_read_again() {
+    // CT-3b 起前台命令跑完不再补记它改了的文件（`seen.rs` 删了），尾巴里命令的结果没有 `files`。命令的输出里没有文件的原文，
+    // 压完照现在的内容重读一份（CT-6 定下的做法）。
+    let root = scratch("shell-tail");
+    let work = root.join("work");
+    let paths = Paths::under(&root);
+    let s = store::create(&paths.data, "s1", &work, "p/m").expect("建得了");
+    read_line(&s, &work, "a.txt", b"alpha\n");
+    let upto = s.len();
+    std::fs::write(work.join("a.txt"), "改过了 😀\n").unwrap();
+    s.append(&record::tool("c2", "shell", true, ""))
+        .expect("写得进");
+    assert_eq!(
+        restored(
+            &conn(&root, 400_000),
+            &s,
+            &["a.txt".into()],
+            upto,
+            Some(1_000_000)
+        ),
+        "<file path=\"a.txt\">\n改过了 😀\n\n</file>\n"
+    );
+}

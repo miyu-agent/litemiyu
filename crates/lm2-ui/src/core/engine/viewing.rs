@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::children::locked;
-use super::live::Job;
+use super::live::{Edited, Job};
 use super::{Command, Engine, Push, Update};
 
 impl Engine {
@@ -35,8 +35,10 @@ impl Engine {
             let mut kids = locked(&self.kids);
             kids.iter_mut().find(|k| k.id == id).and_then(|k| {
                 let viewed = Arc::clone(&k.viewed);
-                k.awake(&self.kids)
-                    .map(|live| (Arc::clone(live.log()), viewed, live.busy()))
+                k.awake(&self.kids).map(|live| {
+                    let log = Arc::clone(live.log());
+                    (log, (viewed, live.flight()), live.busy())
+                })
             })
         };
         let (log, viewed, busy) = match found {
@@ -69,27 +71,36 @@ impl Engine {
             done,
         };
         let read = super::open::replay_with(&self.deliver, &log, (log.base(), busy), !busy, &wrap);
-        if let Err(message) = read {
-            let (done, _) = mpsc::channel();
-            let _ = (self.deliver)(Update::Failed(message));
-            let _ = (self.deliver)(wrap(vec![Push::Clock(None)], done));
-        }
-        // 它的限额（窗口、压缩线）：同打开旧会话时交一次。
-        let limits = {
+        let read = match read {
+            Ok(end) => end,
+            Err(message) => {
+                let (done, _) = mpsc::channel();
+                let _ = (self.deliver)(Update::Failed(message));
+                let _ = (self.deliver)(wrap(vec![Push::Clock(None)], done));
+                log.len()
+            }
+        };
+        // 它的限额（窗口、压缩线）、用的模型和思考强度：同打开旧会话时交一次（CT-9i：原来只交限额，底栏在它答完第一句以前不写
+        // 模型，一直不写思考强度）。
+        let now = {
             let kids = locked(&self.kids);
             kids.iter()
                 .find(|k| k.id == id)
                 .and_then(|k| k.live.as_ref())
-                .map(|live| Push::Limits(live.ctx().now().limits))
+                .map(|live| live.ctx().now())
         };
-        if let Some(viewed) = &viewed {
-            viewed.store(true, Ordering::SeqCst);
+        // 读完到现在之间刚落盘的行、正在流还没落盘的那一次请求（开头、已经到了的字）拿着它的闸的锁补交，再另交它之后推的
+        // （CT-9e）：原来直接另交，正在流的那一块没有开头，接着到的字接进了日志里同编号的那一块。
+        if let Some((viewed, flight)) = &viewed {
+            flight.open_view(&self.deliver, viewed, &log, read, &id);
         }
-        if let Some(limits) = limits {
-            let _ = (self.deliver)(Update::ViewPush {
-                session: id.clone(),
-                push: limits,
-            });
+        if let Some(now) = now {
+            for push in super::now::model_pushes(&now) {
+                let _ = (self.deliver)(Update::ViewPush {
+                    session: id.clone(),
+                    push,
+                });
+            }
         }
         self.viewing = Some((id, log));
     }
@@ -191,8 +202,12 @@ impl Engine {
                 live.hand(Job::Unrevert);
                 None
             }
+            // 子会话里附的图不另存、粘贴块不另记（同上面的 `Send`，只发字）。
             Command::Redo { text, .. } if !live.running() => {
-                live.hand_held(Job::Redo(text));
+                live.hand_held(Job::Redo(text.map(|text| Edited {
+                    text,
+                    ..Edited::default()
+                })));
                 None
             }
             Command::Clear | Command::Compact(_) | Command::Redo { .. } if live.running() => {

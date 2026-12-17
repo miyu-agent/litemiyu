@@ -29,7 +29,7 @@
 use std::cell::Cell;
 
 use crate::compat::config::Value;
-use crate::compat::presets::{BARE, DEFAULT, FULL, Listed, PresetPin};
+use crate::compat::presets::{BARE, DEFAULT, FULL, Listed, Pin};
 use crate::compat::settings::Edit;
 use crate::compat::settings::presets as edits;
 use crate::term::event::{KeyCode, KeyEvent};

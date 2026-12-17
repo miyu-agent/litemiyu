@@ -2,8 +2,10 @@
 //! `basesystem/{read,write,edit}.rs` 的打开法，做法在 [`crate::fs`]）：
 //!
 //! 1. 模型给的路径换成真实的位置（[`crate::fs::resolve`]）；换不成的照旧程序的权限策略拒：`permissions/unresolvable`。
-//! 2. 落在 LiteMiyu 自己的数据目录里的拒（[`crate::fs::forbidden`]）：`permissions/forbidden`。这两句给人看的是
-//!    `core/permissions/…`，算被拒（[`super::guard::unrun`]），同旧程序 `Verdict::Deny`。
+//!    这一句给人看的是 `core/permissions/unresolvable`，算被拒（[`super::guard::unrun`]），同旧程序 `Verdict::Deny`。
+//! 2. 别的位置都不拦（OP-1，2026-12-17 项目主人：「可以碰啊，为什么不能碰。允许。」）：LiteMiyu 自己的数据、配置、缓存目录，
+//!    这个进程自己的环境变量（`/proc/self/environ`；`shell` 里 `cat /proc/$PPID/environ` 本来就读得到，原来那一道不是安全边界），
+//!    都照普通文件读写。
 //! 3. 打开照换出来的位置，路上一层链接都不跟（[`crate::fs::open_file`]、[`crate::fs::replace`]）。目录、FIFO、设备这些不当
 //!    文件读写，照旧程序那几句说。
 //!
@@ -25,81 +27,52 @@ pub(super) struct Place {
     pub real: PathBuf,
 }
 
-/// 照工作目录 `cwd` 换模型给的 `given`，查过不是自己的数据目录（要写的 `write` 是真）。拒了的交回给模型的那一句。`memory` 是假的
-/// （预设关了记忆，2026-11-30）：记忆的文件夹同数据目录里别的地方一样拒。
-pub(super) fn place(cwd: &Path, given: &str, write: bool, memory: bool) -> Result<Place, Done> {
-    let home = std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from);
-    let own = match memory {
-        true => crate::fs::Own::from_env(),
-        false => crate::fs::Own::from_env().without_memory(),
-    };
-    place_in(cwd, home, &own, given, write)
+/// 照工作目录 `cwd` 换模型给的 `given`。换不成的交回给模型的那一句。
+pub(super) fn place(cwd: &Path, given: &str) -> Result<Place, Done> {
+    place_in(cwd, home(), given)
 }
 
-/// 同 [`place`]，家目录、自己的几处由调的一方给（测试里不改环境变量）。
-fn place_in(
-    cwd: &Path,
-    home: Option<PathBuf>,
-    own: &crate::fs::Own,
-    given: &str,
-    write: bool,
-) -> Result<Place, Done> {
-    let real =
-        crate::fs::resolve(cwd, home.as_deref(), given).map_err(|e| unresolvable(given, &e))?;
-    if crate::fs::forbidden(own, &real, write) {
-        return Err(forbidden(given));
-    }
-    if own_environ(&real) {
-        return Err(environ(given));
-    }
-    let path = match crate::fs::tilde(given) {
+/// 家目录（`~` 照它换）。
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// 照工作目录接上模型给的路径（`~` 换成家目录，没有家目录的照原样接），不换真实的位置。
+fn joined(cwd: &Path, home: Option<&Path>, given: &str) -> PathBuf {
+    match crate::fs::tilde(given) {
         Some(rest) => home.map_or_else(|| cwd.join(given), |h| h.join(rest)),
         None => cwd.join(given),
-    };
-    Ok(Place { path, real })
-}
-
-fn forbidden(path: &str) -> Done {
-    let template = include_str!("../../../../resources/core/permissions/forbidden.txt");
-    failed(
-        say(template, &[("path", path)]),
-        said("core/permissions/forbidden", &[("path", path.to_owned())]),
-    )
-}
-
-/// 真实的位置是这个进程自己的环境变量（2026-11-28 帮手八十四，丙 2：API key 在里面）：`/proc/<自己>/environ`、
-/// `/proc/<自己>/task/<线程>/environ`，`<自己>` 也可以是这个进程的哪一个线程（`/proc/self`、`/proc/thread-self` 换成真实的位置
-/// 就是这几种；经链接、`..` 绕过去的换出来也是）。别的进程的不拦：同一个用户的命令读得到父进程的那一份（`cat /proc/$PPID/environ`），
-/// 这里不是安全边界，只挡住随手一读。
-fn own_environ(real: &Path) -> bool {
-    let Ok(rest) = real.strip_prefix("/proc") else {
-        return false;
-    };
-    let parts: Vec<&std::ffi::OsStr> = rest.iter().collect();
-    let ours = |n: &std::ffi::OsStr| {
-        n.to_str()
-            .and_then(|n| n.parse::<u32>().ok())
-            .is_some_and(|n| {
-                n == std::process::id() || Path::new("/proc/self/task").join(n.to_string()).exists()
-            })
-    };
-    match parts.as_slice() {
-        [pid, last] => last.to_str() == Some("environ") && ours(pid),
-        [pid, task, _, last] => {
-            task.to_str() == Some("task") && last.to_str() == Some("environ") && ours(pid)
-        }
-        _ => false,
     }
 }
 
-fn environ(path: &str) -> Done {
-    let template = include_str!("../../../../resources/core/permissions/environ.txt");
-    failed(
-        say(template, &[("path", path)]),
-        said("core/permissions/environ", &[("path", path.to_owned())]),
-    )
+/// `given` 的最后一段是一个链接时，链接自己的位置：上级目录换成真实的位置，最后一段不跟（`apply_patch` 删的是链接本身，照
+/// Codex，2026-12-14 CT-3d）。最后一段不是链接的是 `None`，照 [`place`] 办。
+pub(super) fn link_place(cwd: &Path, given: &str) -> Result<Option<PathBuf>, Done> {
+    link_place_in(cwd, home().as_deref(), given)
+}
+
+/// 同 [`link_place`]，家目录由调的一方给。
+fn link_place_in(cwd: &Path, home: Option<&Path>, given: &str) -> Result<Option<PathBuf>, Done> {
+    let path = joined(cwd, home, given);
+    let link = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
+    // 以 `..` 结尾的没有最后一段的名字；以 `/`、`/.` 结尾的照上面跟着链接看，不是链接。
+    let (true, Some(dir), Some(name)) = (link, path.parent(), path.file_name()) else {
+        return Ok(None);
+    };
+    let real = crate::fs::real_path(dir)
+        .map_err(|e| unresolvable(given, &e))?
+        .join(name);
+    Ok(Some(real))
+}
+
+/// 同 [`place`]，家目录由调的一方给（测试里不改环境变量）。
+fn place_in(cwd: &Path, home: Option<PathBuf>, given: &str) -> Result<Place, Done> {
+    let real =
+        crate::fs::resolve(cwd, home.as_deref(), given).map_err(|e| unresolvable(given, &e))?;
+    let path = joined(cwd, home.as_deref(), given);
+    Ok(Place { path, real })
 }
 
 fn unresolvable(path: &str, error: &crate::fs::ResolveError) -> Done {
@@ -152,15 +125,23 @@ pub(super) fn contents(real: &Path) -> Result<Option<Vec<u8>>, crate::fs::OpenEr
     Ok(Some(bytes))
 }
 
-/// 真实位置 `real` 是记忆的目录（`<数据目录>/memory/MEMORY.md`）的：拿上锁交回（放下就解开），等别的窗口写完；别的文件、锁文件
+/// 真实位置 `real` 是记忆的目录（`<数据目录>/memory/MEMORY.md`，或者项目记忆的 `<数据目录>/projects/<键>/memory/MEMORY.md`）的：拿上锁交回（放下就解开），等别的窗口写完；别的文件、锁文件
 /// 开不了的交回 `None`（照常写，只是少了几个窗口之间的这一道）。`edit` 拿着锁的不核对「读过以后变了」（锁里照这时的内容找）。
 pub(super) fn index_lock(real: &Path) -> Option<std::fs::File> {
     if real.file_name()? != "MEMORY.md" {
         return None;
     }
     let paths = crate::setup::Paths::from_env().ok()?;
-    let folder = std::fs::canonicalize(paths.data.join("memory")).ok()?;
-    if real.parent()? != folder {
+    let folder = real.parent()?;
+    let global = std::fs::canonicalize(paths.data.join("memory")).ok();
+    // 项目记忆的目录（PM-1）：`<数据目录>/projects/<键>/memory/MEMORY.md`；文件夹还没建的（头一次写）没有锁。
+    let project = || {
+        folder.file_name() == Some(std::ffi::OsStr::new("memory"))
+            && folder.parent().and_then(Path::parent).is_some_and(|up| {
+                std::fs::canonicalize(paths.data.join("projects")).is_ok_and(|p| p == up)
+            })
+    };
+    if global.as_deref() != Some(folder) && !project() {
         return None;
     }
     let file = crate::private::options()

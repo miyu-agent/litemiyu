@@ -47,7 +47,10 @@
       "subject": "to",
       "icon": "↗"
     },
-    "load_tools": {"name": "加载工具", "icon": "⇣"},
+    "load_tools": {
+      "name": "加载工具",
+      "icon": "⇣"
+    },
     "sessions": {
       "name": "列出会话",
       "icon": "≡"
@@ -74,6 +77,15 @@
       "name": "跨会话消息",
       "subject": "to",
       "icon": "↗"
+    },
+    "view": {
+      "name": "查看",
+      "subject": "path",
+      "icon": "→"
+    },
+    "apply_patch": {
+      "name": "应用补丁",
+      "icon": "←"
     }
   },
   "said": {
@@ -85,6 +97,7 @@
     "read/past-end": "超出末尾，一共 {total} 行",
     "read/past-end-entries": "超出末尾，一共 {total} 项",
     "read/not-a-file": "不是普通文件，也不是目录",
+    "view/untaken": "这个模型收不了这类文件，未读取",
     "read/binary": "二进制文件，未读取",
     "read/image": "图片 {width}×{height}",
     "read/image-scaled": "图片 {width}×{height}（已缩小）",
@@ -111,6 +124,14 @@
     "edit/not-unique": "第 {index} 处匹配到 {count} 个位置",
     "edit/overlap": "第 {first} 处和第 {second} 处重叠",
     "edit/not-text": "不是文本文件",
+    "apply_patch/done": "改了 {count} 个文件",
+    "apply_patch/done/one": "改了 {count} 个文件",
+    "apply_patch/invalid": "补丁第 {line} 行格式不对",
+    "apply_patch/no-files": "补丁里没有文件",
+    "apply_patch/not-found": "{path}：第 {index} 块未找到",
+    "apply_patch/not-text": "不是文本文件",
+    "apply_patch/rolled-back": "写入失败，一个文件都没改：{error}",
+    "apply_patch/partial": "写入失败，有的文件已经改了：{error}",
     "shell/done": "{count} 行",
     "shell/quiet": "没有输出",
     "shell/exited": "退出码 {code}",

@@ -114,7 +114,7 @@ Anything you typed but did not send is placed on the command line of the next pr
 
 If you press `Ctrl+C` before the AI has started working (it has not written any of its answer and has not called a tool, and is only waiting for the model or thinking), the turn is undone: the sentence does not stay in the session's history, and the AI does not see it later in the conversation. If the sentence started a new session, that session is deleted as well and does not appear in the session list; if it continued an existing session, only this turn is undone, the rest of the session is unchanged, and you can bring the turn back with `/restore`. A turn in which the AI has already written part of its answer or called a tool is kept.
 
-When the AI asks you a question, the same question drawer as in the full-screen interface opens below the answer, with the same keys: `j`, `k` or `↑`, `↓` to choose and `Enter` to confirm. See [Tools and permissions](tools.md).
+When the AI needs to ask you something, it asks in its reply, and you answer by saying one more sentence at the prompt; see [Tools and permissions](tools.md#questions-from-the-ai).
 
 ## One session per terminal
 

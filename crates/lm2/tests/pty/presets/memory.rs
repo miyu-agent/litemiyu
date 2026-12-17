@@ -1,14 +1,15 @@
 // 预设里的「记忆」开关（2026-11-30 项目主人：「预设里加上记忆功能的开关。记忆功能先不改。」）：`presets.rs` 末尾 `include!` 它，
 // 名字在 `presets` 这一层（用得上 `switch.rs` 的 `pick`、`dones`）。在 `/preset` 的框里新建一个预设，在它的窗里「记忆」那一组关掉
-// 「记忆」，用它说一句：请求里没有记忆的目录那一块，假模型调 `read` 读记忆文件夹里的文件被拒（拒的那一句同数据目录里别的地方）；
-// 当场换成全部功能：下一个请求带上那一块，读得到；再换回来：又拒。全部功能开的新会话照常。
+// 「记忆」，用它说一句：请求里没有记忆的目录那一块，假模型调 `view` 读记忆文件夹里的文件照样读得到（OP-1，2026-12-17 主人：
+// 「记忆本质上是一个文件，如果AI想，它是可以读的。」原来这里被拒）；当场换成全部功能：下一个请求带上那一块；再换回来：这一句前面
+// 不再带那一块，文件照样读得到。全部功能开的新会话照常。
 
 /// 记忆文件夹里的两份：目录、一条记忆。
 const MEMORY_INDEX: &str = "- [偏好](偏好😀.md) — 喜欢紫色 😀\n";
 const MEMORY_NOTE: &str = "喜欢紫色 😀\n";
 
 /// 假模型读的那一份：照工作目录（`<临时目录>/work`）写的相对路径，指到数据根（`<临时目录>/litemiyu`）里的记忆文件夹。
-const READ_MEMORY: &str = r#"{"file_path":"../litemiyu/data/memory/偏好😀.md"}"#;
+const READ_MEMORY: &str = r#"{"path":"../litemiyu/data/memory/偏好😀.md"}"#;
 
 /// 两条测试各记各的请求（假模型照请求现回，几条测试同时跑）。
 static OFF_BODIES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -22,7 +23,7 @@ fn full_answers(body: &str) -> String {
     memory_answer(&FULL_BODIES, body)
 }
 
-/// 记下请求；最后一条是工具结果的说「看到了。」，是带「读记忆」的那一句的调 `read` 读那一条记忆，别的说「在。」。
+/// 记下请求；最后一条是工具结果的说「看到了。」，是带「读记忆」的那一句的调 `view` 读那一条记忆，别的说「在。」。
 fn memory_answer(bodies: &std::sync::Mutex<Vec<String>>, body: &str) -> String {
     bodies
         .lock()
@@ -37,7 +38,7 @@ fn memory_answer(bodies: &std::sync::Mutex<Vec<String>>, body: &str) -> String {
     match last["role"].as_str() {
         Some("tool") => says(&["看到了。"]),
         Some("user") if last["content"].as_str().is_some_and(|c| c.contains("读记忆")) => {
-            crate::replies::calls("read", READ_MEMORY)
+            crate::replies::calls("view", READ_MEMORY)
         }
         _ => says(&["在。"]),
     }
@@ -131,10 +132,11 @@ fn walk_to_memory(session: &Session, title: &str) {
     panic!("走不到记忆：\n{}", session.screen());
 }
 
+/// 原来拒的那一句（OP-1 起不再有）。
 const REFUSED: &str = "is inside LiteMiyu's own data, which no tool can read or change.";
 
 #[test]
-fn a_preset_with_memory_off_hands_no_index_and_refuses_the_folder_until_switched_back() {
+fn a_preset_with_memory_off_hands_no_index_but_the_folder_still_reads() {
     let base_url = crate::support::served_by(off_answers);
     let session = Session::launch(Some(&config(&base_url, "")), &[], &[]);
     session.wait_for("❯", "输入框");
@@ -151,7 +153,7 @@ fn a_preset_with_memory_off_hands_no_index_and_refuses_the_folder_until_switched
     session.press_enter();
     session.wait_for("已新建「不记😀」", "建好了");
     session.wait_for("记忆  1/1", "记忆那一组开着");
-    let screen = session.wait_for("注入环境信息  7/7", "注入环境信息那一组七项");
+    let screen = session.wait_for("注入环境信息  8/8", "注入环境信息那一组八项（EG-1 起多了工具使用教学）");
     assert!(!screen.contains("记忆的索引"), "{screen}");
     walk_to_memory(&session, "不记😀");
     session.type_text(" ");
@@ -164,13 +166,19 @@ fn a_preset_with_memory_off_hands_no_index_and_refuses_the_folder_until_switched
     session.wait_for("❯ 不记😀", "回到了 /preset 的框");
     session.type_text("s");
     session.wait_for("已切换：不记😀", "切过去了");
-    // 关着：没有记忆的目录那一块，读记忆文件夹被拒；别的几块照旧。
+    // 关着：没有记忆的目录那一块，读记忆文件夹照样读得到；别的几块照旧。
     let (said, result) = ask_memory(&session, &OFF_BODIES, "读记忆😀");
     assert!(!said.contains("<memory") && !said.contains("喜欢紫色"), "{said}");
-    assert!(said.starts_with("<env ") && said.contains("<session id="), "{said}");
-    assert!(result.contains(REFUSED) && !result.contains("喜欢紫色"), "{result}");
+    // SY-1：头一句前面先是本机、版本两行。
+    assert!(
+        said.starts_with("The local machine runs ")
+            && said.contains(".\n<env ")
+            && said.contains("<session id="),
+        "{said}"
+    );
+    assert!(result.contains("喜欢紫色 😀") && !result.contains(REFUSED), "{result}");
     session.wait_for("预设 不记😀", "侧边栏");
-    // 当场换成全部功能：下一个请求带上那一块，读得到。
+    // 当场换成全部功能：下一个请求带上那一块，照样读得到。
     open_list(&session);
     pick(&session, 0);
     session.type_text("s");
@@ -181,14 +189,14 @@ fn a_preset_with_memory_off_hands_no_index_and_refuses_the_folder_until_switched
         "{said}"
     );
     assert!(result.contains("喜欢紫色 😀") && !result.contains(REFUSED), "{result}");
-    // 再换回来：又拒；这一句前面不再带那一块（前面带过的留在历史里）。
+    // 再换回来：这一句前面不再带那一块（前面带过的留在历史里），文件照样读得到。
     open_list(&session);
     pick(&session, 2);
     session.type_text("s");
     session.wait_for("预设已换成「不记😀」", "换回来了");
     let (said, result) = ask_memory(&session, &OFF_BODIES, "读记忆三");
     assert!(!said.contains("<memory"), "{said}");
-    assert!(result.contains(REFUSED), "{result}");
+    assert!(result.contains("喜欢紫色 😀") && !result.contains(REFUSED), "{result}");
 }
 
 #[test]
@@ -200,7 +208,7 @@ fn the_full_preset_hands_the_index_and_reads_the_folder_as_before() {
     let (said, result) = ask_memory(&session, &FULL_BODIES, "读记忆😀");
     assert!(
         said.contains("<memory folder=\"")
-            && said.contains("/litemiyu/data/memory\">\n")
+            && said.contains("/litemiyu/data/memory\" scope=\"all projects\">\n")
             && said.contains(&format!("MEMORY.md:\n{MEMORY_INDEX}</memory>\n")),
         "{said}"
     );

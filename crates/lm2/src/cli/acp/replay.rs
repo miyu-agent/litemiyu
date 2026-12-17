@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
+use lm2_core::record::Record;
 use lm2_core::record::read::Kind;
-use lm2_core::record::{Record, Usage};
 use lm2_core::store::Log;
 use lm2_ui::json::Value;
 
@@ -15,34 +15,19 @@ use super::rpc::Rpc;
 use super::wire::{call_id, chunk, tool_call, tool_done};
 use crate::cli::ask::steps::Human;
 
-/// 把日志 `log` 报给编辑器（`report` 是假的只读账，`session/resume` 用）：交回读到的每次回答的用量（会话的账照它算）。读不了的
-/// 一行跳过。
-pub fn replay(
-    rpc: &Rpc,
-    session: &str,
-    cwd: &Path,
-    human: &Human,
-    log: &Log,
-    report: bool,
-) -> Vec<Usage> {
-    let mut used = Vec::new();
+/// 把日志 `log` 报给编辑器。读不了的一行跳过。
+pub fn replay(rpc: &Rpc, session: &str, cwd: &Path, human: &Human, log: &Log) {
     let mut lines = Lines::new(cwd, human);
     let mut buf = Vec::new();
     for i in 0..log.len() {
         if log.skipped(i) || log.read(i, &mut buf).is_err() {
             continue;
         }
-        let Ok(rec) = Record::parse(&buf, !report) else {
+        let Ok(rec) = Record::parse(&buf, false) else {
             continue;
         };
-        if rec.kind == Kind::Assistant {
-            used.push(rec.usage);
-        }
-        if report {
-            lines.line(i, rec, &mut |update| rpc.update(session, update));
-        }
+        lines.line(i, rec, &mut |update| rpc.update(session, update));
     }
-    used
 }
 
 /// 一行一行报成 `session/update`（整份重放、分段重放共用）：记着回答里开了、还没见到结果的调用（报给编辑器的编号、工具名、
@@ -51,6 +36,11 @@ pub struct Lines<'a> {
     cwd: &'a Path,
     human: &'a Human,
     calls: Vec<(String, String, String, String)>,
+    /// 回答里每一次调用在第几行（模型起的编号、行）：内层调用（CT-5）的编号照外层那一次的行。最近的在后。
+    outer: Vec<(String, usize)>,
+    /// 经命令派的子代理（`tool agent`，CT-5）的任务编号：交给命令的那一份报告（`k` 是 `job`、`quiet`）不当你说的话报，命令的
+    /// 输出里已经有它。
+    commanded: Vec<String>,
 }
 
 impl<'a> Lines<'a> {
@@ -59,6 +49,8 @@ impl<'a> Lines<'a> {
             cwd,
             human,
             calls: Vec::new(),
+            outer: Vec::new(),
+            commanded: Vec::new(),
         }
     }
 
@@ -66,6 +58,12 @@ impl<'a> Lines<'a> {
     pub fn line(&mut self, i: usize, rec: Record, out: &mut dyn FnMut(Value)) {
         let (cwd, human) = (self.cwd, self.human);
         match rec.kind {
+            // 交给 `tool agent` 那条命令的报告（CT-5）：命令的输出里有，不再当你说的话报一遍。
+            Kind::User
+                if rec
+                    .job
+                    .as_ref()
+                    .is_some_and(|n| n.agent && n.quiet && self.commanded.contains(&n.job)) => {}
             Kind::User => {
                 let said = match &rec.shell {
                     Some(shell) => shell.command.as_str(),
@@ -99,8 +97,39 @@ impl<'a> Lines<'a> {
                 }
                 for call in rec.calls {
                     let id = call_id(i, &call.id);
+                    self.outer.push((call.id.clone(), i));
                     out(tool_call(human, cwd, (&id, &call.name, &call.args)));
                     self.calls.push((id, call.name, call.args, call.id));
+                }
+            }
+            // 经通道办的内层调用（CT-5）：同看着办的时候，一张卡片开头、一张结果。
+            Kind::Inner => {
+                let line = self
+                    .outer
+                    .iter()
+                    .rev()
+                    .find(|(id, _)| *id == rec.parent)
+                    .map_or(i, |o| o.1);
+                let id = call_id(line, &rec.id);
+                // 补丁里的相对路径照调用时的目录补全（CT-9d）；没记的照会话的工作目录。
+                let there = Path::new(&rec.cwd);
+                let here = if there.is_absolute() { there } else { cwd };
+                out(tool_call(human, here, (&id, &rec.name, &rec.args)));
+                out(tool_done(
+                    cwd,
+                    (&id, &rec.name, &rec.args),
+                    rec.ok,
+                    &rec.output,
+                ));
+                if rec.name == "subagent"
+                    && let Some(job) = rec.said.as_ref().and_then(|s| {
+                        s.fields
+                            .iter()
+                            .find(|(k, _)| k == "job")
+                            .map(|(_, v)| v.clone())
+                    })
+                {
+                    self.commanded.push(job);
                 }
             }
             _ => {}

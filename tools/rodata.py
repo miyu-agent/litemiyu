@@ -95,10 +95,76 @@ for line in open(f"/proc/{pid}/maps"):
 if base is None:
     raise gdb.GdbError("没找到程序装在哪")
 MPROTECT = "((int(*)(unsigned long,unsigned long,int))mprotect)"
+# 调 `mprotect` 的那一下被信号打断（OR-2，2026-12-17）：程序自己用的信号照常交给它（`RO_SIGNALS`），起的命令退出时的 `SIGCHLD`
+# 可能正好在调 `mprotect` 时交到这条线程，程序的信号处理（`signal-hook` 往自己的管道写一个字节 `b"X"`，这个字节在只读数据里）
+# 在调用当中跑，写的那一下回 EFAULT、停在下面的捕获点上。gdb 报「调的函数里停下了」，原来这一下报错就让 gdb 段整个退出、连带
+# 杀掉程序（主线头 SU-1 以后那个字节所在的页不再被别的读顺带放开，才撞上）。现在接住：调用当中的停照平常的办法处理（读只读数据的
+# 放开那一页、系统调用回 EFAULT 的放开缓冲区重做），只放这条线程走，直到信号处理做完、`mprotect` 回到 gdb 放的返回处（gdb 在那里
+# 悄悄停下、把寄存器放回调用以前）；再照 `/proc/<pid>/maps` 核对页的保护，没改的重调，最多 `CUTS` 次。
+CUTS = 3
+# 一次被打断的调用当中最多处理这么多次停（信号处理只走几十条指令，碰到的页不多）。
+INNER = 1000
+def applied(page, length, flag):
+    lo, hi, seen = base + page, base + page + length, []
+    for line in open(f"/proc/{pid}/maps"):
+        fields = line.split()
+        start, end = (int(x, 16) for x in fields[0].split("-"))
+        if start < hi and end > lo:
+            seen.append(fields[1][0] == ("r" if flag else "-"))
+    return bool(seen) and all(seen)
+def spot():
+    return int(gdb.parse_and_eval("$pc")), int(gdb.parse_and_eval("$sp"))
+def finish(before):
+    late = []
+    for _ in range(INNER):
+        if spot() == before:
+            break
+        address = fault()
+        if address is not None:
+            page = address & ~(PAGE - 1)
+            if not LO <= page < HI:
+                raise gdb.GdbError(f"调 mprotect 当中读到只读数据以外：{address:#x}")
+            i = section(address)
+            if i is not None and i not in hot:
+                hot.add(i)
+                order.append(i)
+                state["new"] = time.time()
+            protect(page, PAGE, 1)
+            late.append(page)
+        elif not kernel_read():
+            pc = spot()[0] - base
+            raise gdb.GdbError(f"调 mprotect 当中停在 {pc:#x}，不是认得的停")
+        gdb.execute("continue")
+    else:
+        raise gdb.GdbError(f"调 mprotect 当中停了 {INNER} 次还没回来")
+    for page in late:
+        there = on_page(page)
+        if page not in opened and not (there and all(k in hot for k in there)):
+            protect(page, PAGE, 0)
 def protect(page, length, flag):
     gdb.execute("set scheduler-locking on")
-    if int(gdb.parse_and_eval(f"{MPROTECT}({base + page},{length},{flag})")) != 0:
-        raise gdb.GdbError("mprotect 没成")
+    for attempt in range(1, CUTS + 1):
+        before = spot()
+        try:
+            got = int(gdb.parse_and_eval(f"{MPROTECT}({base + page},{length},{flag})"))
+        except gdb.error as error:
+            if "in a function called from GDB" not in str(error):
+                raise
+            state["cut"] = state.get("cut", 0) + 1
+            stopped = spot()[0] - base
+            finish(before)
+            done = applied(page, length, flag)
+            print(f"OR-2 接住：mprotect({page:#x}, {length}, {flag}) 第 {attempt} 次在调用当中停在 {stopped:#x}，处理完回到了"
+                  f"调用处；页的保护{'改了' if done else '没改，补做'}", flush=True)
+            if done:
+                return
+            continue
+        if got != 0:
+            raise gdb.GdbError("mprotect 没成")
+        if attempt > 1:
+            print(f"OR-2 补做成了：mprotect({page:#x}, {length}, {flag})", flush=True)
+        return
+    raise gdb.GdbError(f"mprotect 连着 {CUTS} 次被打断，页的保护也没改")
 def on_page(page):
     i = bisect.bisect_right(STARTS, page) - 1
     found = [i] if i >= 0 and SECS[i][0] + SECS[i][1] > page else []
@@ -223,7 +289,7 @@ rest = sorted({k for page in opened for k in on_page(page) if k not in hot})
 # 先写别的名字、写完关上再改名：读的一头只会读到完整的一份（gdb 半路死掉的，那一头看到的是没有这个文件）。
 with open(os.environ["RO_OUT"] + ".part", "w") as stream:
     json.dump({"order": [SECS[i][2] for i in order], "bytes": sum(SECS[i][1] for i in order), "traps": traps,
-               "opened": len(opened), "retried": state.get("retried", 0), "rest": [SECS[k][2] for k in rest], "rest_bytes": sum(SECS[k][1] for k in rest),
+               "opened": len(opened), "retried": state.get("retried", 0), "cut": state.get("cut", 0), "rest": [SECS[k][2] for k in rest], "rest_bytes": sum(SECS[k][1] for k in rest),
                "seconds": round(time.time() - start, 1), "why": state["why"]}, stream)
 os.replace(os.environ["RO_OUT"] + ".part", os.environ["RO_OUT"])
 gdb.execute("kill")

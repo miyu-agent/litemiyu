@@ -89,8 +89,12 @@ impl Ctx {
         let Some(jobs) = self.jobs.as_ref() else {
             return 0;
         };
+        // 报了 `scheduled`、还定着下一次醒来的子代理（CT-4c）同在跑的一起停，定时一起取消。
         let stopped = jobs
             .running_ids()
+            .into_iter()
+            .chain(jobs.scheduled_ids())
+            .collect::<Vec<_>>()
             .iter()
             .filter(|job| jobs.stop(job, false).is_ok())
             .count();

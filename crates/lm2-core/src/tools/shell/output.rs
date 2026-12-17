@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 
+use super::binary;
 use crate::tools::fill;
 
 /// 给模型看的最多多少个字（照 Claude Code）。
@@ -74,8 +75,11 @@ impl Capture {
     }
 
     /// 到时挪到后台那一刻的输出（旧程序 `Results::so_far`，阶段 3 P2）：没超过上限的整段，超过的头、一行省了多少、尾；写进
-    /// 后台命令的输出文件开头。
+    /// 后台命令的输出文件开头。二进制段照给模型看的换成一行（[`binary`]）。
     pub(crate) fn so_far(&self) -> String {
+        if let Some(shown) = self.folded() {
+            return self.shorten(&shown, false);
+        }
         let text = self.text();
         if text.chars().count() <= LIMIT {
             return unix(&text);
@@ -88,8 +92,11 @@ impl Capture {
     }
 
     /// 给模型看的输出（旧程序 `Results::body`）：没超过上限的整段，超过的截成头尾两段，中间说省了多少，末尾说一共多少、怎么看全。
-    /// 每一段都以换行结尾；什么都没输出的是空的。
+    /// 每一段都以换行结尾；什么都没输出的是空的。二进制段先换成一行（CT-17，[`binary`]）再截；全是文字的同改以前逐字节一样。
     pub(crate) fn body(&self) -> String {
+        if let Some(shown) = self.folded() {
+            return self.shorten(&shown, true);
+        }
         let text = self.text();
         if text.chars().count() <= LIMIT {
             return line(unix(&text));
@@ -103,6 +110,55 @@ impl Capture {
             + &said(text!("shell/omitted.txt"), &[("count", &omitted)])
             + &line(unix(tail))
             + &said(text!("shell/truncated.txt"), &[("total", &total)])
+    }
+
+    /// 留下的头尾里有二进制的：分好块拼成给模型看的字（[`binary::joined`]）。没有的是 `None`，照原来的办。
+    fn folded(&self) -> Option<binary::Shown> {
+        let (front, back) = self.tail.as_slices();
+        if !binary::has_binary(&self.head)
+            && !binary::has_binary(front)
+            && !binary::has_binary(back)
+        {
+            return None;
+        }
+        let tail: Vec<u8> = self.tail.iter().copied().collect();
+        let kept = (self.head.len() + tail.len()) as u64;
+        let dropped = self.bytes.saturating_sub(kept);
+        let dropped_chars = self
+            .chars
+            .saturating_sub(binary::chars(&self.head) + binary::chars(&tail));
+        let pieces = binary::joined(&self.head, &tail, dropped, dropped_chars);
+        Some(binary::Shown::of(&pieces))
+    }
+
+    /// 换过二进制的字照 [`LIMIT`] 截（同 [`Capture::body`]、[`Capture::so_far`]）：头尾不截在换上去的那一行中间；省了多少个字
+    /// 是一共的字数减去露出来的头尾代表的（原样的照字数，二进制段照它原来的字数，中间没留的那一句照它说的）；内存里没留中间的，
+    /// 没超过上限也照截过的说一共多少。`whole` 的是给模型看的结果（末尾那一句、每一段以换行结尾），不然是挪到后台时写进文件的。
+    fn shorten(&self, shown: &binary::Shown, whole: bool) -> String {
+        let text = &shown.text;
+        let total = said(
+            text!("shell/truncated.txt"),
+            &[("total", &self.chars.to_string())],
+        );
+        if text.chars().count() <= LIMIT {
+            if !whole {
+                return unix(text);
+            }
+            return line(unix(text)) + if shown.gap { &total } else { "" };
+        }
+        let end = shown.end_before(front(text, LIMIT / 2).len());
+        let start = shown
+            .start_after(text.len() - back(text, LIMIT / 2).len())
+            .max(end);
+        let covered = shown.covers(0..end) + shown.covers(start..text.len());
+        let omitted = self.chars.saturating_sub(covered).to_string();
+        let middle = said(text!("shell/omitted.txt"), &[("count", &omitted)]);
+        let (head, tail) = (&text[..end], &text[start..]);
+        if whole {
+            line(unix(head)) + &middle + &line(unix(tail)) + &total
+        } else {
+            line(unix(head)) + &middle + &unix(tail)
+        }
     }
 }
 
@@ -157,6 +213,10 @@ fn back(text: &str, most: usize) -> &str {
 }
 
 #[cfg(test)]
+#[path = "output/tests_binary.rs"]
+mod tests_binary;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -187,13 +247,13 @@ mod tests {
         let total = text.chars().count();
         assert!(body.starts_with("1\n2\n3\n"), "{}", &body[..20]);
         assert!(body.ends_with(&format!(
-            "19999\n20000\n(Showed the start and end of {total} characters. Output saved to a file can be read in full.)\n"
+            "19999\n20000\n(Showed the start and end of {total} characters.)\n"
         )));
         let (head, rest) = body.split_once("[... ").expect("有省掉的那一句");
         assert!(head.ends_with('\n'), "头一段截在行尾");
         let tail = rest.split_once("...]\n").expect("收尾").1;
         let shown = head.chars().count() + tail.chars().count()
-            - "(Showed the start and end of  characters. Output saved to a file can be read in full.)\n"
+            - "(Showed the start and end of  characters.)\n"
                 .chars()
                 .count()
             - total.to_string().len();

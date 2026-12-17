@@ -14,7 +14,7 @@ use std::path::Path;
 
 use lm2_json::{Reader, Token};
 
-use super::common::{Kind as Wants, Want, serde_error, want};
+use super::common::{Kind as Wants, Want, arg_takes, got_string, serde_error, want};
 use super::{Done, bad_args, failed, fill, ok, said, said_n};
 use crate::record::read::{Kind, Record};
 use crate::store::{self, Log, Session};
@@ -160,11 +160,7 @@ fn wanted(arguments: &str, offset: i64) -> Result<Wanted, Done> {
                 let text = r.string()?;
                 match text.trim().parse() {
                     Ok(n) => ints.push((k, n)),
-                    Err(_) => {
-                        bad = Some(format!(
-                            "{k}: invalid value: string {text:?}, expected an integer"
-                        ))
-                    }
+                    Err(_) => bad = Some(arg_takes(&k, "an integer", &got_string(&text))),
                 }
                 Ok(())
             }
@@ -250,6 +246,16 @@ fn look(log: &Log, wanted: &Wanted, (offset, parent): (i64, &str)) -> std::io::R
         let Ok(rec) = Record::parse(&buf, false) else {
             continue;
         };
+        // 派出去的子代理：原生派的记在工具结果上，`litemiyu tool agent` 派的记在内层调用那一条上（CT-3）。
+        if let Some(started) = rec.said.as_ref().filter(|s| s.key == "agent/started") {
+            kids.extend(
+                started
+                    .fields
+                    .iter()
+                    .filter(|(k, _)| k == "session")
+                    .map(|(_, v)| v.clone()),
+            );
+        }
         let who = match rec.kind {
             Kind::User => "user",
             Kind::Assistant | Kind::Compact => "assistant",
@@ -267,15 +273,6 @@ fn look(log: &Log, wanted: &Wanted, (offset, parent): (i64, &str)) -> std::io::R
         );
         if rec.kind == Kind::Tool && lookups.contains(&rec.id) {
             continue;
-        }
-        if let Some(started) = rec.said.as_ref().filter(|s| s.key == "agent/started") {
-            kids.extend(
-                started
-                    .fields
-                    .iter()
-                    .filter(|(k, _)| k == "session")
-                    .map(|(_, v)| v.clone()),
-            );
         }
         let at = rec.at.map_or(0, |a| a as i64);
         let picked = (wanted.from..=wanted.to).contains(&seq)

@@ -48,8 +48,6 @@ pub fn resolve(cwd: &Path, home: Option<&Path>, input: &str) -> Result<PathBuf, 
 }
 
 /// 把一条绝对路径换成真实的位置，同 [`resolve()`]：链接照它指向的地方算，还不存在的照最近的、已经存在的上级目录算。
-/// 记自己的几个数据目录也照它（旧程序 LM-7，[`super::Own`]）：目录还没建、上级里有链接（macOS 的 `/tmp`、`/var` 就是链接）时，只
-/// `canonicalize` 的话记下的是原样的路径，和照这里换出来的真实位置对不上。
 ///
 /// # Errors
 ///

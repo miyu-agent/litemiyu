@@ -18,6 +18,7 @@ mod compat;
 mod find;
 pub mod headers;
 pub mod learned;
+pub mod levels;
 pub use added::{added_models, reported};
 pub use compat::{Compat, Continuation, Replay, Toggle, with_placeholders};
 pub use find::{Address, Found, KeyRef, find};
@@ -249,20 +250,25 @@ pub fn facts(cache: &Path, model: &Model) -> Facts {
     );
     // 这一家能照开关关思考：Anthropic 的接口自带，OpenAI Chat 要档案写了开关（同旧程序 `Provider::switchable`）。
     let switchable = driver == Driver::Anthropic || compat.toggle.is_some();
-    let levels = match (&model.reasoning, &info) {
+    let mut levels = match (&model.reasoning, &info) {
         (Some(written), _) => levels(written),
         (None, Some(info)) => levels(&catalog::levels(info, switchable)),
         (None, None) => Vec::new(),
     };
+    // 配置写了默认的那一档、没写有哪几档、目录也没给的，照接口的常见几档（CT-9k，`levels.rs`）。
+    if levels.is_empty() && model.reasoning.is_none() && model.effort.is_some() {
+        levels = levels::common(driver, levels::is_deepseek(&key, &model.name), switchable);
+    }
     let effort = model
         .effort
         .clone()
         .or_else(|| info.as_ref()?.effort.clone())
         .filter(|e| levels.iter().any(|l| l == e));
-    let sees = match &model.inputs {
-        Some(inputs) => inputs.iter().any(|i| i == "image"),
-        None => info.as_ref().is_some_and(catalog::Info::sees_images),
+    let inputs = match &model.inputs {
+        Some(written) => catalog::Inputs::of(written.iter().map(String::as_str)),
+        None => info.as_ref().and_then(|i| i.inputs).unwrap_or_default(),
     };
+    let sees = inputs.has("image");
     // 手写的价格整份照它（本机的服务也是，M-13：同旧程序 `facts/priced.rs`）；没写的本机的服务算 0、别的照模型目录。倍率照
     // 模型写的（M-12）。
     let price = match model.price.clone() {

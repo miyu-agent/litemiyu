@@ -14,6 +14,10 @@
 //!   标签），别的写占位那一句。工具结果是一块 `tool_result`，里面一块字（没有输出的写「没有输出」那一句），没成的另写
 //!   `"is_error":true`。回答照 `kept`（见下）的先后写带签名的 `thinking`、`redacted_thinking`、`text`、`tool_use`（参数是一个
 //!   JSON 对象的原样嵌进去，别的写 `{}`）；没有 `kept` 的写正文、调用，思考不写（没签名的发回去这一家报 400）。
+//! - 思考块回传哪几条（CT-7a1，`encode.rs` 的 `Replay`）：签名绑着产生它时的 `system`、`tools` 和前面的消息。回答记着那一次
+//!   的指纹（[`fingerprint`]）；和这一次不一样的、没记的、压缩以前产生的（[`Frame::stale_upto`]）过期，从最前面去到最后一条
+//!   过期的为止（只从头连续地去掉），记着 `alone` 的那一条前面的全部去掉，[`Frame::drop_thinking`] 的一个都不带。被去掉的
+//!   只是思考块，正文、调用照旧。
 //! - 缓存打点 `"cache_control":{"type":"ephemeral"}`，接在一块的最后一格后面，最多三处：system 那一块（system 是空的打在最后
 //!   一件工具上）；最后一条 `assistant` 前面那一条消息的最后一块（上一次请求的末尾）；最后一条消息的最后一块（这一次的末尾）。
 //!   思考块不打，往前找这一条里能打的，整条都没有的这一处不打。
@@ -49,15 +53,19 @@
 //! 没有思考块的回答 `kept` 是空的。编码时只读 `family` 是 `anthropic` 的；长度、编号对不上的当没有。
 
 // 两种接口共用的（Responses 也用）。
+mod binding;
 pub(in crate::drivers) mod common;
 mod decode;
 mod encode;
 pub(in crate::drivers) mod failure;
+mod replay;
 
 use std::io::{self, BufRead, Write};
 
 use super::{Frame, Items, Media};
 use crate::openai::{Piece, Reply};
+
+pub use binding::{fingerprint, unbound};
 
 /// 列模型发到地址后面的这一截。
 pub const MODELS_PATH: &str = "/models?limit=1000";
@@ -94,5 +102,7 @@ pub fn stream(
 pub(in crate::drivers) mod testing;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_binding;
 #[cfg(test)]
 mod tests_streams;

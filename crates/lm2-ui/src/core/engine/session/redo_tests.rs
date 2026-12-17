@@ -84,7 +84,10 @@ fn redo_probe() {
     let revert = record::revert_by(4, &[(3, 6)], Some("redo-4-0000000000000"));
     got.lock().expect("锁").clear();
     limit(Some(size + revert.len() as u64 + 1));
-    o.redo(Some("第二句，改过：香蕉😀".into()));
+    o.redo(Some(super::super::super::live::Edited {
+        text: "第二句，改过：香蕉😀".into(),
+        ..Default::default()
+    }));
     limit(None);
     let updates = std::mem::take(&mut *got.lock().expect("锁"));
     assert!(

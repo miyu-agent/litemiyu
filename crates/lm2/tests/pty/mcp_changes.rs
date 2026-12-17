@@ -4,7 +4,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 
-use crate::replies::{calls, says};
+use crate::replies::{runs, says};
 use crate::support::{Session, served};
 
 /// 假的服务：`$1` 记收到的每一行，`$2` 是计数的文件。起步两件（`echo`、`gone`）；调过一次以后推 `list_changed`，再列时
@@ -45,12 +45,15 @@ fn a_changed_tool_list_reaches_the_next_turn_of_an_open_window() {
     std::fs::write(&script, FAKE).expect("写得进");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("改得了");
     let (log, count) = (dir.join("seen"), dir.join("count"));
+    // CT-3：MCP 服务的工具经命令 `litemiyu tool fake.<工具>` 调，不在请求的工具里；工具面换没换照命令调不调得通看（换了以后
+    // 没了的报「这个会话没有这条命令」）。原来照请求里的工具名看，第二次调的也是 `echo`、下一句话只调 `extra`。
     let server = served(vec![
         says(&["热好了。"]),
-        calls("mcp__fake__echo", "{}"),
-        calls("mcp__fake__echo", "{}"),
+        runs("fake.echo", "{}"),
+        runs("fake.gone", "{}"),
         says(&["调了两次。"]),
-        calls("mcp__fake__extra", "{}"),
+        runs("fake.gone", "{}"),
+        runs("fake.extra", "{}"),
         says(&["新的也调了。"]),
     ]);
     let config = format!(
@@ -80,21 +83,20 @@ fn a_changed_tool_list_reaches_the_next_turn_of_an_open_window() {
         .iter()
         .map(|b| String::from_utf8_lossy(b).into_owned())
         .collect();
-    let has = |n: usize, name: &str| talks[n].contains(&format!("\"name\":\"{name}\""));
-    assert!(has(1, "mcp__fake__gone") && !has(1, "mcp__fake__extra"));
+    let refused = |n: usize, name: &str| {
+        talks[n].contains(&format!("this session has no command \\\"fake.{name}\\\""))
+    };
+    assert_eq!(talks.len(), 7, "{talks:?}");
     assert!(
-        !has(2, "mcp__fake__extra") && has(2, "mcp__fake__gone"),
-        "同一轮里接着的请求不换工具面"
+        !refused(3, "gone") && talks[3].contains("echoed"),
+        "同一轮里接着的调用不换工具面：{}",
+        talks[3]
     );
+    assert!(refused(5, "gone"), "下一句话没了少的：{}", talks[5]);
     assert!(
-        has(4, "mcp__fake__extra") && !has(4, "mcp__fake__gone"),
-        "下一句话的请求里多了新的、没了少的：{}",
-        talks[4]
-    );
-    assert!(
-        !talks[5].contains("There is no tool named"),
+        !refused(6, "extra") && talks[6].matches("echoed").count() == 3,
         "新工具调得通：{}",
-        talks[5]
+        talks[6]
     );
     let seen = std::fs::read_to_string(&log).expect("服务记了");
     let calls: Vec<&str> = seen.lines().filter(|l| l.contains("tools/call")).collect();

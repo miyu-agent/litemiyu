@@ -5,7 +5,7 @@
 //! 连着调两次：第二次报的比第一次多的，正好是这中间多出来的两条消息（第一次的结果、第二次的调用）照旧程序的数法算的数。
 
 use crate::cli::{Home, Input, serve, stream};
-use crate::replies::{calls, says};
+use crate::replies::{runs, says};
 use crate::wire_replies;
 
 /// 报的估数（`Context: about N tokens.`）。
@@ -22,8 +22,8 @@ fn reported(content: &str) -> u64 {
 #[test]
 fn the_context_estimate_counts_each_call_id_like_the_old_kernel() {
     let server = serve(vec![
-        stream(calls("session_usage", "{}")),
-        stream(calls("session_usage", "{}")),
+        stream(runs("session_usage", "{}")),
+        stream(runs("session_usage", "{}")),
         stream(says(&["好"])),
     ]);
     let home = Home::new(Some(&server.base_url));
@@ -39,9 +39,12 @@ fn the_context_estimate_counts_each_call_id_like_the_old_kernel() {
         .map(|m| m["content"].as_str().unwrap_or_default())
         .collect();
     assert_eq!(tools.len(), 2, "{tools:?}");
-    // 第一次的结果：照字节算；第二次的调用：名字、参数、编号那一段（`{"id":"call_1"}`）加起来算，各向上取整。
+    // 第一次的结果：照字节算；第二次的调用：名字、参数、编号那一段（`{"id":"call_1"}`）加起来算，各向上取整。CT-3 起调的是
+    // `shell`，参数是跑命令的那一份。
     let result = (tools[0].len() as u64).div_ceil(4);
-    let call = ("session_usage".len() + "{}".len() + r#"{"id":"call_1"}"#.len()) as u64;
+    let call = ("shell".len()
+        + crate::replies::tool_shell("session_usage", "{}").len()
+        + r#"{"id":"call_1"}"#.len()) as u64;
     assert_eq!(
         reported(tools[1]) - reported(tools[0]),
         result + call.div_ceil(4),
@@ -57,18 +60,20 @@ fn thinking_counted(
     reply: fn(&str, &str, &str, Option<wire_replies::Call<'_>>) -> String,
 ) -> (u64, u64) {
     let (think, secret) = ("先想一想：看看用量 😀。", "c2lnbmF0dXJl+/0123456789==");
+    // CT-3：在 `shell` 里经命令调。
+    let usage = crate::replies::tool_shell("session_usage", "{}");
     let server = serve(vec![
         stream(reply(
             think,
             secret,
             "看一下",
-            Some(("id_1", "session_usage", "{}")),
+            Some(("id_1", "shell", &usage)),
         )),
         stream(reply(
             think,
             secret,
             "再看一下",
-            Some(("id_2", "session_usage", "{}")),
+            Some(("id_2", "shell", &usage)),
         )),
         stream(reply("", "", "好", None)),
     ]);
@@ -87,7 +92,7 @@ fn thinking_counted(
     assert_eq!(outputs.len(), 2, "{last}");
     let result = (outputs[0].len() as u64).div_ceil(4);
     let grew = reported(&outputs[1]) - reported(&outputs[0]);
-    let words = think.len() + "再看一下".len() + "session_usage".len() + "{}".len();
+    let words = think.len() + "再看一下".len() + "shell".len() + usage.len();
     let private = if driver == "anthropic" {
         format!(r#"{{"id":"id_2"}}{{"signature":"{secret}"}}"#)
     } else {

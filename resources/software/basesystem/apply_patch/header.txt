@@ -1,0 +1,1 @@
+"{text}" is not a file header. A file section starts with "*** Add File: <path>", "*** Delete File: <path>" or "*** Update File: <path>".

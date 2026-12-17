@@ -1,5 +1,5 @@
 //! 会话当中换预设（2026-11-30，[`Conn::switch_preset`]）：换过去以后系统提示、工具清单和一开始就用它开的会话逐字节一样；换回全部
-//! 功能的和从没换过的一样；关了用户身份再开回来，照这时的配置读。
+//! 功能的和从没换过的一样。系统提示只有提示词（SY-1），用户身份是回合开始带的事实。
 
 use std::path::{Path, PathBuf};
 
@@ -81,10 +81,7 @@ fn a_switched_session_asks_exactly_like_one_opened_with_that_preset() {
     round.switch_preset(reading);
     round.switch_preset(Chosen::Full);
     assert_eq!(round.ends_for_tests(), plain);
-    assert!(
-        plain.0.contains("<user>"),
-        "全部功能带用户身份：{}",
-        plain.0
-    );
+    // SY-1：用户身份是回合开始带的事实，不进系统提示。
+    assert_eq!(plain.0, "人格。写中文😀", "全部功能的系统提示也只有提示词");
     let _ = std::fs::remove_dir_all(root);
 }

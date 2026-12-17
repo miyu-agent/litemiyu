@@ -1,4 +1,4 @@
-//! 没照常跑完的一步交给模型、给人看的那几句（打断、跳过、没人回答，阶段 3），连同照给人看的那一句认「被拒」「跳过」
+//! 没照常跑完的一步交给模型、给人看的那几句（打断、重启了，阶段 3），连同照给人看的那一句认「被拒」「跳过」
 //! （[`unrun`]）。
 //!
 //! 以前这里还认高危命令（删根、删家目录、删系统目录、删 LiteMiyu 的数据、删远端的仓库），认出来的直接拒；2026-12-07 项目主人
@@ -53,28 +53,9 @@ pub fn restarted() -> Done {
     result!("restarted", false, &[])
 }
 
-/// `restart` 的换成 [`restarted`]，别的照原样。
-pub fn restarted_if(restart: bool, done: Done) -> Done {
-    if restart { restarted() } else { done }
-}
-
-/// 人还没答就打断了这一轮（模型问人时）。
-pub fn question_interrupted() -> Done {
-    result!("question-interrupted", false, &[])
-}
-
-/// 模型问人的时候人又说了一句：这一问作废。
-pub fn question_voided() -> Done {
-    result!("question-voided", false, &[])
-}
-
-/// 模型问人，这里没人能答（`ask` 不写 `--yes`）。
-pub fn question_unattended() -> Done {
-    result!("question-unattended", false, &[])
-}
-
 /// 没做成的一步是哪一种（同旧内核 `tool.result` 的 `status`），照它给人看的那一句（[`super::Said::key`]）认。`denied`、
-/// `unattended`、`approval-timed-out`、`skipped` 这几句现在不再出（要人确认的那一套 2026-12-05 去掉了，RM-1），旧日志里的照旧认。
+/// `unattended`、`approval-timed-out`、`skipped` 这几句现在不再出（要人确认的那一套 2026-12-05 去掉了，RM-1），`question-voided`、
+/// `question-unattended` 也不再出（CT-3b 删了 `ask_user`），旧日志里的照旧认。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unrun {
     /// 被拒：人拒了、没人确认、到点了、高危的命令（这几种都只在旧日志里有）；文件工具碰了自己的数据目录。
@@ -98,7 +79,9 @@ pub fn unrun(said: &str) -> Option<Unrun> {
         // 旧日志里被拦下的高危命令（HZ-3 起不再拦，只有旧记录还带着它；给人看的那几句也只留给它们用，见 `lm2-ui` 的
         // `human.rs`）。
         _ if said.starts_with("shell/hazard-") => Some(Unrun::Denied),
-        // 文件工具碰了自己的数据目录、路径说不清在哪（`tools/files.rs`）：同旧程序权限策略的 `Verdict::Deny`。
+        // 文件工具的路径说不清在哪（`tools/files.rs`）：同旧程序权限策略的 `Verdict::Deny`。`forbidden`（碰了自己的数据目录）、
+        // `environ`（碰了这个进程的环境变量）OP-1 起不再拦，只有旧日志里还带着它们（给人看的那几句也只留给它们用，
+        // `resources/core/human/`）。
         _ if matches!(
             said,
             "core/permissions/forbidden"
@@ -125,17 +108,19 @@ mod tests {
     }
 
     /// 被拒、跳过的那几句照给人看的那一句（`core/tool-results/…`）认；要人确认的那几句（`denied`、`unattended`）现在不再出
-    /// （RM-1），旧日志里的照旧认成被拒。
+    /// （RM-1），问人的那几句（`question-…`）也不再出（CT-3b），旧日志里的照旧认。
     #[test]
     fn answered_results_read_like_the_old_kernel() {
-        use super::{Unrun, question_voided, unrun};
-        let key = |d: super::Done| d.said.map(|s| s.key).unwrap_or_default();
+        use super::{Unrun, unrun};
         assert_eq!(unrun("core/tool-results/unattended"), Some(Unrun::Denied));
         assert_eq!(
             unrun("core/tool-results/denied-with-reason"),
             Some(Unrun::Denied)
         );
-        assert_eq!(unrun(key(question_voided())), Some(Unrun::Skipped));
+        assert_eq!(
+            unrun("core/tool-results/question-voided"),
+            Some(Unrun::Skipped)
+        );
         assert_eq!(unrun("shell/hazard-delete_root"), Some(Unrun::Denied));
         assert_eq!(unrun("core/tool-results/cancelled-before"), None);
     }

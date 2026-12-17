@@ -1,10 +1,8 @@
-//! 会话推来的提问（`question.asked`、`question.answered`）读成抽屉要的形状；作答换回内核的回答
-//! （[`crate::compat::event::Answer`]）交给会话。旧日志里问过人的确认定了的那一条（`tool.approval_decided`）读成 [`Decided`]，
-//! 正文照它写「不允许」那一行（要人确认的那一套 2026-12-05 去掉了，RM-1）。
+//! 读回的提问（`question.asked`、`question.answered`）读成写正文要的形状（CT-3b 起只有旧日志里有）。旧日志里问过人的确认定了的
+//! 那一条（`tool.approval_decided`）读成 [`Decided`]，正文照它写「不允许」那一行（要人确认的那一套 2026-12-05 去掉了，RM-1）。
 
 use crate::compat::event::{
-    Answer as Reply, ApprovalDecided, Decision as Decided_, QuestionAnswered, QuestionAsked,
-    Response,
+    ApprovalDecided, Decision as Decided_, QuestionAnswered, QuestionAsked,
 };
 use crate::json::{Error, Fields, FromJson, Value};
 
@@ -17,28 +15,13 @@ pub struct Asked {
     pub questions: Vec<Question>,
 }
 
-/// 一道题。
+/// 一道题（正文里写问题的原文，原文是空的写短名）。
 #[derive(Debug, Clone)]
 pub struct Question {
-    /// 标签上写的短名；没有的用「第 N 题」。
+    /// 标签上写的短名。
     pub header: Option<String>,
     /// 问题。
     pub question: String,
-    /// 选项；没有的只能自己写。
-    pub options: Vec<Choice>,
-    /// 能不能多选。
-    pub multiple: bool,
-}
-
-/// 一个选项。
-#[derive(Debug, Clone)]
-pub struct Choice {
-    /// 标题。
-    pub label: String,
-    /// 一行说明。
-    pub description: Option<String>,
-    /// 一段文字画：抽屉里画在选项右边（照 Claude Code）。
-    pub preview: Option<String>,
 }
 
 /// `question.answered` 的 `body`。
@@ -59,9 +42,6 @@ pub struct Answer {
     pub text: Option<String>,
     /// 补充的话（按 `n` 写的；核心 D-2 起有）。
     pub notes: Option<String>,
-    /// 写的字、补充里贴的图（图片块记着的文件，照先后；2026-11-28）。只在交出去的那一刻有：会话推来的回答里没有（图记在
-    /// 那条工具结果上，字里照留着块上的 `[图片 N]`）。
-    pub images: Vec<std::path::PathBuf>,
 }
 
 /// `tool.approval_decided` 的 `body`（旧日志里才有）。
@@ -97,16 +77,6 @@ impl Asked {
                 .map(|q| Question {
                     header: q.header.clone(),
                     question: q.question.clone(),
-                    options: q
-                        .options
-                        .iter()
-                        .map(|c| Choice {
-                            label: c.label.clone(),
-                            description: c.description.clone(),
-                            preview: c.preview.clone(),
-                        })
-                        .collect(),
-                    multiple: q.multiple,
                 })
                 .collect(),
         }
@@ -125,24 +95,9 @@ impl Answered {
                     picked: r.picked.clone(),
                     text: r.text.clone(),
                     notes: r.notes.clone(),
-                    images: Vec::new(),
                 })
                 .collect(),
         }
-    }
-
-    /// 交给会话的回答。
-    pub fn reply(&self) -> Reply {
-        Reply::Questions(
-            self.answers
-                .iter()
-                .map(|a| Response {
-                    picked: a.picked.clone(),
-                    text: a.text.clone(),
-                    notes: a.notes.clone(),
-                })
-                .collect(),
-        )
     }
 }
 
@@ -181,19 +136,6 @@ impl FromJson for Question {
         Ok(Self {
             header: f.or_default("header")?,
             question: f.take("question")?,
-            options: f.or_default("options")?,
-            multiple: f.or_default("multiple")?,
-        })
-    }
-}
-
-impl FromJson for Choice {
-    fn from_json(value: Value) -> Result<Self, Error> {
-        let mut f = Fields::of(value, "struct Choice")?;
-        Ok(Self {
-            label: f.take("label")?,
-            description: f.or_default("description")?,
-            preview: f.or_default("preview")?,
         })
     }
 }
@@ -215,7 +157,6 @@ impl FromJson for Answer {
             picked: f.or_default("picked")?,
             text: f.or_default("text")?,
             notes: f.or_default("notes")?,
-            images: Vec::new(),
         })
     }
 }

@@ -17,7 +17,8 @@ mod ending;
 mod parts;
 pub(in crate::turn) use ending::SUPERSEDED;
 pub(crate) use parts::error_message;
-use parts::{blob, certificate, millis, news, on_piece, too_long};
+pub(super) use parts::{Got, To};
+use parts::{blob, blob_lost, certificate, millis, news, on_piece, too_long};
 
 /// 一次出错（[`Failure`]）：没说要等多久的。
 pub(super) fn fail(class: &'static str, detail: impl Into<String>) -> Failure {
@@ -150,6 +151,7 @@ pub(super) fn request_again(
                 let _ = s.borrow_mut().append(REPLY_CUT);
             }
             let lost = std::mem::take(&mut *lost.borrow_mut());
+            crate::price::bill::note(&s.borrow(), &lost, &conn.label);
             spent.borrow_mut().add(&lost);
             (on.borrow_mut())(Event::Retry {
                 attempt,
@@ -174,30 +176,6 @@ pub(super) fn request_again(
         spent.borrow_mut().add(&lost.borrow());
     }
     got
-}
-
-/// 一次请求收完了：回答、出第一个字、整次的毫秒、每一块的起止。
-pub(super) struct Got {
-    pub reply: openai::Reply,
-    pub first: Option<u64>,
-    pub ms: u64,
-    pub spans: Vec<(u64, u64, u64)>,
-}
-
-/// 发给谁：会话头的种子（[`crate::models::headers::seed`]），另走一条路径的（DeepSeek 接着写，`continuing.rs`）。
-pub(super) struct To<'a> {
-    pub seed: &'a str,
-    pub url: Option<&'a lm2_net::Url>,
-}
-
-impl<'a> To<'a> {
-    /// 这个会话的请求，照平常的路径。
-    pub fn session(s: &'a Session) -> To<'a> {
-        To {
-            seed: crate::models::headers::seed(&s.meta),
-            url: None,
-        }
-    }
 }
 
 /// 一次出错（[`crate::drivers::classify`] 分好的）：上下文太长、报了上限的先记下用出来的窗口（[`Conn::learn`]）。
@@ -385,17 +363,19 @@ fn request(
         watch.disarm();
         return Err((f, false));
     }
-    let mut body = Body::new(conn, s, seen);
+    let mut plain = Body::new(conn, s, seen);
+    // 记进回答的指纹（Anthropic 的思考块，CT-7a1）。
+    let bound = plain.bound();
     // 前缀和上一次请求比变没变（同旧程序 `first_difference`）：照这一份请求的形状认。
-    let changed = body.shape().is_ok_and(|shape| conn.changed(shape));
+    let changed = plain.shape().is_ok_and(|shape| conn.changed(shape));
     // 这一次请求里人这一边的外壳（认模型编的下一轮）。
-    let shells = body.shells();
+    let shells = plain.shells();
     on(Event::Request {
         seen: seen as u64,
         changed,
     });
     // DeepSeek 接着写被打断的回复（`continuing.rs`）：改好的那一份、另一条路径。
-    let (mut rewritten, url) = match super::continuing::body(conn, s, seen, &mut body) {
+    let (mut rewritten, url) = match super::continuing::body(conn, s, seen, &mut plain) {
         Some((bytes, url)) => (Some(super::continuing::Rewritten(bytes)), Some(url)),
         None => (None, None),
     };
@@ -403,30 +383,54 @@ fn request(
         url: url.as_ref(),
         ..To::session(s)
     };
-    let body: &mut dyn lm2_net::Body = match &mut rewritten {
-        Some(r) => r,
-        None => &mut body,
-    };
     // 头一段内容到了以前撤掉了的，后面到的一段都不交（`turn/supersede.rs`）；头一段以前的空字不交。
     let (mut heard, mut dropped) = (false, false);
-    let got = send(conn, &to, body, cancel, &mut |piece| {
-        if dropped || (!heard && !news(&piece)) {
-            return;
-        }
-        if !heard {
-            heard = true;
-            if !watch.hear() {
-                dropped = true;
+    // 思考块的签名对不上被拒的（Anthropic，CT-7a1，[`crate::drivers::anthropic::unbound`]）：一个思考块都不带再发一次，只再发
+    // 一次。拒在出字以前，什么都没交出去。
+    let mut alone = false;
+    // 编码时才发现 blob 没有了的（FL-7）：重数再发一次（[`Body::recount`]），只再发一次。拒在发出以前，什么都没交出去。
+    let mut recounted = false;
+    let got = loop {
+        let body: &mut dyn lm2_net::Body = match &mut rewritten {
+            Some(r) => r,
+            None => &mut plain,
+        };
+        let got = send(conn, &to, body, cancel, &mut |piece| {
+            if dropped || (!heard && !news(&piece)) {
                 return;
             }
+            if !heard {
+                heard = true;
+                if !watch.hear() {
+                    dropped = true;
+                    return;
+                }
+            }
+            match piece {
+                Piece::Reasoning(t) => on(Event::Reasoning(t)),
+                Piece::Text(t) => on(Event::Text(t)),
+                Piece::Call { index, name } => on(Event::Call { index, name }),
+                Piece::CallArgs { index, text } => on(Event::CallArgs { index, text }),
+            }
+        });
+        match got {
+            Err(e)
+                if !alone
+                    && e.1.is_none()
+                    && rewritten.is_none()
+                    && conn.driver == Driver::Anthropic
+                    && crate::drivers::anthropic::unbound(&e.0.detail) =>
+            {
+                alone = true;
+                plain.drop_thinking();
+            }
+            Err(e) if !recounted && rewritten.is_none() && blob_lost(&e) => {
+                recounted = true;
+                plain = plain.recount();
+            }
+            got => break got,
         }
-        match piece {
-            Piece::Reasoning(t) => on(Event::Reasoning(t)),
-            Piece::Text(t) => on(Event::Text(t)),
-            Piece::Call { index, name } => on(Event::Call { index, name }),
-            Piece::CallArgs { index, text } => on(Event::CallArgs { index, text }),
-        }
-    });
+    };
     if watch.disarm() {
         return Err((fail(SUPERSEDED, "撤掉重发"), false));
     }
@@ -447,6 +451,8 @@ fn request(
                     first: got.first,
                     ms: got.ms,
                     spans: got.spans,
+                    bound,
+                    alone,
                 },
                 reply: got.reply,
                 first_ms: got.first,
@@ -466,6 +472,8 @@ fn request(
                 first: partial.first,
                 ms: partial.ms,
                 spans: partial.spans,
+                bound,
+                alone,
             };
             let partial = partial.reply;
             let got = !partial.text.is_empty() || !partial.reasoning.is_empty();

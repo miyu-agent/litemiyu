@@ -6,9 +6,11 @@
 它们用到的函数散在几十片里。走法和那一次一样，键照真终端发（`pty_run.key`：程序开了 kitty 键盘协议以后 `Esc`、`Ctrl+C` 照协议发），
 伪终端照真终端回话（`pty_run.answer`）。
 
-**步子**（[`STEPS`]，每一步做完等这一轮回完、屏幕静下来）：起来、说一句（`〔S3〕`）、一轮带工具（`〔S4〕`：`read`、`edit`、`shell`）、
+**步子**（[`STEPS`]，每一步做完等这一轮回完、屏幕静下来）：起来、说一句（`〔S3〕`）、一轮带工具（`〔S4〕`：`view`、经命令
+`apply_patch`、`shell`）、
 一段 Markdown（`〔RM〕`）、开关 `/model`、翻页、鼠标划过滚动点一下、开关 `/sessions`、`/effort`、贴一段 21 行的字再清空、`!` 跑一条命令、
-起一条后台命令（`〔RB〕`）、开关后台面板、模型提问在抽屉里答（`〔RA〕`）、派一个子代理等它报回（`〔RG〕`）、`/undo`、开关 `/help`、
+起一条后台命令（`〔RB〕`）、开关后台面板、模型经命令查有哪些工具再在前台派一个子代理等它报回（`〔RT〕`；2026-12-14 CT-3d 以前
+这一步是模型提问、在抽屉里答，CT-3 删了提问）、在后台派一个子代理等它报回（`〔RG〕`）、`/undo`、开关 `/help`、
 `/status`、`/preset`、闲一会儿。检查点（[`MARKS`]）：起来、说了一句、带过工具、开过几种选择框（`/sessions`、`/effort` 以后）、走完。
 
 假模型是 `bench/pace.py` 的那一份（照真模型的节奏，HTTPS）。"""
@@ -22,7 +24,7 @@ import pty_run
 # 检查点：走完这一步以后拍一张（名字是 `layout.SCENES["real"]` 里的）。
 MARKS = {"start": "真实用法 起来", "say": "真实用法 说一句", "tool": "真实用法 一轮带工具", "effort": "真实用法 开过选择框",
          "idle": "真实用法 走完"}
-STEPS = ("start", "say", "tool", "md", "mcp", "model", "page", "mouse", "sessions", "effort", "paste", "bang", "bg", "jobs", "ask", "agent",
+STEPS = ("start", "say", "tool", "md", "mcp", "model", "page", "mouse", "sessions", "effort", "paste", "bang", "bg", "jobs", "cmd", "agent",
          "undo", "help", "status", "preset", "idle")
 # 贴进来的那一段（21 行，中文、英文、表情结尾）。
 PASTE = "贴一段字：\n" + "第一行 hello 世界\n" * 20 + "完 😀"
@@ -116,21 +118,9 @@ class Walk:
             self.key("Return", 1.0)
             self.key("Escape", 0.5)
             self.key("Escape", 0.5)
-        elif name == "ask":
-            self.type("〔RA〕问我一个问题")
-            want = self.server.requests + 1
-            self.key("Return", 0.1)
-            end = time.monotonic() + 600 * self.slow
-            while self.server.requests < want and time.monotonic() < end:
-                pty_run.pump(self.fd, 0.2)
-            self.quiet(2.0)
-            # 抽屉开着：回车选头一个、再回车交上去，直到这一轮回完
-            before = len(self.server.finished)
-            for _ in range(4):
-                self.key("Return", 1.0)
-                if len(self.server.finished) > before:
-                    break
-            self.done(0 if len(self.server.finished) > before else 1)
+        elif name == "cmd":
+            # 主会话两次调用、一次回完（`〔RT〕`），前台派的子代理回一次（`〔S3〕`）。
+            self.say("RT", n=2, words="看看有哪些命令")
         elif name == "agent":
             self.say("RG", n=3, words="派一个子代理")
         elif name == "undo":

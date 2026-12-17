@@ -10,7 +10,7 @@ use crate::replies::says;
 fn with_levels(base_url: &str) -> String {
     format!(
         "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{base_url}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
-         [providers.fake.models.\"m1\"]\nreasoning = [\"low\", \"high\"]\neffort = \"low\"\n\n[models]\nchat = \"fake/m1\"\n"
+         [providers.fake.models.\"m1\"]\nreasoning = [\"low\", \"high\"]\neffort = \"low\"\ninputs = [\"text\", \"image\"]\n\n[models]\nchat = \"fake/m1\"\n"
     )
 }
 
@@ -65,7 +65,7 @@ fn thought_level_is_a_config_option_that_sets_the_effort_and_survives_reopening(
         .map(|o| o["value"].as_str().unwrap_or("?"))
         .collect();
     assert_eq!(values, ["default", "low", "high"], "{made}");
-    assert_eq!(effort["options"][0]["name"], "继承默认设置");
+    assert_eq!(effort["options"][0]["name"], "默认");
     // 这个模型没有的一档：参数不对。
     let bad = set(&mut editor, &session, "effort", "max");
     assert_eq!(bad["error"]["code"], -32602, "{bad}");
@@ -90,7 +90,7 @@ fn thought_level_is_a_config_option_that_sets_the_effort_and_survives_reopening(
     let loaded = editor.answer(id);
     let effort = option(&loaded["result"]["configOptions"], "effort");
     assert_eq!(effort["currentValue"], "high", "{loaded}");
-    // 回到「继承默认设置」：照配置的 low 发。
+    // 回到「默认」：只换这个会话，照配置的 low 发（ACP 不写配置，CT-9c）。
     let back = set(&mut editor, &session, "effort", "default");
     let effort = option(&back["result"]["configOptions"], "effort");
     assert_eq!(effort["currentValue"], "default", "{back}");
@@ -101,6 +101,38 @@ fn thought_level_is_a_config_option_that_sets_the_effort_and_survives_reopening(
     assert!(
         last.contains("\"reasoning_effort\":\"low\""),
         "回到配置的 low：{last}"
+    );
+    assert_eq!(editor.close(), Some(0));
+}
+
+/// CT-9c：ACP 的「默认」只管这个会话（ACP 选哪一档都不写配置，同全屏的 `s`）：选了以后照配置的那一档发，配置一个字节不动。
+#[test]
+fn choosing_default_over_acp_leaves_the_config_alone() {
+    let server = serve(vec![stream(says(&["好。"])), stream(says(&["标题"]))]);
+    let home = Home::new(None);
+    let text = with_levels(&server.base_url);
+    home.write_config(&text);
+    let mut editor = Editor::start(&home);
+    let session = editor.session(&home);
+    let chosen = set(&mut editor, &session, "effort", "high");
+    let effort = option(&chosen["result"]["configOptions"], "effort");
+    assert_eq!(effort["options"][0]["name"], "默认", "{chosen}");
+    let back = set(&mut editor, &session, "effort", "default");
+    let effort = option(&back["result"]["configOptions"], "effort");
+    assert_eq!(effort["currentValue"], "default", "{back}");
+    let id = editor.request("session/prompt", prompt(&session, "想一想"));
+    editor.answer(id);
+    let talks = server.talks();
+    let last = talks.last().expect("发了");
+    assert!(
+        last.contains("\"reasoning_effort\":\"low\""),
+        "照配置的 low：{last}"
+    );
+    let config = home.data.join("config").join("config.toml");
+    assert_eq!(
+        std::fs::read_to_string(config).expect("读得了"),
+        text,
+        "配置不动"
     );
     assert_eq!(editor.close(), Some(0));
 }
@@ -198,7 +230,7 @@ fn a_new_session_uses_the_default_preset_from_the_config() {
     let home = Home::new(None);
     let base = with_levels(&server.base_url);
     home.write_config(&format!(
-        "{base}\n[sessions]\ndefault = \"web-lite\"\n\n[presets.web-lite]\nunlisted = \"off\"\n\n[presets.web-lite.features]\nread = true\n"
+        "{base}\n[sessions]\ndefault = \"web-lite\"\n\n[presets.web-lite]\nunlisted = \"off\"\n\n[presets.web-lite.features]\nview = true\n"
     ));
     let mut editor = Editor::start(&home);
     let session = editor.session(&home);
@@ -212,6 +244,6 @@ fn a_new_session_uses_the_default_preset_from_the_config() {
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap_or("?"))
         .collect();
-    assert_eq!(tools, ["read"], "照默认预设：{talk}");
+    assert_eq!(tools, ["view"], "照默认预设：{talk}");
     editor.close();
 }

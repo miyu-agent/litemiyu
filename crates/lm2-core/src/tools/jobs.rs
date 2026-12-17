@@ -1,15 +1,16 @@
 //! `jobs`（阶段 3 P2，照 litemiyu `02f0b081` 的 `basesystem/jobs.rs`、`jobs/page.rs`）：列出这个会话的后台命令和子代理、读一条的
-//! 输出（一页最多 3 万个字，`offset` 从第几行起；`wait` 先等它结束、最多 [`WAIT_MAX`] 秒，2026-11-28 帮手六十九）、停掉一条
-//! （她自己停的不叫醒她）。字从 `resources/software/basesystem/jobs/`
+//! 输出（一页最多 3 万个字，`offset` 从第几行起）、停掉一条（她自己停的不叫醒她）。CT-9f2 起没有 `wait`：后台任务、子代理结束时
+//! 本来就叫醒会话交结果，固定时间再看用 `schedule_wakeup`。字从 `resources/software/basesystem/jobs/`
 //! 原样取，每一句占一行。子代理那一半是阶段 3 P1 接上的。
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;
 
-use super::common::{Kind, Want, serde_error, want};
+use super::common::{Kind, Want, arg_missing, serde_error, want};
 use super::{Args, Done, bad_args, failed, ok, said, said_n};
 use crate::jobs::render::fill;
 use crate::jobs::{JobError, Jobs};
+use crate::tools::shell::binary::{self, Emit, Fold};
 
 macro_rules! jobs_text {
     ($path:literal) => {
@@ -21,56 +22,42 @@ macro_rules! jobs_text {
     };
 }
 
+/// `action` 也认的写法和它同哪一个（CT-18）：说明写的是「List, read or stop」，动作名是 `output`（[`super::ALSO`]）。
+pub(super) const READ: (&str, &str) = ("read", "output");
+
 /// 一页最多几个字（同旧程序 `page.rs` 的 `LIMIT`）。
 const LIMIT: usize = 30_000;
 
-/// `output` 的 `wait` 最多等几秒（2026-11-28 帮手六十九，项目主人定 120 秒）：写得更大的照它，不报错。两分钟够等起服务、跑一段
-/// 测试；更久的照旧交给「结束了会叫醒她」，不让一次调用把这一轮占着太久（人看到的是一步一直在转）。
-pub(super) const WAIT_MAX: u64 = 120;
-
-pub(super) fn run(
-    args: &Args,
-    jobs: Option<&Arc<Jobs>>,
-    stop: &dyn Fn() -> bool,
-) -> Result<Done, Done> {
-    // 照旧程序 `basesystem/jobs.rs` 的 `Args` 读（serde：`action` 是三个里的一个，`id` 是字，`offset` 是不是负数的整数）：读不过的
-    // 那一句带位置（2026-11-28 帮手四十九，同 `shell`、文件工具的 `common::Typed`）。
-    const ACTIONS: &[&str] = &["list", "output", "stop"];
-    const WANTS: [Want; 4] = [
-        want("action", Kind::Variant(ACTIONS), true),
+pub(super) fn run(args: &Args, jobs: Option<&Arc<Jobs>>) -> Result<Done, Done> {
+    // 照旧程序 `basesystem/jobs.rs` 的 `Args` 读（`action` 是几个里的一个，`id` 是字，`offset` 是不是负数的整数，2026-11-28 帮手
+    // 四十九，同 `shell`、文件工具的 `common::Typed`）。说明写的是「List, read or stop」，`read` 同 `output`（CT-18，[`READ`]）。
+    const ACTIONS: &[&str] = &["list", "output", READ.0, "stop"];
+    const WANTS: [Want; 3] = [
+        want("action", Kind::Variant(ACTIONS), false),
         want("id", Kind::Str, false),
         want("offset", Kind::U64, false),
-        want("wait", Kind::U64, false),
     ];
     if let Some(why) = serde_error("jobs", &args.raw, &WANTS) {
         return Err(bad_args(&why));
     }
-    let action = args.need("action")?;
+    // 没写 `action` 的照 `list`（CT-13：`tool jobs` 不带参数，说明里写着「Default: list.」）。
+    let action = match args.str("action").unwrap_or("list") {
+        a if a == READ.0 => READ.1,
+        a => a,
+    };
     if action == "list" {
         return Ok(list(jobs));
     }
-    if !matches!(action, "output" | "stop") {
-        return Err(bad_args(&format!(
-            "unknown variant `{action}`, expected one of `list`, `output`, `stop`"
-        )));
-    }
+    // 读的时候核对过了：只会是 `output`、`stop`。
     let id = args
         .str("id")
         .filter(|v| !matches!(*v, "" | "undefined" | "null"))
-        .ok_or_else(|| bad_args("missing field `id`"))?;
+        .ok_or_else(|| bad_args(&arg_missing("id")))?;
     let Some(jobs) = jobs.filter(|j| j.known(id).is_some()) else {
         return Err(unknown(id));
     };
     if action == "output" {
-        // 带 `wait` 的先等它结束、最多等这么多秒（2026-11-28 帮手六十九）：结束了当场读；人打断了照前台命令跑着时打断的说。
-        let wait = args.num("wait").unwrap_or(0).min(WAIT_MAX);
-        if wait > 0 {
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(wait);
-            if !wait_for(jobs, id, until, stop) && stop() {
-                return Ok(super::guard::cancelled_running());
-            }
-        }
-        return Ok(output(jobs, id, args.num("offset"), wait));
+        return Ok(output(jobs, id, args.num("offset")));
     }
     match jobs.stop(id, true) {
         Ok(()) => Ok(ok(
@@ -82,28 +69,6 @@ pub(super) fn run(
             fill(jobs_text!("ended.txt"), &[("job", id)]),
             said("jobs/ended", &[("job", id.to_owned())]),
         )),
-    }
-}
-
-/// 等 `id` 结束，最多等到 `until`；结束了交回真。子代理报了一份、手上又有父会话后来的留言（在办、还没读到）的不算结束，接着等
-/// 它办完（XM-1：原来它报了头一份就当场回，留言还没读，却写成「等满了还在跑」）。
-fn wait_for(jobs: &Jobs, id: &str, until: std::time::Instant, stop: &dyn Fn() -> bool) -> bool {
-    loop {
-        if !jobs.wait_end(id, until, stop) {
-            return false;
-        }
-        let busy = jobs.agent_link(id).is_some_and(|link| {
-            let now = link.pulse.now();
-            now.working || now.unread > 0
-        });
-        let now = std::time::Instant::now();
-        if !busy || jobs.agent_stopped(id) {
-            return true;
-        }
-        if now >= until || stop() {
-            return false;
-        }
-        std::thread::sleep((until - now).min(std::time::Duration::from_millis(20)));
     }
 }
 
@@ -126,7 +91,7 @@ fn list(jobs: Option<&Arc<Jobs>>) -> Done {
             let cleared = l.ended.is_some() && jobs.is_some_and(|j| j.cleared(&l.job));
             // 子代理另写它这一刻在做什么（XM-1）：`jobs output` 末尾的那几句接在那一行后面，用空格隔开。报过一次、又在办父会话
             // 后来的留言的照在跑写。
-            let agent = jobs.and_then(|j| agent_state(j, &l.job, 0));
+            let agent = jobs.and_then(|j| agent_state(j, &l.job));
             let status = match &agent {
                 Some((_, true)) => "running",
                 _ => l.ended.unwrap_or("running"),
@@ -156,8 +121,8 @@ fn list(jobs: Option<&Arc<Jobs>>) -> Done {
     ok(text, said_n("jobs/listed", "count", listed.len()))
 }
 
-/// 读一条的输出；`waited` 是这一次先等了几秒（没等的是 0）：等满了还在跑的另说等了多久。
-fn output(jobs: &Arc<Jobs>, id: &str, offset: Option<u64>, waited: u64) -> Done {
+/// 读一条的输出。
+fn output(jobs: &Arc<Jobs>, id: &str, offset: Option<u64>) -> Done {
     // 输出因为一个会话的总量过了上限删掉了：照实说，不当成没有输出（2026-11-28 帮手八十五）。
     if jobs.cleared(id) {
         let total = (crate::jobs::OUTPUT_TOTAL >> 20).to_string();
@@ -206,23 +171,18 @@ fn output(jobs: &Arc<Jobs>, id: &str, offset: Option<u64>, waited: u64) -> Done 
             shown
         }
     };
-    match agent_state(jobs, id, waited) {
+    match agent_state(jobs, id) {
         Some((lines, _)) => lines.iter().for_each(|l| shown.push_str(l)),
-        None if running && waited > 0 => shown.push_str(&fill(
-            jobs_text!("running-waited.txt"),
-            &[("job", id), ("seconds", &waited.to_string())],
-        )),
         None if running => shown.push_str(&fill(jobs_text!("running.txt"), &[("job", id)])),
         None => {}
     }
     ok(shown, said("jobs/output", &[("job", id.to_owned())]))
 }
 
-/// 子代理这一刻的样子写成的几句（XM-1，2026-12-09 项目主人定的字：一句一行，用不上的不写）和它在不在跑。在跑的依次写「还在跑」
-/// （等满了的写等了几秒那一句）、在等模型回答、在用哪几件工具、父会话的留言还有几条没读；报完了歇下的、停了的各一句。报过一次、
-/// 又在办父会话后来的留言的（表里记着报过）照它这一刻的样子算在跑。不是这一轮派的子代理（后台命令、以前的运行里派的）的没有。
-/// `waited` 是这一次先等了几秒。
-fn agent_state(jobs: &Jobs, id: &str, waited: u64) -> Option<(Vec<String>, bool)> {
+/// 子代理这一刻的样子写成的几句（XM-1，2026-12-09 项目主人定的字：一句一行，用不上的不写）和它在不在跑。在跑的依次写「还在跑」、
+/// 在等模型回答、在用哪几件工具、父会话的留言还有几条没读；报完了歇下的、停了的各一句。报过一次、又在办父会话后来的留言的（表里
+/// 记着报过）照它这一刻的样子算在跑。不是这一轮派的子代理（后台命令、以前的运行里派的）的没有。
+fn agent_state(jobs: &Jobs, id: &str) -> Option<(Vec<String>, bool)> {
     let link = jobs.agent_link(id)?;
     let job = [("job", id)];
     let now = link.pulse.now();
@@ -230,17 +190,13 @@ fn agent_state(jobs: &Jobs, id: &str, waited: u64) -> Option<(Vec<String>, bool)
     if stopped || (jobs.known(id) != Some(true) && !now.working && now.unread == 0) {
         let line = match stopped {
             true => jobs_text!("agent-stopped.txt"),
+            // 定着下一次自己醒来的（CT-4c）：不说「闲着」，说到点它自己接着做。
+            false if jobs.agent_scheduled(id) => jobs_text!("agent-scheduled.txt"),
             false => jobs_text!("agent-idle.txt"),
         };
         return Some((vec![fill(line, &job)], false));
     }
-    let mut lines = vec![match waited {
-        0 => fill(jobs_text!("running.txt"), &job),
-        _ => fill(
-            jobs_text!("running-waited.txt"),
-            &[("job", id), ("seconds", &waited.to_string())],
-        ),
-    }];
+    let mut lines = vec![fill(jobs_text!("running.txt"), &job)];
     if let Some(asking) = now.asking {
         let seconds = asking.as_secs().to_string();
         lines.push(fill(
@@ -273,11 +229,13 @@ struct Page {
 }
 
 impl Page {
-    /// 从第 `offset` 行起读，到 [`LIMIT`] 个字为止（头一行再长也读，超过上限的截到上限、接一个省略号），接着数完一共几行。
+    /// 从第 `offset` 行起读，到 [`LIMIT`] 个字为止（头一行再长也读，超过上限的截到上限、接一个省略号），接着数完一共几行。二进制
+    /// 行照给模型看的命令输出并成一行（CT-17，[`crate::tools::shell::binary`]）；行号照原文数。
     fn read(source: impl Read, offset: u64) -> Page {
         let mut page = Page::default();
         let mut chars = 0;
         let mut full = false;
+        let mut fold = Fold::default();
         let mut reader = BufReader::new(source);
         let mut line = Vec::new();
         loop {
@@ -290,152 +248,50 @@ impl Page {
             if page.total < offset || full {
                 continue;
             }
-            let text = String::from_utf8_lossy(&line);
-            let text = text.strip_suffix('\n').unwrap_or(&text);
-            let count = text.chars().count();
-            let first = page.lines.is_none();
-            if !first && chars + count > LIMIT {
-                full = true;
-                continue;
-            }
-            if count > LIMIT {
-                page.text.extend(text.chars().take(LIMIT));
-                page.text.push('…');
-            } else {
-                page.text.push_str(text);
-            }
-            page.text.push('\n');
-            chars += count.min(LIMIT);
-            let from = page.lines.map_or(page.total, |(from, _)| from);
-            page.lines = Some((from, page.total));
+            let n = page.total;
+            fold.line(n, &line, &mut |e| page.take(e, &mut chars, &mut full));
+        }
+        if !full {
+            fold.flush(&mut |e| page.take(e, &mut chars, &mut full));
         }
         page
+    }
+
+    /// 接上一行（或者换上去的那一行）；接不下的记满。
+    fn take(&mut self, emit: Emit<'_>, chars: &mut usize, full: &mut bool) {
+        if *full {
+            return;
+        }
+        // 换上去的那一行占着原文的第 `first`～`last` 行：一页从它起的，from 是它的第一行（`start`）。
+        let (start, n, text) = match emit {
+            Emit::Line(n, line) => (n, n, String::from_utf8_lossy(line)),
+            Emit::Binary {
+                bytes, first, last, ..
+            } => (first, last, binary::marker(bytes).into()),
+        };
+        let text = text.strip_suffix('\n').unwrap_or(&text);
+        let count = text.chars().count();
+        let first = self.lines.is_none();
+        if !first && *chars + count > LIMIT {
+            *full = true;
+            return;
+        }
+        if count > LIMIT {
+            self.text.extend(text.chars().take(LIMIT));
+            self.text.push('…');
+        } else {
+            self.text.push_str(text);
+        }
+        self.text.push('\n');
+        *chars += count.min(LIMIT);
+        let from = self.lines.map_or(start, |(from, _)| from);
+        self.lines = Some((from, n));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Page;
-    use std::time::{Duration, Instant};
-
-    /// 一个会话、它的任务表、一次调用的口子；`f` 拿它们调工具（2026-11-28 帮手六十九：`output` 带 `wait`）。
-    fn with_jobs(name: &str, f: impl FnOnce(&dyn Fn(&str, &str, &dyn Fn() -> bool) -> String)) {
-        let dir = std::path::PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../target/lm2-test/jobs-wait"
-        ))
-        .join(name);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("建得了");
-        let mut session = crate::store::create(&dir, "s1", &dir, "p/m").expect("建得了");
-        let jobs = session.attach_jobs(None);
-        let call = |tool: &str, args: &str, stop: &dyn Fn() -> bool| {
-            let port = crate::tools::Port {
-                jobs: &jobs,
-                call: "call_1",
-                agents: None,
-                desk: None,
-                wakeups: None,
-                told: &[],
-            };
-            crate::tools::run_in(tool, args, &dir, stop, Some(&port), None).output
-        };
-        f(&call);
-        jobs.close();
-        drop(session);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    const BACKGROUND: &str =
-        r#"{"command":"sleep 0.3; echo 完成 🎉","description":"等","run_in_background":true}"#;
-
-    #[test]
-    fn a_wait_returns_the_output_as_soon_as_the_job_ends() {
-        with_jobs("ends", |call| {
-            assert!(call("shell", BACKGROUND, &|| false).contains("j1"));
-            let started = Instant::now();
-            let out = call(
-                "jobs",
-                r#"{"action":"output","id":"j1","wait":30}"#,
-                &|| false,
-            );
-            assert_eq!(out, "完成 🎉\n", "一次就拿到结束以后的输出");
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "结束了就回，不等满 30 秒"
-            );
-        });
-    }
-
-    #[test]
-    fn a_wait_that_runs_out_says_the_job_is_still_running() {
-        with_jobs("runs-out", |call| {
-            let args =
-                r#"{"command":"echo 开始; sleep 30","description":"长","run_in_background":true}"#;
-            assert!(call("shell", args, &|| false).contains("j1"));
-            let started = Instant::now();
-            let out = call("jobs", r#"{"action":"output","id":"j1","wait":1}"#, &|| {
-                false
-            });
-            let took = started.elapsed();
-            assert_eq!(out, "开始\n(j1 is still running after a 1-second wait.)\n");
-            assert!(
-                took >= Duration::from_millis(950) && took < Duration::from_secs(10),
-                "{took:?}"
-            );
-            // 不带 `wait`、写 0 的照旧当场读。
-            let out = call("jobs", r#"{"action":"output","id":"j1","wait":0}"#, &|| {
-                false
-            });
-            assert_eq!(out, "开始\n(j1 is still running.)\n");
-        });
-    }
-
-    #[test]
-    fn a_wait_is_cut_short_by_an_interrupt() {
-        with_jobs("interrupt", |call| {
-            let args = r#"{"command":"sleep 30","description":"长","run_in_background":true}"#;
-            assert!(call("shell", args, &|| false).contains("j1"));
-            let started = Instant::now();
-            let stop = || started.elapsed() > Duration::from_millis(200);
-            let out = call("jobs", r#"{"action":"output","id":"j1","wait":60}"#, &stop);
-            let took = started.elapsed();
-            assert_eq!(out, crate::tools::guard::cancelled_running().output);
-            assert!(took < Duration::from_secs(2), "打断了当场回：{took:?}");
-        });
-    }
-
-    #[test]
-    fn a_wait_on_an_ended_job_or_past_the_limit_does_not_hang() {
-        with_jobs("ended", |call| {
-            assert!(call("shell", BACKGROUND, &|| false).contains("j1"));
-            assert_eq!(
-                call(
-                    "jobs",
-                    r#"{"action":"output","id":"j1","wait":30}"#,
-                    &|| false
-                ),
-                "完成 🎉\n"
-            );
-            let started = Instant::now();
-            // 已经结束的、写得比上限大的：当场回，不报错。
-            let out = call(
-                "jobs",
-                r#"{"action":"output","id":"j1","wait":100000}"#,
-                &|| false,
-            );
-            assert_eq!(out, "完成 🎉\n");
-            assert!(started.elapsed() < Duration::from_secs(2));
-            assert!(
-                call(
-                    "jobs",
-                    r#"{"action":"output","id":"j1","wait":-1}"#,
-                    &|| false
-                )
-                .starts_with("Bad arguments")
-            );
-        });
-    }
 
     #[test]
     fn a_page_counts_every_line_and_reads_from_the_offset() {

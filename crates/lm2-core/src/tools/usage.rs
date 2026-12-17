@@ -1,7 +1,8 @@
 //! `session_usage`（阶段 2 块四，T29；旧程序 `lm-engine/src/basesystem/session_usage.rs`、`session/usage.rs`）：模型自己查这个
 //! 会话用了多少 token、上下文还剩多少。零参数，写了什么都不报错。
 //!
-//! 输出一句一行（字照 `resources/software/basesystem/session_usage/`）：用量总有，后面接缓存命中了几成（有输入才写）；算得出上下文
+//! 输出一句一行（字照 `resources/software/basesystem/session_usage/`）：用量总有，后面接缓存命中了几成（有输入才写）、花了多少
+//! （SU-1：和底栏同一个数，照 [`crate::price::bill::tree`] 算、照底栏的写法写；一部分请求没有价格的另一句写明；没有数的不写）；算得出上下文
 //! 的写上下文，有窗口的写窗口、有压缩线的另写一句，没窗口的写大约多少；最后写干活用了多久（时分秒）。
 //!
 //! 用量照日志里每一次回答记的累计（从头一行行读，读完就放）；上下文照压缩线同一个算法估（[`crate::turn::compact::used`]）；
@@ -33,8 +34,17 @@ pub struct Context {
     pub line: Option<u64>,
 }
 
-/// 跑一次：照会话 `s` 的日志算累计，`context` 是这一刻估的上下文（算不出的没有）。
-pub fn run(s: &Session, context: Option<Context>) -> Done {
+/// 金额那一句：照 `bill` 写（没有数的没有）；一部分请求没有价格的换一句，写明只算了有价格的（底栏照旧只写数）。
+pub fn cost(bill: &crate::price::bill::Bill) -> Option<String> {
+    let text = match bill.unpriced {
+        0 => text!("cost.txt"),
+        _ => text!("cost-partial.txt"),
+    };
+    bill.written().map(|amount| text.replace("{cost}", &amount))
+}
+
+/// 跑一次：照会话 `s` 的日志算累计，`context` 是这一刻估的上下文（算不出的没有），`cost` 是金额那一句（[`cost`]，没有的没有）。
+pub fn run(s: &Session, context: Option<Context>, cost: Option<String>) -> Done {
     let (mut requests, mut input, mut cached, mut output) = (0u64, 0u64, 0u64, 0u64);
     let mut busy = 0u64;
     let mut started: Option<u64> = None;
@@ -111,6 +121,9 @@ pub fn run(s: &Session, context: Option<Context>) -> Done {
     if let Some(percent) = cached.saturating_mul(100).checked_div(input) {
         lines.push(fill(text!("cache.txt"), &[("percent", percent)]));
     }
+    if let Some(cost) = cost {
+        lines.push(cost);
+    }
     if let Some(c) = context {
         match c.window {
             Some(window) => {
@@ -146,6 +159,30 @@ mod tests {
     use crate::openai::Reply;
     use crate::record;
 
+    /// 全部算得出的照原句；一部分没有价格的另一句写明只算了有价格的；全部没有价格、全是 0 的不写。
+    #[test]
+    fn a_partly_priced_session_says_the_cost_covers_the_priced_requests() {
+        use crate::price::bill::Bill;
+        let mut bill = Bill::default();
+        bill.amounts.insert("USD".to_owned(), 0.0028);
+        assert_eq!(cost(&bill).as_deref(), Some("Cost so far: $0.0028."));
+        bill.unpriced = 1;
+        assert_eq!(
+            cost(&bill).as_deref(),
+            Some("Cost so far: $0.0028 for the requests with a known price.")
+        );
+        bill.amounts.insert("USD".to_owned(), 0.0);
+        assert_eq!(cost(&bill), None, "全是 0 的不写");
+        assert_eq!(
+            cost(&Bill {
+                unpriced: 2,
+                ..Bill::default()
+            }),
+            None,
+            "全部没有价格的不写"
+        );
+    }
+
     #[test]
     fn hours_minutes_and_seconds() {
         for (ms, written) in [
@@ -177,10 +214,10 @@ mod tests {
         ] {
             s.append(line.as_bytes()).expect("写得进");
         }
-        let done = run(&s, None);
+        let done = run(&s, None, None);
         let last = done.output.lines().last().unwrap_or_default().to_owned();
         assert_eq!(
-            last, "Working time so far: 5s, not counting waits for the user.",
+            last, "Working time so far: 5s, excluding waits for the user.",
             "{}",
             done.output
         );
@@ -212,6 +249,7 @@ mod tests {
                 window: Some(128_000),
                 line: Some(100_000),
             }),
+            None,
         );
         assert!(done.ok);
         let lines: Vec<&str> = done.output.lines().collect();
@@ -228,6 +266,23 @@ mod tests {
             lines[4].starts_with("Working time so far: "),
             "{}",
             lines[4]
+        );
+        assert_eq!(lines.len(), 5, "没有金额的不多一行：{}", done.output);
+        // SU-1：有金额的紧跟在缓存命中那一句后面，别的几句不变。
+        let priced = run(&s, None, Some("Cost so far: $0.42 + 1.30 HKD.".to_owned()));
+        let lines: Vec<&str> = priced.output.lines().collect();
+        assert_eq!(
+            lines[..3],
+            [
+                "Usage so far: 2 requests, 400 input tokens (100 from cache), 24 output tokens.",
+                "Cache hit rate: 25%.",
+                "Cost so far: $0.42 + 1.30 HKD.",
+            ]
+        );
+        assert!(
+            lines[3].starts_with("Working time so far: "),
+            "{}",
+            lines[3]
         );
         let _ = std::fs::remove_dir_all(root);
     }

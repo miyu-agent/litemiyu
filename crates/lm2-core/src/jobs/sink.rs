@@ -7,7 +7,7 @@ use super::place::{Out, Place};
 use super::run::{Ctl, TAIL, TAIL_BYTES};
 use crate::jobs::Why;
 use crate::mpsc;
-use crate::tools::shell::Capture;
+use crate::tools::shell::{Capture, binary};
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -217,9 +217,10 @@ pub(crate) fn kill_pgid(group: u32) {
     }
 }
 
-/// 输出有多少个字（不是接续字节的每个字节算一个字）、最后一段（[`TAIL`] 个字以内）；一个字都没有的没有最后一段。读不出来的
-/// 都没有（回报里就不写输出）。边读边数，不整份读进内存。
-pub(super) fn counted(path: &Place) -> (Option<u64>, Option<String>) {
+/// 输出有多少个字（不是接续字节的每个字节算一个字）、最后一段（[`TAIL`] 个字以内）和它代表原来的多少个字；一个字都没有的没有
+/// 最后一段。读不出来的都没有（回报里就不写输出）。边读边数，不整份读进内存。最后一段里的二进制段换成一行（CT-17，
+/// [`crate::tools::shell::binary`]），它代表的字数把换掉的也算上；输出文件里存的是原文。
+pub(super) fn counted(path: &Place) -> (Option<u64>, Option<(String, u64)>) {
     let Ok(mut file) = path.open() else {
         return (None, None);
     };
@@ -238,7 +239,16 @@ pub(super) fn counted(path: &Place) -> (Option<u64>, Option<String>) {
             Err(_) => return (None, None),
         }
     }
-    let tail = (chars > 0).then(|| tail_of(end.make_contiguous(), TAIL));
+    let end = end.make_contiguous();
+    let tail = (chars > 0).then(|| {
+        if binary::has_binary(end) {
+            binary::Shown::of(&binary::pieces(end)).tail(TAIL)
+        } else {
+            let tail = tail_of(end, TAIL);
+            let shown = tail.chars().count() as u64;
+            (tail, shown)
+        }
+    });
     (Some(chars), tail)
 }
 

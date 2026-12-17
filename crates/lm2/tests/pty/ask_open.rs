@@ -52,36 +52,3 @@ fn ask_talks_to_a_session_that_is_open_in_a_window() {
     assert_eq!(open.talks().len(), 2, "窗口那边发了两次请求");
     assert_eq!(home.sessions().len(), 1, "没有另开会话");
 }
-
-/// A-3（2026-11-28 帮手九十二，同旧程序 `cli/ask/remote.rs`）：交给窗口的这一句里她问了人，命令行说一句「在等那个窗口里的人」；
-/// `--timeout` 到了不再等，那一轮照旧在窗口里等人答。
-#[test]
-fn ask_says_when_the_window_s_session_waits_for_the_person() {
-    let first = serve(vec![stream(says(&["第一句的回答"]))]);
-    let home = Home::new(Some(&first.base_url));
-    assert_eq!(home.run(&["ask", "第一句"], Input::Null).code, Some(0));
-    let id = home.sessions().remove(0);
-    let asked = r#"{"questions":[{"question":"用哪种颜色？🎨","header":"颜色","options":[{"label":"紫色"},{"label":"绿色"}]}]}"#;
-    let open = serve(vec![stream(crate::replies::calls("ask_user", asked))]);
-    home.write_config(&crate::cli::config(&open.base_url));
-    let screen = Session::spawn_at(
-        (home.data.clone(), home.home.clone(), home.work.clone()),
-        &["-s", &id],
-        &Options::default(),
-    );
-    screen.wait_for("第一句的回答", "旧会话在窗口里打开了");
-    let out = home.run(
-        &["ask", "-s", &id, "--timeout", "8", "问我选一个颜色"],
-        Input::Null,
-    );
-    assert_eq!(out.code, Some(3), "到了时限不再等：{out:?}");
-    assert_eq!(
-        out.stderr
-            .matches("会话正在等待那个窗口里的人回答问题")
-            .count(),
-        1,
-        "说了一次：{}",
-        out.stderr
-    );
-    screen.wait_for("用哪种颜色？", "窗口里在问人");
-}

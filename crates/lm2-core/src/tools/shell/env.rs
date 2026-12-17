@@ -1,5 +1,6 @@
 //! 命令拿得到的环境变量（照旧程序 `basesystem/shell/env.rs` 搬，阶段 3 的 P14 接上）：主程序的环境整份继承，只去掉名字像密钥的
-//! （例如从终端带来的 `DEEPSEEK_API_KEY`）和 LiteMiyu 自己的 `LITEMIYU_*`（应急模式的 key、地址都在这里面）；另外设上几个，
+//! （例如从终端带来的 `DEEPSEEK_API_KEY`）和 LiteMiyu 自己的 `LITEMIYU_*`（应急模式的 key、地址都在这里面；`LITEMIYU_TOOL_PATH`
+//! 照传，CT-27）；另外设上几个，
 //! 输出是给模型看的：不翻页、不上色，git 要密码时直接失败。
 //!
 //! 配置里引用到的环境变量（`key = { env = "DEEPSEEK" }` 这类，名字里不一定有 KEY，[`crate::named_env`]）也去掉（2026-11-28 帮手
@@ -21,6 +22,9 @@ const SECRET_WORDS: &[&str] = &["KEY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", 
 
 /// 名字这样开头的是 LiteMiyu 自己的，不传。
 const OURS: &str = "LITEMIYU_";
+
+/// `OURS` 里照样传的：另加 tools 目录的 `LITEMIYU_TOOL_PATH`（CT-27），命令里再起的 LiteMiyu 照同一个值找工具。
+const PASSED_OURS: &[&str] = &[crate::tooldir::PATH_VAR];
 
 /// 另外设上的，主程序环境里原来的那一份不要（`TERM=dumb`：有的程序只照终端的种类上色）。
 const SET: &[(&str, &str)] = &[
@@ -65,7 +69,8 @@ fn kept(name: &OsStr) -> bool {
     let name = name.to_string_lossy();
     let upper = name.to_ascii_uppercase();
     let set = SET.iter().any(|(set, _)| name == *set);
-    !(secret(&upper) || name.starts_with(OURS) || set || crate::named_env::referenced(&name))
+    let ours = name.starts_with(OURS) && !PASSED_OURS.contains(&&*name);
+    !(secret(&upper) || ours || set || crate::named_env::referenced(&name))
 }
 
 /// 大写了的名字 `upper` 像不像密钥。

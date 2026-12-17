@@ -3,13 +3,15 @@
 //! 思考程度（`choose.rs`）。
 //! 它办完的请求由它自己回，回合里要问人的由它自己问、在它上面等。主线程只记每个会话在不在忙、怎么取消（[`State`]）。
 //!
-//! 不另存对话：要的字都在日志里（第四节第 3 条）；会话的账只记这时上下文的用量和花了多少。
+//! 不另存对话：要的字都在日志里（第四节第 3 条）；花了多少也照日志算（核心的 `price::bill`，SU-3），不另记账。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod choose;
+mod cost;
+mod timer;
 mod woke;
 
 pub use woke::wake_on;
@@ -26,18 +28,16 @@ use super::handle::Kept;
 use super::pages::{Want, paged};
 use super::rpc::{self, Rpc, obj, put};
 use super::said::{Picture, Slash};
-use super::wire::{Asker, Wire, chunk};
+use super::wire::{Wire, chunk};
 use crate::cli::ask::steps::Human;
 use crate::cli::why::Why;
 use crate::cli::words::Words;
 
-/// 几个会话共用的：标准输出、界面的字、步骤的标题，编辑器握手时声明的：能不能弹表单、显示提示（`notice`）、显示压缩
-/// （`compaction_update`）。
+/// 几个会话共用的：标准输出、界面的字、步骤的标题，编辑器握手时声明的：显示提示（`notice`）、显示压缩（`compaction_update`）。
 pub struct Ctx {
     pub rpc: Rpc,
     pub words: Words,
     pub human: Human,
-    pub forms: AtomicBool,
     pub notices: AtomicBool,
     pub compaction: AtomicBool,
 }
@@ -53,6 +53,13 @@ pub struct State {
     /// 正在歇下（LM-24，`handle.rs`）：这时落盘的回报不开一轮，记在 `missed`，叫起来以后再交（[`Job::Woke`]）。
     pub resting: bool,
     pub missed: Option<u64>,
+    /// 在跑的这一轮是回报叫醒的（`session/woke.rs`），不是编辑器说的一句。
+    pub woken: bool,
+    /// 这一轮在跑时编辑器说的一句排在它后面（CT-9j，同全屏）：那一句的取消。`prompt` 是那一句的请求；叫醒的那一轮跑完，它
+    /// 换成 `cancel`、会话照旧在忙，接着答这一句。
+    pub queued: Option<Cancel>,
+    /// 定时器到点、会话闲着时拼环境块要的（CT-14，`session/timer.rs`）。
+    pub seen: timer::Seen,
 }
 
 /// 开会话的是哪一种请求。
@@ -80,8 +87,10 @@ pub enum Job {
     SetModel(Value, String),
     /// 换思考程度（`session/set_config_option` 的 `effort`）。
     SetEffort(Value, String),
-    /// 后台命令、子代理的回报落了盘、会叫醒她（日志的第几行，从 1 数）：闲着、还没带上的开一轮（`session/woke.rs`）。
+    /// 后台命令、子代理的回报、定时醒来的那一句（CT-14）落了盘、会叫醒她（日志的第几行，从 1 数）：闲着、还没带上的开一轮。
     Woke(u64),
+    /// 经通道交进来一问（CT-1）：闲着的当场办（[`Owner::serve_door`]）。
+    Door,
     /// 歇下以后照日志重开好了（LM-24）：不回请求、不重放，照开会话时那样把 MCP 服务备上（带 `replay` 载入过的另重建小表，PG-1）。
     Rewoken,
 }
@@ -97,8 +106,6 @@ pub struct Owner {
     pub state: Arc<Mutex<State>>,
     /// 现在用的模型的引用（`供应商/模型`）。
     pub model: String,
-    /// 花了多少美元：一笔都算不出的是 `None`。
-    pub spent: Option<f64>,
     /// 上一次报给编辑器的账：一样的不再报。
     pub billed: Option<Value>,
     /// 编辑器带来的 MCP 服务没接上的那几条话：开好会话以后报成 `notice`（编辑器声明了的）。
@@ -127,14 +134,40 @@ impl Owner {
                 Job::SetEffort(request, level) => self.set_effort(&request, &level),
                 Job::Woke(seq) => self.woke(seq),
                 Job::Rewoken => self.rewoken(),
+                Job::Door => {}
             }
+            // 经通道排着的调用（CT-1）：闲着时办掉（后台命令里发起的）。
+            self.serve_door();
+            self.note_seen();
         }
         let _ = self.session.save_meta();
         Kept {
-            spent: self.spent,
             billed: self.billed.take(),
             carried: self.conn.carried(),
             paged: self.paged,
+        }
+    }
+
+    /// 闲着时办掉经通道排着的调用（CT-1，`lm2_core::turn::inner`）。命令那一头被杀时内层跟着停下。每一次照原生的一步报给编辑器
+    /// （CT-5，[`super::wire::Idle`]）。
+    fn serve_door(&mut self) {
+        if self.session.door().is_some() {
+            let ctx = Arc::clone(&self.ctx);
+            let mut idle = super::wire::Idle {
+                rpc: &ctx.rpc,
+                session: &self.id,
+                cwd: &self.cwd,
+                human: &ctx.human,
+                line: self.session.len(),
+                steps: Vec::new(),
+            };
+            lm2_core::turn::inner::serve(
+                &mut self.session,
+                &self.conn,
+                &self.cwd,
+                &|| false,
+                &mut |e| idle.event(e),
+            );
         }
     }
 
@@ -150,10 +183,7 @@ impl Owner {
     /// 起），载入的先重放，回请求（带配置项，新建的带会话编号），再告诉编辑器认哪几条斜杠命令、没接上的 MCP 服务。
     fn opened(&mut self, request: &Value, how: How, want: Option<Want>) {
         self.conn.refresh_mcp();
-        let (used, history) = self.first_replay(how, want);
-        for usage in &used {
-            self.add_spent(usage);
-        }
+        let history = self.first_replay(how, want);
         let mut result = obj([("configOptions", self.config_options())]);
         if how == How::New {
             put(&mut result, "sessionId", self.id.as_str().into());
@@ -196,17 +226,6 @@ impl Owner {
             put(&mut result, "_meta", paged(history));
         }
         self.rpc().result(request, result);
-    }
-
-    /// 一次回答的花费记进账（照这时的价格，算不出的不记）。
-    fn add_spent(&mut self, usage: &record::Usage) {
-        if *usage == record::Usage::default() {
-            return;
-        }
-        // 照价格的倍率乘、币种记（M-12）。
-        if let Some(cost) = self.conn.price.as_ref().and_then(|p| p.charge(usage)) {
-            *self.spent.get_or_insert(0.0) += cost;
-        }
     }
 
     /// 这一句答完了：不忙了，再回请求（先放开，编辑器收到回答马上说下一句也不会碰上「还在忙」）。
@@ -260,6 +279,8 @@ impl Owner {
                     paths: &self.paths,
                     model_after: false,
                     preset: self.conn.preset(),
+                    venue: self.conn.venue(),
+                    mcp: None,
                 },
             )
         };
@@ -276,21 +297,12 @@ impl Owner {
             cwd: &self.cwd,
             human: &ctx.human,
             steps: Vec::new(),
-            replies: Vec::new(),
             line: &line,
             compactions: Compactions::new(&ctx.rpc, &self.id, &ctx.words, &ctx.compaction),
             told: &told,
         };
-        let mut asker = Asker {
-            rpc: &ctx.rpc,
-            session: &self.id,
-            words: &ctx.words,
-            forms: ctx.forms.load(Ordering::SeqCst),
-            cancel: &cancel,
-            line: &line,
-        };
         self.session.mark_busy(true);
-        let outcome = turn::run_gated(
+        let outcome = turn::run(
             &mut self.session,
             &self.conn,
             &self.cwd,
@@ -298,15 +310,10 @@ impl Owner {
             &Limits::default(),
             &cancel,
             &mut |e| wire.event(e),
-            Some(&mut asker),
         );
         self.session.mark_busy(false);
         state(&self.state).heard = line.get() as u64;
         wire.compactions.finish(cancel.is_cancelled(), None);
-        let replies = std::mem::take(&mut wire.replies);
-        for usage in &replies {
-            self.add_spent(usage);
-        }
         if self.session.meta.preview.is_empty() {
             self.session.meta.preview = store::preview(text);
         }
@@ -358,6 +365,9 @@ impl Owner {
 
     /// 报这时上下文里装了多少、窗口多大（`usage_update`），花的钱算得出的带上。窗口不知道的不报（规范要两个数都在）；和上一次
     /// 报的一样的不再报。
+    ///
+    /// 花了多少照核心那一份账（SU-3，`price::bill::session`）：同底栏、`session_usage`，每一笔照那一次请求的模型的价，压缩的
+    /// 摘要请求、断了重来的那一次、子代理都算；这一格怎么写见 [`cost::field`]。
     fn usage(&mut self) {
         let Some(size) = self.conn.window else {
             return;
@@ -368,17 +378,10 @@ impl Owner {
             ("used", used.into()),
             ("size", size.into()),
         ]);
-        let currency = self
-            .conn
-            .price
-            .as_ref()
-            .map_or("USD", |p| p.currency.as_str());
-        if let Some(amount) = self.spent {
-            put(
-                &mut update,
-                "cost",
-                obj([("amount", amount.into()), ("currency", currency.into())]),
-            );
+        let bill = lm2_core::price::bill::session(&self.session, &self.conn);
+        let mine = self.conn.price.as_ref().map(|p| p.currency.as_str());
+        if let Some(cost) = cost::field(&bill, mine) {
+            put(&mut update, "cost", cost);
         }
         if self.billed.as_ref() != Some(&update) {
             self.rpc().update(&self.id, update.clone());

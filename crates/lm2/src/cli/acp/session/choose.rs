@@ -74,11 +74,11 @@ impl Owner {
             .result(request, obj([("configOptions", options)]));
     }
 
-    /// 换思考程度：值得是「继承默认设置」或者这个模型的一档；和现在一样的当场回；不一样的换上、日志记一条（同全屏 `/effort`），
+    /// 换思考程度：值得是「默认」或者这个模型的一档；和现在一样的当场回；不一样的换上、日志记一条（同全屏 `/effort`），
     /// 回整份配置项。
     pub(super) fn set_effort(&mut self, request: &Value, value: &str) {
         let level = match value {
-            // 一档都没有的模型不列这一项（[`options::effort_option`]）：「继承默认设置」也不认。
+            // 一档都没有的模型不列这一项（[`options::effort_option`]）：「默认」也不认。
             _ if self.conn.levels.is_empty() => {
                 return self.bad_option(request, self.words().get("acp.bad_option"));
             }

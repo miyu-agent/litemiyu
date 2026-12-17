@@ -1,0 +1,1 @@
+"{path}", hunk {index}: the @@ line was not found at or after line {from}: {context}

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use lm2_testkit::{Piece, Reply};
 
-use crate::replies::{calls, says};
+use crate::replies::says;
 use crate::support::{Options, Session, served, served_replies};
 
 const ESC: &[u8] = b"\x1b";
@@ -92,31 +92,6 @@ fn a_reply_keeps_streaming_while_the_settings_are_open() {
     session.wait_for("段299。", "关上以后这一轮出完、画出来");
     let screen = session.screen();
     assert!(screen.contains("段298。"), "没有丢段：\n{screen}");
-}
-
-#[test]
-fn a_question_asked_while_the_settings_are_open_shows_after_closing() {
-    let asked = r#"{"questions":[{"question":"用哪种颜色？","header":"颜色","options":[{"label":"紫色"},{"label":"绿色"}]}]}"#;
-    let first = Reply::stream(vec![
-        Piece::HoldHead(Duration::from_millis(1500)),
-        Piece::Bytes(calls("ask_user", asked).into_bytes()),
-    ]);
-    let second = Reply::stream(vec![Piece::Bytes(says(&["好，用紫色。"]).into_bytes())]);
-    let server = served_replies(vec![first, second]);
-    let session = Session::start(&server.base_url, &[]);
-    session.wait_for("❯", "输入框");
-    session.type_text("挑个颜色");
-    session.press_enter();
-    open(&session);
-    std::thread::sleep(Duration::from_millis(3000));
-    assert!(
-        !session.screen().contains("用哪种颜色？"),
-        "设置页开着时不弹"
-    );
-    close(&session);
-    session.wait_for("用哪种颜色？", "关上以后提问的抽屉照常出来");
-    session.type_text("1");
-    session.wait_for("好，用紫色。", "答了以后模型接着说");
 }
 
 #[test]

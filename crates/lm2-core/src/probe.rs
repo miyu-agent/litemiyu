@@ -83,9 +83,13 @@ pub struct Target {
     pub trial: Option<Result<String, String>>,
     /// `trial` 是人点名的：列得出也要拿它发一句。
     pub chosen: bool,
-    /// 档案另配的头（名字、模板，[`crate::models::profile_headers`]）：发那一句时照 [`crate::models::headers::PROBE_SEED`] 换好带上
-    /// （同旧程序 `probe/ask.rs`；列模型不带）。
-    pub headers: Vec<(String, String)>,
+    /// 另配的头（档案的 [`crate::models::profile_headers`] 并上配置里手写的，[`crate::models::headers::with_written`]）：发那一句时
+    /// 照 [`crate::models::headers::PROBE_SEED`] 换好带上（同旧程序 `probe/ask.rs`；列模型不带）。用到 `{model}` 这几格的不发
+    /// （施工 PH-3：试连接不算一次模型请求，同 Miyu 的 `provider.test`）。
+    pub headers: Vec<(String, crate::models::headers::Template)>,
+    /// 配置里手写的头（施工 PH-1，[`crate::models::headers::resolved`]）：列模型也带，没用到 `{model}` 这几格的才发（档案的头列模型
+    /// 照旧不带）。
+    pub written: Vec<(String, crate::models::headers::Template)>,
 }
 
 /// `Debug` 不印 key。
@@ -271,9 +275,22 @@ fn failed(e: lm2_net::Error) -> Outcome {
 /// GET 一次模型列表：列出来的是模型名，别的是认出来的那一种错。
 fn fetch(client: &Client, target: &Target, cancel: &Cancel) -> Result<Vec<String>, Outcome> {
     let url = url(target, target.driver.models_path())?;
-    let mut owned = target.driver.auth(target.key.as_deref());
-    owned.push(("User-Agent", crate::drivers::USER_AGENT.to_owned()));
-    let headers: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut owned: Vec<(String, String)> = target
+        .driver
+        .auth(target.key.as_deref())
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
+    owned.push((
+        "User-Agent".to_owned(),
+        crate::drivers::USER_AGENT.to_owned(),
+    ));
+    let seed = crate::models::headers::PROBE_SEED;
+    crate::models::headers::apply(&mut owned, &target.written, seed, None);
+    let headers: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let request = Request {
         method: "GET",
         url: &url,
@@ -349,12 +366,9 @@ fn ask(client: &Client, target: &Target, model: &str, cancel: &Cancel) -> Result
             .into_iter()
             .map(|(k, v)| (k.to_owned(), v)),
     );
-    // 档案另配的：同名的盖掉前面的。
-    for (name, template) in &target.headers {
-        owned.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
-        let seed = crate::models::headers::PROBE_SEED;
-        owned.push((name.clone(), crate::models::headers::fill(template, seed)));
-    }
+    // 另配的：同名的盖掉前面的。
+    let seed = crate::models::headers::PROBE_SEED;
+    crate::models::headers::apply(&mut owned, &target.headers, seed, None);
     let headers: Vec<(&str, &str)> = owned
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))

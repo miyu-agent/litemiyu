@@ -8,7 +8,7 @@ This page covers installing, upgrading and uninstalling LiteMiyu. If you just wa
 
 ## Choose a method
 
-All of LiteMiyu is one file, `litemiyu`. It ships no other resource files; next to the program, the archive also holds a `skills/` folder with the [web search](skills-mcp.md#web-search) skill released together with it, which the program finds by its own location. There are five archives (three in the table below, plus two for [Android](#android-termux)); unpack one into your own directory and it is ready to use, with no administrator rights needed:
+All of LiteMiyu is one file, `litemiyu`. It ships no other resource files; next to the program, the archive also holds a `tools/` folder with the web tool [`web`](tools.md#the-bundled-tool-web) released together with it, which the program finds by its own location. There are five archives (three in the table below, plus two for [Android](#android-termux)); unpack one into your own directory and it is ready to use, with no administrator rights needed:
 
 | System | Archive | Notes |
 |---|---|---|
@@ -16,7 +16,7 @@ All of LiteMiyu is one file, `litemiyu`. It ships no other resource files; next 
 | Linux aarch64 | `litemiyu-<version>-linux-aarch64.tar.gz` | Same as above; for example 64-bit Raspberry Pi 4 and 5, and ARM servers |
 | macOS (Apple silicon) | `litemiyu-<version>-macos-aarch64.tar.gz` | Links only against system libraries |
 
-Each of the two Linux builds also comes as three system packages. The program inside a system package is byte for byte the one in the archive. It is installed at `/usr/bin/litemiyu`, the web search skill goes to `/usr/share/litemiyu/skills/web/`, and the package depends on no other package; installing, upgrading and removing it go through the system's package manager and need administrator rights:
+Each of the two Linux builds also comes as three system packages. The program inside a system package is byte for byte the one in the archive. It is installed at `/usr/bin/litemiyu`, the web tool `web` goes to `/usr/share/litemiyu/tools/web`, and the package depends on no other package; installing, upgrading and removing it go through the system's package manager and need administrator rights:
 
 | System package | For | x86_64 file | aarch64 file |
 |---|---|---|---|
@@ -59,7 +59,7 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 - To install for yourself only, run it as a normal user. Run as root, it installs into `/usr/local`; run with `sudo`, it writes nothing into any home directory, and the update and uninstall commands it prints at the end start with `sudo`.
 - If LiteMiyu is already installed, running the script again updates it to the latest version. An installation in `~/.local` keeps the previous version and deletes older ones.
 - If `~/.local/bin` is not on your `PATH`, the script adds it in your shell's startup file; this takes effect in new terminals. Add `--no-modify-path` if you do not want the script to edit that file.
-- The web search skill stays with the program in its version folder (for example `~/.local/lib/litemiyu/releases/<version>/skills/web/`); nothing else is put in your home directory, and it is updated and uninstalled together with the program. Installed as root or with `sudo`, it is available to every user of the computer.
+- The web tool `web` stays with the program in its version folder (for example `~/.local/lib/litemiyu/releases/<version>/tools/web`); nothing else is put in your home directory, and it is updated and uninstalled together with the program. Installed as root or with `sudo`, it is available to every user of the computer.
 - If LiteMiyu was already installed another way (a system package, npm), the script does not install a second copy; it only tells you how to update and uninstall that one.
 - An installation from the release package (in `~/.local` or `/usr/local`) can use a specific version: replace the final `sh` with `sh -s -- --version <version>`.
 - On systems without a prebuilt package (Intel Macs, the BSDs, Linux on other architectures), the script only prints a notice and changes nothing.
@@ -209,7 +209,7 @@ The installed program is the same file as the one in the release package.
 
 The `litemiyu` command is a short launcher script. On Node.js 22.15 or later it replaces itself with the program, so no Node.js process stays around while LiteMiyu runs; on earlier versions it starts the program as a child process.
 
-Starting with npm 12, installation scripts are not run by default, so you will see an `install scripts blocked` notice during installation. The program then works as usual, but without the [web search](skills-mcp.md#web-search) skill: the skill is in the `litemiyu` package, and the installation script fills in the path where it lives. To get web search, and to make the `litemiyu` command the program itself, with Node.js not involved at startup at all, allow its installation script when installing:
+Starting with npm 12, installation scripts are not run by default, so you will see an `install scripts blocked` notice during installation. The program then works as usual, but without the web tool [`web`](tools.md#the-bundled-tool-web): the installation script has to place the program in the `litemiyu` package, where it finds the tool next to itself. To get `web`, and to make the `litemiyu` command the program itself, with Node.js not involved at startup at all, allow its installation script when installing:
 
 ```bash
 npm install -g --allow-scripts=litemiyu litemiyu
@@ -260,13 +260,11 @@ npm install -g --allow-scripts=@miyu-agent/litemiyu @miyu-agent/litemiyu
 
     If `~/.local/bin` is not on your `PATH`, add `export PATH="$HOME/.local/bin:$PATH"` to your shell's configuration file.
 
-    This copies only the program, without the [web search](skills-mcp.md#web-search) skill. To have it, keep the whole unpacked folder in a fixed place, link the command to the program in it, and replace `{dir}` in the skill with the full path where it lives (these are the steps the install script takes):
+    This copies only the program, without the web tool [`web`](tools.md#the-bundled-tool-web). To have it, keep the whole unpacked folder in a fixed place and link the command to the program in it (these are the steps the install script takes):
 
     ```bash
     mkdir -p ~/.local/lib
     mv "litemiyu-$version-$platform" ~/.local/lib/
-    d="$HOME/.local/lib/litemiyu-$version-$platform/skills/web"
-    sed -i.bak "s|{dir}|$d|g" "$d/SKILL.md" && rm "$d/SKILL.md.bak"
     ln -sf "$HOME/.local/lib/litemiyu-$version-$platform/litemiyu" ~/.local/bin/litemiyu
     ```
 

@@ -1,11 +1,11 @@
 //! `shell` 跑以前、跑完以后照旧程序补的几样（帮手四十五）：参数照旧程序的 serde 读（`description` 必填、`timeout` 要是数，读不过的
-//! 那一句带着 serde_json 的写法和位置，读法同文件工具，`common::Typed`），firefox 截图写相对路径时的提醒（旧程序 `results.rs` 的 `screenshot`）。
+//! 那一句说哪一格、要什么，CT-18 起不带 serde_json 的写法和位置，读法同文件工具，`common::Typed`），firefox 截图写相对路径时的提醒（旧程序 `results.rs` 的 `screenshot`）。
 
 use super::super::common::{Kind, Want, serde_error, want};
 
 /// 照旧程序 `basesystem/shell.rs` 的 `Args` 读参数：`command`、`description` 是必填的字符串，`timeout` 是不是负数的整数（可以是
-/// `null`），`run_in_background`、`watch` 是布尔（可以不写）。读不过的交回 serde_json 那样的一句（`missing field `description`
-/// at line 1 column 27`）。旧内核派以前先照参数格式修正（写成字符串的整数、布尔照修正以后的读），这里也先修正（同 `read`、`write`、
+/// `null`），`run_in_background`、`watch` 是布尔（可以不写）。读不过的交回说哪一格、要什么的半句（CT-18：`` `description` is
+/// required``）。旧内核派以前先照参数格式修正（写成字符串的整数、布尔照修正以后的读），这里也先修正（同 `read`、`write`、
 /// `edit`，读法是同一套 `common::Typed`，2026-11-27 帮手四十一并成一份）。参数不是一个 JSON 对象的到不了这里（`tools.rs` 先拦）。
 pub(crate) fn bad_args(arguments: &str) -> Option<String> {
     serde_error("shell", arguments, &WANTS)
@@ -51,61 +51,62 @@ pub(super) fn relative_screenshot(command: &str) -> bool {
 mod tests {
     use super::{bad_args, relative_screenshot};
 
-    /// 期望的字照发行版 2026.11.2 回给模型的（帮手四十二 `tools_batch.py` 的 `shell` 组 c02、c23、c26）。
+    /// 哪些写法算参数不对照发行版 2026.11.2（帮手四十二 `tools_batch.py` 的 `shell` 组 c02、c23、c26）；那一句 CT-18 起说哪一格、
+    /// 要什么、给的是什么，不带解析库的词和位置。
     #[test]
     fn arguments_read_like_the_old_serde() {
         assert_eq!(
             bad_args(r#"{"command":"echo no title"}"#).as_deref(),
-            Some("missing field `description` at line 1 column 27")
+            Some("`description` is required")
         );
         assert_eq!(
             bad_args(r#"{"description":"Test"}"#).as_deref(),
-            Some("missing field `command` at line 1 column 22")
+            Some("`command` is required")
         );
         assert_eq!(
             bad_args(r#"{"command":"echo t","timeout":"abc","description":"T"}"#).as_deref(),
-            Some(r#"invalid type: string "abc", expected u64 at line 1 column 35"#)
+            Some("`timeout` takes a non-negative integer; got the string `abc`")
         );
         for (args, said) in [
             (
                 r#"{"command":"echo t","description":3}"#,
-                "invalid type: integer `3`, expected a string at line 1 column 35",
+                "`description` takes a string; got the number `3`",
             ),
             (
                 r#"{"command":"echo t","description":"T","timeout":1.5}"#,
-                "invalid type: floating point `1.5`, expected u64 at line 1 column 51",
+                "`timeout` takes a non-negative integer; got the number `1.5`",
             ),
             (
                 r#"{"command":"echo t","description":"T","timeout":-1}"#,
-                "invalid value: integer `-1`, expected u64 at line 1 column 50",
+                "`timeout` takes a non-negative integer; got the number `-1`",
             ),
             (
                 r#"{"command":"echo t","description":"T","timeout":true}"#,
-                "invalid type: boolean `true`, expected u64 at line 1 column 52",
+                "`timeout` takes a non-negative integer; got `true`",
             ),
             (
                 r#"{"command":"echo t","description":"T","run_in_background":"yes"}"#,
-                r#"invalid type: string "yes", expected a boolean at line 1 column 63"#,
+                "`run_in_background` takes true or false; got the string `yes`",
             ),
             (
                 r#"{"command":"echo t","description":null}"#,
-                "invalid type: null, expected a string at line 1 column 38",
+                "`description` takes a string; got `null`",
             ),
             (
                 r#"{"command":["a"],"description":"T"}"#,
-                "invalid type: sequence, expected a string at line 1 column 11",
+                "`command` takes a string; got an array",
             ),
             (
                 r#"{"command":{"a":1},"description":"T"}"#,
-                "invalid type: map, expected a string at line 1 column 11",
+                "`command` takes a string; got an object",
             ),
             (
                 "{\n  \"command\": \"echo t\"\n}",
-                "missing field `description` at line 3 column 1",
+                "`description` is required",
             ),
             (
                 r#"{"command":"echo \u00e9","description":5}"#,
-                "invalid type: integer `5`, expected a string at line 1 column 40",
+                "`description` takes a string; got the number `5`",
             ),
         ] {
             assert_eq!(bad_args(args).as_deref(), Some(said), "{args}");

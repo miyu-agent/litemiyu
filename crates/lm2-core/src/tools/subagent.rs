@@ -44,10 +44,27 @@ pub(super) fn run(args: &Args, port: Option<&Port<'_>>) -> Result<Done, Done> {
         prompt,
         fork,
         model,
+        effort: port.effort,
     };
     let spawned = agents.spawn(&order, port.call).map_err(|e| match e {
-        crate::agents::NotSpawned::Unset(tier) => failed(
-            line(fill(text!("agent/no-tier-model.txt"), &[("tier", tier)])),
+        crate::agents::NotSpawned::Unset(tier, filled) => failed(
+            {
+                // 接着一句能用哪几档（CT-5d）；一档都没填的说不写 `model`。
+                let mut text = fill(text!("agent/no-tier-model.txt"), &[("tier", tier)])
+                    .trim_end()
+                    .to_owned();
+                text.push(' ');
+                text.push_str(&match filled.is_empty() {
+                    true => text!("agent/no-tier-set.txt").trim_end().to_owned(),
+                    false => fill(
+                        text!("agent/tiers-set.txt"),
+                        &[("tiers", &filled.join(", "))],
+                    )
+                    .trim_end()
+                    .to_owned(),
+                });
+                line(text)
+            },
             said(unset_key(tier), &[]),
         ),
         crate::agents::NotSpawned::Failed => not_started(),
@@ -63,10 +80,7 @@ pub(super) fn run(args: &Args, port: Option<&Port<'_>>) -> Result<Done, Done> {
         fields.push(("fork", "true".to_owned()));
     }
     Ok(ok(
-        line(fill(
-            text!("agent/started.txt"),
-            &[("job", &job), ("title", description)],
-        )),
+        started(&job, description),
         said("agent/started", &fields),
     ))
 }
@@ -78,4 +92,13 @@ fn unset_key(tier: &str) -> &'static str {
         "normal" => "agent/no-tier-model/normal",
         _ => "agent/no-tier-model/lite",
     }
+}
+
+/// 派出去时交给模型的那一句（`agent/started.txt` 填上编号 `job`、标题 `title`，末尾一个换行）。经命令派的，命令印的也就是
+/// 它（后台跑的这样一条命令结束不叫醒，CT-9j，`jobs/spawned.rs`）。
+pub(crate) fn started(job: &str, title: &str) -> String {
+    line(fill(
+        text!("agent/started.txt"),
+        &[("job", job), ("title", title)],
+    ))
 }

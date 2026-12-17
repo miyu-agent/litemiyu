@@ -47,14 +47,18 @@ fn answer(body: &str) -> String {
     }
     if body.contains("child: first") {
         std::thread::sleep(Duration::from_secs(1));
-        let args = serde_json::json!({ "to": "j1", "message": "第二个问题" });
-        return call("call_2", "send_message", &args);
+        let args = serde_json::json!({ "to": "j2", "message": "第二个问题" });
+        return call(
+            "call_2",
+            "shell",
+            &crate::replies::tool_json("send_message", &args),
+        );
     }
     if body.contains("\"tool_call_id\"") {
         return says(&["派出去了。"]);
     }
     let args = serde_json::json!({ "description": "Look", "prompt": "Say done." });
-    call("call_1", "subagent", &args)
+    call("call_1", "shell", &crate::replies::agent_json(&args))
 }
 
 #[test]

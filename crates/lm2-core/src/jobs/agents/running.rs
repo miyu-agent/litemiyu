@@ -7,12 +7,12 @@ use super::agent_session;
 
 impl Jobs {
     /// 子代理又干活了（父会话发话叫醒了它，阶段 3 P3；人切进去说话、它开了一轮，SA-1a）：表里照在跑算，告诉会话那一头
-    /// （[`What::Running`]）。停了的不算。
+    /// （[`What::Running`]）。停了的不算（报回来过的 `done`、`waiting`、`scheduled`、`aborted` 才算）。
     pub fn agent_resumed(&self, job: &str) {
         let session = {
             let mut state = self.state();
             match state.entries.iter_mut().find(|e| e.id == job) {
-                Some(entry) if matches!(entry.ended, Some(("done" | "aborted", _))) => {
+                Some(entry) if matches!(entry.ended, Some((r, _)) if super::reported(r)) => {
                     entry.ended = None;
                     agent_session(entry)
                 }
@@ -36,7 +36,6 @@ impl Jobs {
                 _ => return,
             }
         };
-        self.settled.notify_all();
         self.running_notice(job, session, false);
         self.recount();
     }

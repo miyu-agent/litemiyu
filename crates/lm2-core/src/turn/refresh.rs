@@ -1,4 +1,5 @@
-//! 回合里压缩过以后补环境、会话编号、模型那几行（阶段 3；旧程序压完照有效历史查一遍的 `refresh_facts`）：压掉了带着它们的那几句，
+//! 回合里压缩过以后补回合开始带的那几块（阶段 3；旧程序压完照有效历史查一遍的 `refresh_facts`；SY-1 起连本机、版本、用户身份、
+//! 场所说明、技能列表、MCP 服务的说明，记忆的目录除外）：压掉了带着它们的那几句，
 //! 压完的头一次请求照旧带上（[`crate::prompt::refreshed`]）。记一条 `facts`（紧跟着那一条压缩）：这一轮还没回答过的，排在触发
 //! 这一轮的那一句前面（旧程序「压完再注入的事实照样和触发的那句放在一起」），回答过的照它在日志里的位置排（`body/plan.rs`）。
 
@@ -11,6 +12,7 @@ use crate::store::Session;
 
 /// 刚记下一条压缩：有要补的就补一条。`replied` 是这一轮已经有过回答。
 pub(super) fn after_compaction(s: &Session, conn: &Conn, cwd: &Path, replied: bool) {
+    let mcp = conn.mcp_blocks();
     let who = Identity {
         cwd,
         session: &s.meta.id,
@@ -20,6 +22,8 @@ pub(super) fn after_compaction(s: &Session, conn: &Conn, cwd: &Path, replied: bo
         paths: conn.paths(),
         model_after: false,
         preset: conn.preset(),
+        venue: conn.venue(),
+        mcp: (!conn.preset().is_bare()).then_some(&mcp[..]),
     };
     let Some(context) = prompt::refreshed(s.log(), &who) else {
         return;
@@ -33,6 +37,7 @@ pub(super) fn after_compaction(s: &Session, conn: &Conn, cwd: &Path, replied: bo
 /// `compact.rs`）。会话的工作目录照 `meta.json` 记的。
 pub(super) fn pending(s: &Session, conn: &Conn, upto: usize) -> Option<(String, Option<usize>)> {
     let cwd = Path::new(&s.meta.cwd);
+    let mcp = conn.mcp_blocks();
     let who = Identity {
         cwd,
         session: &s.meta.id,
@@ -42,6 +47,8 @@ pub(super) fn pending(s: &Session, conn: &Conn, upto: usize) -> Option<(String, 
         paths: conn.paths(),
         model_after: false,
         preset: conn.preset(),
+        venue: conn.venue(),
+        mcp: (!conn.preset().is_bare()).then_some(&mcp[..]),
     };
     let context = prompt::refreshed_from(s.log(), &who, upto)?;
     // 这一轮还没回答过的排在触发它的那一句前面；认不出那一句的（回答过了）照位置排在最后。

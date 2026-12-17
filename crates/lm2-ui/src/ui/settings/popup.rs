@@ -91,7 +91,7 @@ fn lines(popup: &Popup, texts: &Texts, width: u16, vim: bool) -> Lines {
         Window::Sheet(sheet) => {
             lines.title(sheet.title.clone(), String::new());
             let wrap = width.saturating_sub(6).max(1);
-            let rows = crate::ui::drawer::field::rows(&sheet.field, wrap, SHEET_ROWS, "");
+            let rows = crate::ui::field::rows(&sheet.field, wrap, SHEET_ROWS, "");
             let (row, col) = rows.cursor;
             lines.caret = Some((row, col.saturating_add(2)));
             for (i, spans) in rows.lines.into_iter().enumerate() {

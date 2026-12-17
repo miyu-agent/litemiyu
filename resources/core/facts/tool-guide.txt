@@ -1,0 +1,3 @@
+Need the result of a background command or subagent? End your turn: it arrives as a message and starts your next turn. No sleep, no polling.
+
+Before doing a job by hand: `"$LITEMIYU_BIN" tool search <word>`, then `"$LITEMIYU_BIN" tool <name> --help`.

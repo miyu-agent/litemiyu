@@ -127,11 +127,11 @@ fn finishes(command: &str) {
                 got.contains("OUT-OK\n"),
                 "{outer:?} {command}（后台 {background}）：输出：{got}"
             );
-            // 前台的正常退出不写退出码；后台的回报写「Exit code 0.」。
+            // 前台的正常退出不写退出码；后台的回报写「Exit status 0.」。
             let clean = if background {
-                got.contains("Exit code 0.")
+                got.contains("Exit status 0.")
             } else {
-                !got.contains("Exit code")
+                !got.contains("Exit status")
             };
             assert!(
                 clean,
@@ -149,7 +149,7 @@ fn fails_at_once(command: &str, needle: &str) {
             let what = format!("{outer:?} {command}（后台 {background}）");
             assert!(got.contains(needle), "{what}：报错：{got}");
             assert!(
-                got.contains("Exit code") && !got.contains("Exit code 0."),
+                got.contains("Exit status") && !got.contains("Exit status 0."),
                 "{what}：退出码：{got}"
             );
         }

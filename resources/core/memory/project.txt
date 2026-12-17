@@ -1,0 +1,6 @@
+<memory folder="{folder}" project="{root}">
+Memories for the project at "{root}", in the same format as the folder above. The folder is created by the first write into it.
+
+MEMORY.md:
+{index}
+</memory>

@@ -5,9 +5,6 @@ use std::time::{Duration, Instant};
 
 use super::{Entry, Jobs, RECENT, STOP_WAIT, Why, locked, render, run};
 
-/// 等一条结束时（[`Jobs::wait_end`]）隔多久看一眼打断了没有。
-const STOP_EVERY: Duration = Duration::from_millis(20);
-
 /// 读不了、停不了。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobError {
@@ -101,7 +98,8 @@ impl Jobs {
         self.state()
             .entries
             .iter()
-            .filter(|e| e.agent.is_some() && e.ended.is_none())
+            // 报了 `scheduled`、还定着下一次醒来的（CT-4c）同在跑的一起停。
+            .filter(|e| e.agent.is_some() && (e.ended.is_none() || super::agents::scheduled(e)))
             .filter(|e| e.line.is_some_and(|l| (from..to).contains(&l)))
             .map(|e| e.id.clone())
             .collect()
@@ -185,6 +183,15 @@ impl Jobs {
         state.entries.iter().filter(|e| e.ended.is_none()).count() + state.reporting
     }
 
+    /// 还在跑的后台命令（不算子代理）有几条：子代理等它们都结束了才向上报（CT-21 甲法）。
+    pub fn commands_running(&self) -> usize {
+        self.state()
+            .entries
+            .iter()
+            .filter(|e| e.agent.is_none() && e.ended.is_none())
+            .count()
+    }
+
     /// 还在跑的编号。
     pub fn running_ids(&self) -> Vec<String> {
         self.state()
@@ -224,35 +231,6 @@ impl Jobs {
             .collect();
         listed.sort_by(|a, b| render::job_order(&a.job, &b.job));
         listed
-    }
-
-    /// 等 `job` 结束（2026-11-28 帮手六十九，`jobs output` 的 `wait`）：结束了、回报交出去了当场交回真（等它的线程记结束、交回报时叫醒这里，
-    /// [`Jobs::settled`]，不轮询它）；到了 `until`、`stop` 交回真（人按了 Esc、Ctrl+C）的交回假。没有这一条的、已经结束了的当场交回真。
-    /// 等的时候隔 [`STOP_EVERY`] 看一眼 `stop`（同前台命令看打断）：只在一轮里调，闲着时不会有这一下。
-    pub fn wait_end(&self, job: &str, until: Instant, stop: &dyn Fn() -> bool) -> bool {
-        let mut state = self.state();
-        loop {
-            // 结束了、回报也交出去了（表里记着交回报的 `reporting` 是 0）才算：回报先进日志，下一次请求带上它，答完了不会再被它叫醒。
-            if state.reporting == 0
-                && state
-                    .entries
-                    .iter()
-                    .find(|e| e.id == job)
-                    .is_none_or(|e| e.ended.is_some())
-            {
-                return true;
-            }
-            let now = Instant::now();
-            if now >= until || stop() {
-                return false;
-            }
-            let slice = until.saturating_duration_since(now).min(STOP_EVERY);
-            state = self
-                .settled
-                .wait_timeout(state, slice)
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .0;
-        }
     }
 
     /// 一个任务在不在、还在不在跑：没有的 `None`。

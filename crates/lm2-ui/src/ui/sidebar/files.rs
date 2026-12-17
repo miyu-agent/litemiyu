@@ -1,5 +1,5 @@
 //! 侧边栏「文件修改」（Miyu 终端 `ui/sidebar/files.rs`，蓝图 `tui.md`「文件修改」第 1 条；2026-11-20 项目主人）：这个会话改过
-//! 的文件，一个一行（文件名、暗色的目录，后面暗色 `+3 -1`），先改的在前，最多列 `sidebar_files` 个，多的写「还有 N 个」；没改过
+//! 的文件，一个一行（文件名、暗色的目录，后面暗色 `+3 -1`；删掉了的照时间线写「已删除 · -3」，CT-9c），先改的在前，最多列 `sidebar_files` 个，多的写「还有 N 个」；没改过
 //! 文件的不出这一段。点一行开「文件修改」那一页、选上这个文件（`app/files_page.rs`）。
 //!
 //! 数照正文记的小账（`transcript/changed.rs`），不照常驻的步骤现数：正文只留几屏，放掉的段里的改动照样列着。
@@ -36,7 +36,13 @@ impl Part<Side<'_, '_>> for Files {
         }
         let words = &seen.config.text().files;
         let mut lines = vec![Line::styled(words.title.clone(), theme::side_title())];
-        lines.extend(files.iter().take(count).map(|file| row(file, width)));
+        let deleted = &seen.config.text().patch_deleted;
+        lines.extend(
+            files
+                .iter()
+                .take(count)
+                .map(|file| row(file, width, deleted)),
+        );
         self.listed = files.len().min(count);
         if files.len() > count {
             let more = words
@@ -61,11 +67,35 @@ impl Part<Side<'_, '_>> for Files {
     }
 }
 
-/// 一行：缩进两格、文件名（正文色），后面暗色的目录（家目录写 `~`，放不下先截目录），再靠右暗色 `+a -r`。
-pub fn row(file: &Changed, width: u16) -> Line<'static> {
-    let counts = format!("+{} -{}", file.added, file.removed);
-    let room = usize::from(width).saturating_sub(2 + 1 + counts.width());
+/// 加减的行数：`+a -r`；删掉了的照时间线（CT-9a）只写 `-r`，删以前在同一个会话里加过行的照写 `+a -r`。
+fn numbers(file: &Changed) -> String {
+    match file.added {
+        0 if file.deleted => format!("-{}", file.removed),
+        _ => format!("+{} -{}", file.added, file.removed),
+    }
+}
+
+/// 文件名后面那一段：`+a -r`；删掉了的照时间线写「已删除 · -r」（CT-9c，`deleted` 是「已删除」那几个字）。
+pub fn counts(file: &Changed, deleted: &str) -> String {
+    match file.deleted {
+        true => format!("{deleted}{}{}", crate::sheet::sep(), numbers(file)),
+        false => numbers(file),
+    }
+}
+
+/// 删掉了的文件那一行，「已删除 · 」占了地方以后文件名至少还要留几列（短的名字照它自己的宽度）；留不下的只写 `-r`。
+const NAME_MIN: usize = 8;
+
+/// 一行：缩进两格、文件名（正文色），后面暗色的目录（家目录写 `~`，放不下先截目录），再靠右暗色 `+a -r`（删掉了的写
+/// 「已删除 · -r」，窄得文件名留不下 [`NAME_MIN`] 列的只写 `-r`，[`counts`]）。
+pub fn row(file: &Changed, width: u16, deleted: &str) -> Line<'static> {
     let (dir, name) = split(&crate::local::home_short(file.path));
+    let room_for = |counts: &str| usize::from(width).saturating_sub(2 + 1 + counts.width());
+    let mut counts = counts(file, deleted);
+    if file.deleted && room_for(&counts) < name.width().min(NAME_MIN) {
+        counts = numbers(file);
+    }
+    let room = room_for(&counts);
     let name = super::super::rows::clip(&name, u16::try_from(room).unwrap_or(u16::MAX));
     let left = room.saturating_sub(name.width() + 1);
     let mut spans = vec![Span::raw("  "), Span::raw(name)];
@@ -101,17 +131,59 @@ mod tests {
             path: "/w/src/ui/sidebar.rs",
             added: 12,
             removed: 3,
+            deleted: false,
         };
-        let line = row(&file, 36);
+        let line = row(&file, 36, "已删除");
         let text = line.to_string();
         assert_eq!(unicode_width::UnicodeWidthStr::width(text.as_str()), 36);
         assert!(text.starts_with("  sidebar.rs /w/src/ui/"), "{text:?}");
         assert!(text.ends_with(" +12 -3"), "{text:?}");
         // 放不下：先截目录，文件名留着。
-        let narrow = row(&file, 24).to_string();
+        let narrow = row(&file, 24, "已删除").to_string();
         assert!(narrow.starts_with("  sidebar.rs "), "{narrow:?}");
         assert!(narrow.ends_with("+12 -3"), "{narrow:?}");
         assert!(unicode_width::UnicodeWidthStr::width(narrow.as_str()) <= 24);
+    }
+
+    /// CT-9c：删掉了的文件照时间线写「已删除 · -3」（原来 `+0 -3`）；删以前加过行的两个数都写；窄得文件名留不下 8 列的只写
+    /// `-3`，文件名照旧留着（中文、表情结尾的名字）。
+    #[test]
+    fn a_deleted_file_says_so_like_the_timeline() {
+        let gone = Changed {
+            path: "/w/文档/走了😀",
+            added: 0,
+            removed: 3,
+            deleted: true,
+        };
+        let width = |text: &str| unicode_width::UnicodeWidthStr::width(text);
+        let text = row(&gone, 38, "已删除").to_string();
+        assert_eq!(width(&text), 38, "{text:?}");
+        assert!(text.starts_with("  走了😀 /w/文档/"), "{text:?}");
+        assert!(text.ends_with(" 已删除 · -3"), "{text:?}");
+        assert!(!text.contains("+0"), "{text:?}");
+        let english = row(&gone, 38, "deleted").to_string();
+        assert!(english.ends_with(" deleted · -3"), "{english:?}");
+        // 删以前在这个会话里加过行：两个数都写。
+        let edited = Changed {
+            added: 2,
+            ..gone.clone()
+        };
+        let text = row(&edited, 38, "已删除").to_string();
+        assert!(text.ends_with(" 已删除 · +2 -3"), "{text:?}");
+        // 窄：文件名留不下 8 列，只写删了几行。
+        let long = Changed {
+            path: "/w/很长很长的名字.txt",
+            ..gone.clone()
+        };
+        let narrow = row(&long, 20, "已删除").to_string();
+        assert!(narrow.ends_with(" -3"), "{narrow:?}");
+        assert!(!narrow.contains("已删除"), "{narrow:?}");
+        assert!(narrow.starts_with("  很长"), "{narrow:?}");
+        assert!(width(&narrow) <= 20, "{narrow:?}");
+        // 名字短的，放得下自己就写全。
+        let short = row(&gone, 20, "已删除").to_string();
+        assert!(short.ends_with(" 已删除 · -3"), "{short:?}");
+        assert!(short.starts_with("  走了😀"), "{short:?}");
     }
 
     #[test]

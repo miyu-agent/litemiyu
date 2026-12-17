@@ -77,7 +77,8 @@ pub(super) fn scan(log: &Log, want: &str) -> Scanned {
                     shell_titles(calls, &mut titles);
                 }
             }
-            Some(br#""tool""#) => {
+            // 内层调用（CT-3）：`litemiyu tool agent` 派的子代理记在内层调用那一条上。
+            Some(br#""tool""# | br#""inner""#) => {
                 if let Some(past) = started(&line, i, &titles) {
                     jobs.push(past);
                 }
@@ -199,7 +200,7 @@ fn started(line: &Line<'_>, at: usize, titles: &HashMap<String, String>) -> Opti
 
 /// 记着的原因换成表里的写法（照旧程序的几种原因；认不出的照 `exited` 列）。
 pub(super) fn reason(text: &str) -> &'static str {
-    const KNOWN: [&str; 10] = [
+    const KNOWN: [&str; 12] = [
         "exited",
         "stopped",
         "undone",
@@ -209,6 +210,8 @@ pub(super) fn reason(text: &str) -> &'static str {
         "restarted",
         "aborted",
         "done",
+        "waiting",
+        "scheduled",
         "failed",
     ];
     KNOWN

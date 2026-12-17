@@ -2,7 +2,7 @@
 //! 先读收件目录，那一句排在人说的这一句前面进日志、进这一次请求，读完的信删掉。
 
 use crate::cli::{Home, Input, serve, stream};
-use crate::replies::{calls, says};
+use crate::replies::{runs, says};
 
 /// 会话 `id` 的收件目录里还剩几封没读的信（`.json`）。
 pub fn letters(home: &Home, id: &str) -> usize {
@@ -22,7 +22,7 @@ pub fn letters(home: &Home, id: &str) -> usize {
 
 /// 甲给乙的那一次调用。
 pub fn letter_call(b: &str) -> String {
-    calls(
+    runs(
         "send_message",
         &format!(r#"{{"to":"{b}","message":"从甲来的话：CI 绿了 🎉"}}"#),
     )

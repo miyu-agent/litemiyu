@@ -55,6 +55,7 @@ fn listed(t: &Transcript) -> Vec<(String, u32, u32)> {
                  path,
                  added,
                  removed,
+                 ..
              }| (path.to_string(), added, removed),
         )
         .collect()

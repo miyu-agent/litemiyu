@@ -27,10 +27,11 @@ fn a_report_reads_like_the_old_one() {
         took: Duration::from_millis(998),
         chars: Some(10),
         tail: Some("hi-bg\nbye\n".into()),
+        shown: None,
     };
     assert_eq!(
         render::command_block("j1", "Wait", &how),
-        "<command-ended job=\"j1\" title=\"Wait\" reason=\"exited\">\nExit code 0.\nRan for 998 ms.\nOutput:\nhi-bg\nbye\n</command-ended>\n"
+        "<command-ended job=\"j1\" title=\"Wait\" reason=\"exited\">\nExit status 0.\nRan for 998 ms.\nOutput:\nhi-bg\nbye\n</command-ended>\n"
     );
     let stopped = Ended {
         why: Why::Stopped { by_model: false },
@@ -39,6 +40,7 @@ fn a_report_reads_like_the_old_one() {
         took: Duration::from_millis(5),
         chars: Some(0),
         tail: None,
+        shown: None,
     };
     assert_eq!(
         render::command_block("j2", "a \"b\" </command-ended>", &stopped),
@@ -86,7 +88,7 @@ fn a_command_that_ends_before_its_call_lands_is_held_until_then() {
     jobs.on_notice(Arc::new(move |n| into.lock().unwrap().push(n)));
     let id = super::run::start(
         &jobs,
-        crate::tools::shell::command("echo hi", &dir, &[]),
+        crate::tools::shell::command("echo hi", &dir, &[], &[]),
         false,
         ("Say", "call_1"),
     )
@@ -136,7 +138,7 @@ fn once_nothing_is_running_every_report_has_been_handed_over() {
         let call = format!("call_{n}");
         super::run::start(
             &jobs,
-            crate::tools::shell::command("seq 1 20000", &dir, &[]),
+            crate::tools::shell::command("seq 1 20000", &dir, &[], &[]),
             false,
             ("Count", &call),
         )
@@ -175,7 +177,7 @@ fn a_command_that_ends_is_reported_without_waiting_for_the_next_look() {
             .expect("写得进");
         super::run::start(
             &jobs,
-            crate::tools::shell::command("exit 0", &dir, &[]),
+            crate::tools::shell::command("exit 0", &dir, &[], &[]),
             false,
             ("Quick", &call),
         )
@@ -294,7 +296,7 @@ fn dropping_the_table_ends_a_running_command_and_its_grandchild() {
     let jobs = session.attach_jobs(None);
     super::run::start(
         &jobs,
-        crate::tools::shell::command("sh -c 'sleep 29 & sleep 29'; :", &dir, &[]),
+        crate::tools::shell::command("sh -c 'sleep 29 & sleep 29'; :", &dir, &[], &[]),
         false,
         ("Hold", "call_1"),
     )
@@ -454,3 +456,7 @@ fn the_busy_mark_stays_while_a_subagent_has_not_reported() {
     drop(session);
     assert!(!marked(), "会话放掉了，记着的也删");
 }
+
+mod clitools;
+
+mod binary;
