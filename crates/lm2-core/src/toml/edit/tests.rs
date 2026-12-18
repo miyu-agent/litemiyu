@@ -227,3 +227,164 @@ fn flat_keys_inline_references_and_quoted_segments() {
         Ok("[providers.dev.models.\"deepseek-v4.1\"]\nwindow = 3\n".to_owned())
     );
 }
+
+/// 删一整张表（删一家供应商、一个模型，2026-12-03 帮手十四）：下面的每一格都删，认不认识都删；有表头的、点号连着写的、整个写成
+/// 行内表的都算；删完空着的表头（本来就空的也算）一起删，有注释的留着；别的表一个字节不动。
+#[test]
+fn dropping_a_table_takes_every_line_under_it() {
+    let drop = |text: &str, key: &str| apply(text, Change::Drop(&path(key)));
+    let text = "# 我的配置\n[providers.gone]\nbase_url = \"http://x\"\nweird = 1\n\n\
+                [providers.gone.models.\"m2\"]\nname = \"模型二🙂\"\nwindow = \"很大\"\n\n\
+                [providers.gone.models.\"空的\"]\n\n\
+                [providers.kept]\nbase_url = \"http://y\"\ngone.extra = 2\n\n\
+                [models]\nchat = \"gone/m2\"\n";
+    assert_eq!(
+        drop(text, "providers.gone"),
+        Ok(
+            "# 我的配置\n[providers.kept]\nbase_url = \"http://y\"\ngone.extra = 2\n\n\
+            [models]\nchat = \"gone/m2\"\n"
+                .to_owned()
+        ),
+        "别家里同名的一段、指着它的默认模型不动"
+    );
+    let model = vec![
+        "providers".to_owned(),
+        "gone".to_owned(),
+        "models".to_owned(),
+        "m2".to_owned(),
+    ];
+    assert_eq!(
+        apply(text, Change::Drop(&model)),
+        Ok(text.replace(
+            "[providers.gone.models.\"m2\"]\nname = \"模型二🙂\"\nwindow = \"很大\"\n\n",
+            ""
+        )),
+        "删一个模型只删它那一张"
+    );
+    assert_eq!(
+        drop(
+            "[providers]\ngone.base_url = \"x\"\nkept = { base_url = \"y\" }\n",
+            "providers.gone"
+        ),
+        Ok("[providers]\nkept = { base_url = \"y\" }\n".to_owned()),
+        "点号连着写的"
+    );
+    assert_eq!(
+        drop(
+            "[providers]\ngone = { base_url = \"x\" }\n[ui]\nlanguage = \"zh\"\n",
+            "providers.gone"
+        ),
+        Ok("[ui]\nlanguage = \"zh\"\n".to_owned()),
+        "整个写成行内表的；删空的表头一起删"
+    );
+    assert_eq!(
+        drop(
+            "[providers.gone]\n# 以后再用\nbase_url = \"x\"\n",
+            "providers.gone"
+        ),
+        Ok("[providers.gone]\n# 以后再用\n".to_owned()),
+        "有注释的表头留着（同删一项）"
+    );
+    assert_eq!(
+        drop("[ui]\nx = 1\n", "providers.gone"),
+        Ok("[ui]\nx = 1\n".to_owned())
+    );
+    assert_eq!(
+        drop("[[providers.gone]]\nx = 1\n", "providers.gone"),
+        Err(Blocked)
+    );
+    assert_eq!(
+        apply("[ui]\nx = 1\n", Change::Drop(&[])),
+        Err(Blocked),
+        "不删整份"
+    );
+}
+
+/// 搬一整张表（改一家供应商的编号，2026-12-03 帮手十五）：认不认识的都搬，值照原来的字（跨行的数组也是）；旧的照删一整张表删，
+/// 有注释的表头留着；新的下面已经有值的、套在一起的、表的数组、写在更上面一层行内表里的放不进去。
+#[test]
+fn moving_a_table_takes_every_line_under_it_to_the_new_one() {
+    let mv = |text: &str, from: &str, to: &str| apply(text, Change::Move(&path(from), &path(to)));
+    let text = "# 我的配置\n[providers.old]\nbase_url = \"http://x\"   # 行尾注释\nweird = 1\nlist = [\n  \"a\",\n  \"b🙂\",\n]\n\n\
+                [providers.old.models.\"m2\"]\n# 手写的备注\nname = \"模型二🙂\"\nwindow = \"很大\"\n\n\
+                [providers.kept]\nbase_url = \"http://y\"\n\n\
+                [models]\nchat = \"old/m2\"\n";
+    assert_eq!(
+        mv(text, "providers.old", "providers.new"),
+        Ok("# 我的配置\n[providers.old.models.\"m2\"]\n# 手写的备注\n\n\
+            [providers.kept]\nbase_url = \"http://y\"\n\n\
+            [models]\nchat = \"old/m2\"\n\n\
+            [providers.new]\nbase_url = \"http://x\"\nweird = 1\nlist = [\n  \"a\",\n  \"b🙂\",\n]\n\n\
+            [providers.new.models.m2]\nname = \"模型二🙂\"\nwindow = \"很大\"\n"
+            .to_owned()),
+        "别家、指着它的默认模型不动"
+    );
+    assert_eq!(
+        mv(
+            "[providers]\nold.base_url = \"x\"\nkept = { base_url = \"y\" }\n",
+            "providers.old",
+            "providers.new"
+        ),
+        Ok(
+            "[providers]\nkept = { base_url = \"y\" }\n\n[providers.new]\nbase_url = \"x\"\n"
+                .to_owned()
+        ),
+        "点号连着写的"
+    );
+    assert_eq!(
+        mv(
+            "[providers]\nold = { base_url = \"x\" }\n[ui]\nlanguage = \"zh\"\n",
+            "providers.old",
+            "providers.new"
+        ),
+        Ok("[providers]\nnew = { base_url = \"x\" }\n[ui]\nlanguage = \"zh\"\n".to_owned()),
+        "整个写成行内表的"
+    );
+    assert_eq!(
+        mv(
+            "[providers.old]\nx = 1\n\n[providers.new]\n",
+            "providers.old",
+            "providers.new"
+        ),
+        Ok("[providers.new]\nx = 1\n".to_owned()),
+        "新的只有空表头的接进去"
+    );
+    assert_eq!(
+        mv("[ui]\nx = 1\n", "providers.old", "providers.new"),
+        Ok("[ui]\nx = 1\n".to_owned())
+    );
+    for (text, from, to) in [
+        (
+            "[providers.old]\nx = 1\n[providers.new]\ny = 2\n",
+            "providers.old",
+            "providers.new",
+        ),
+        (
+            "[[providers.old.list]]\nx = 1\n",
+            "providers.old",
+            "providers.new",
+        ),
+        (
+            "[providers.old]\nx = 1\n[[providers.new.list]]\ny = 2\n",
+            "providers.old",
+            "providers.new",
+        ),
+        (
+            "[providers.old]\nx = 1\n",
+            "providers.old",
+            "providers.old.sub",
+        ),
+        (
+            "[providers.old.sub]\nx = 1\n",
+            "providers.old.sub",
+            "providers.old",
+        ),
+        (
+            "providers = { old = { x = 1 } }\n",
+            "providers.old",
+            "providers.new",
+        ),
+    ] {
+        assert_eq!(mv(text, from, to), Err(Blocked), "{text}");
+    }
+}

@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use crate::compat::config::key::{fill, names};
-use crate::compat::config::secret::{Reference, valid_env};
+use crate::compat::config::secret::{Reference, Secret, valid_env};
 use crate::compat::config::{Number, Value};
 use crate::compat::settings::Edit;
 
@@ -124,11 +124,14 @@ fn provider(
     Ok(out)
 }
 
-/// 编号 `old` 改成 `new`：搬表、换引用。
+/// 编号 `old` 改成 `new`：整张表搬过去（[`Edit::Move`]：清单里没有的键、值写错了的也搬，旧编号下面不留；2026-12-03 帮手十五：
+/// 原来只搬认得的那几项，留下的几行让核心照样当旧编号那一家在），换引用。
 #[optimize(size)]
 fn rename(edits: &mut Vec<Edit>, written: &Written, old: &str, new: &str) {
-    let from = format!("{}.", fill("providers.<id>", &[old]));
-    let to = format!("{}.", fill("providers.<id>", &[new]));
+    edits.push(Edit::Move(
+        fill("providers.<id>", &[old]),
+        fill("providers.<id>", &[new]),
+    ));
     let head = format!("{old}/");
     let retarget = |reference: &str| {
         reference
@@ -136,11 +139,6 @@ fn rename(edits: &mut Vec<Edit>, written: &Written, old: &str, new: &str) {
             .map(|model| format!("{new}/{model}"))
     };
     for (key, value) in written {
-        if let Some(rest) = key.strip_prefix(&from) {
-            edits.push(Edit::Unset(key.clone()));
-            edits.push(Edit::Set(format!("{to}{rest}"), value.clone()));
-            continue;
-        }
         match value {
             Value::Text(reference) if key.starts_with("models.") => {
                 if let Some(moved) = retarget(reference) {
@@ -274,6 +272,31 @@ fn model(
     Ok(out)
 }
 
+/// 算好的一次存里新填的 key（从 `popup_keys.rs` 的 `save_models_form` 抽出来，ACP 的设置扩展也照它存，`crate::remote`）：
+/// 密钥的名字照编号起、和 `taken`（密钥文件里已有的名字）错开，配置里写引用（加进 `applied.edits`）。交回要交给写线程的
+/// 编号、预计存成的名字、明文；没有新填的 key 的是 `None`。
+///
+/// # Errors
+///
+/// key 里有控制字符、接不出不撞的名字：`bad_key`。
+#[optimize(size)]
+pub fn secret(
+    applied: &mut Applied,
+    taken: &std::collections::BTreeSet<String>,
+) -> Result<Option<(String, String, Secret)>, &'static str> {
+    let Some((id, pasted)) = applied.secret.take() else {
+        return Ok(None);
+    };
+    let value = Secret::new(&pasted).map_err(|_| "bad_key")?;
+    let name =
+        crate::compat::settings::free_name(&id, |name| taken.contains(name)).ok_or("bad_key")?;
+    applied.edits.push(Edit::Set(
+        fill("providers.<id>.key", &[&id]),
+        Value::Secret(Reference::Secret(name.clone())),
+    ));
+    Ok(Some((id, name, value)))
+}
+
 /// 删一家供应商、一个模型要改的几项（[`deletes`]）。
 #[derive(Debug, Default)]
 pub struct Deleted {
@@ -298,22 +321,21 @@ pub fn points_at(ask: &Delete, reference: &str) -> bool {
     }
 }
 
-/// 删一家供应商、一个模型（DP-1，2026-12-10 项目主人：删了一家以后指着它的默认模型还留着，「严重影响使用」）：配置里那一样写着
-/// 的键全删；默认对话模型、默认多模态模型、模型分级三档里指着它的（[`points_at`]）一并清掉，同一次写。设置页「删除」那一下
-/// 照它算。密钥文件里的照留着（别处可能还引用它）；会话日志里记着的模型不动。
+/// 删一家供应商、一个模型（DP-1，2026-12-10 项目主人：删了一家以后指着它的默认模型还留着，「严重影响使用」）：配置里那一张表
+/// 下面写着的全删，清单里没有的键、值写错了的也删（[`Edit::Drop`]；2026-12-03 帮手十四：原来只删认得的那几项，留下的几行让核心
+/// 照样当这一家在）；默认对话模型、默认多模态模型、模型分级三档里指着它的（[`points_at`]）一并清掉，同一次写。设置页「删除」那一下
+/// 和 ACP 的设置扩展（`crate::remote` 的删一家、删一个模型）都照它算。密钥文件里的照留着（别处可能还引用它）；会话日志里记着的
+/// 模型不动。
 #[optimize(size)]
 pub fn deletes(ask: &Delete, written: &Written) -> Deleted {
     let table = match ask {
         Delete::Provider(id) => fill("providers.<id>", &[id]),
         Delete::Model(p, m) => fill("providers.<id>.models.<model>", &[p, m]),
     };
-    let under = format!("{table}.");
-    let mut out = Deleted::default();
-    for key in written.keys() {
-        if *key == table || key.starts_with(&under) {
-            out.edits.push(Edit::Unset(key.clone()));
-        }
-    }
+    let mut out = Deleted {
+        edits: vec![Edit::Drop(table)],
+        cleared: Vec::new(),
+    };
     for usage in USES {
         if let Some(Value::Text(reference)) = written.get(usage.key())
             && points_at(ask, reference)

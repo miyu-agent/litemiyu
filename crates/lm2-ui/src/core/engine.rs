@@ -1,7 +1,6 @@
 //! 缝下面的那一侧（阶段 2 块一的后一半 1b）：引擎线程收界面的 [`Command`]，会话由一条会话线程
 //! 拥有（第四节第 1 条），回合用 `lm2_core::turn::run` 跑，回合交出的事当场变成 [`Push`](super::Push) 交给界面。旧程序这里
-//! 经旧内核的事件溯源转一道（`core/engine/`、`core/push/`），新主干没有这一层；每种命令怎么回、每种推送什么时候发、带什么照
-//! 旧的行为。
+//! 经旧内核的事件溯源转一道（`core/engine/`、`core/push/`），新主干没有这一层；每种命令怎么回、每种推送什么时候发、带什么照旧的行为。
 //!
 //! 分工：
 //! - 这一条（引擎线程）：开会话（第一句话时才开：读配置、备好连供应商要的，`live.rs`）；说的话当场落盘、交「落了盘」
@@ -39,6 +38,7 @@ mod reading;
 mod relay;
 mod replay;
 mod session;
+pub(crate) mod shared;
 mod viewing;
 
 use lm2_core::mpsc;

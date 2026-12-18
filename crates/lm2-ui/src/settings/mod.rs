@@ -42,6 +42,19 @@ pub use presets::{
 };
 use texts::Texts;
 
+// 界面和 ACP 的设置扩展（`crate::remote`，2026-12-03 帮手五）共用的几样：从界面代码里抽出来的规则，只在 crate 里面用。门面只在
+// Android 上编（和本机的单元测试），这几个转出去的名字也一样（界面自己照原来的路径调）。
+#[cfg(any(target_os = "android", test))]
+pub(crate) use catalog_fetch::catalog_why;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use page::read_input;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use presets::{listed as listed_presets, shown as shown_preset};
+#[cfg(any(target_os = "android", test))]
+pub(crate) use prompt::store as store_prompt;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use saving::write as write_edits;
+
 /// 按了一个键以后界面要做的。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {

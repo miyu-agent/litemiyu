@@ -23,7 +23,7 @@ use lm2_core::setup::Paths;
 use lm2_core::conf::{self, Failed, Mode};
 use lm2_core::toml::edit::{self, Change};
 
-use super::config::key::{item_of, split};
+use super::config::key::{Start, fit_start, item_of, split};
 use super::config::read::{self, Written};
 use super::config::secret::{self, Secret};
 use super::config::{ITEMS, Item, Resolved, Value};
@@ -70,6 +70,12 @@ pub enum Edit {
     Set(String, Value),
     /// 删掉这个键。
     Unset(String),
+    /// 删掉这一张表（一家供应商 `providers.<id>`、一个模型 `providers.<id>.models.<model>`）下面写着的全部：清单里没有的键、
+    /// 值写错了的也删，免得核心照留下的那几行还当它在。
+    Drop(String),
+    /// 把前一张表（一家供应商 `providers.<id>`）下面写着的全部搬到后一张表下面（改编号）：清单里没有的键、值写错了的也搬，
+    /// 都是写的人自己写的；后一张表下面已经写着东西的不收（不并进去）。
+    Move(String, String),
 }
 
 impl Edit {
@@ -77,7 +83,7 @@ impl Edit {
     #[optimize(size)]
     pub fn key(&self) -> &str {
         match self {
-            Edit::Set(key, _) | Edit::Unset(key) => key,
+            Edit::Set(key, _) | Edit::Unset(key) | Edit::Drop(key) | Edit::Move(key, _) => key,
         }
     }
 }
@@ -193,13 +199,30 @@ impl Settings {
     /// 每一项认得、值合这一项的类型。
     #[optimize(size)]
     fn check(&self, edits: &[Edit]) -> Result<(), SetError> {
+        // 删的、搬的得是清单里某几项所在的那一张表（照占位认人起的名字）。
+        let table = |key: &String| {
+            let table = split(key).filter(|segments| {
+                ITEMS
+                    .iter()
+                    .any(|item| fit_start(item.key, segments) == Start::Yes)
+            });
+            table
+                .map(drop)
+                .ok_or_else(|| SetError::UnknownKey(key.clone()))
+        };
         for one in edits {
-            let item = item_of(ITEMS, one.key())
-                .ok_or_else(|| SetError::UnknownKey(one.key().to_string()))?;
-            if let Edit::Set(key, value) = one {
-                item.kind
-                    .check(value)
-                    .map_err(|code| SetError::Invalid(key.clone(), code.as_str()))?;
+            match one {
+                Edit::Drop(key) => table(key)?,
+                Edit::Move(from, to) => table(from).and_then(|()| table(to))?,
+                Edit::Set(..) | Edit::Unset(_) => {
+                    let item = item_of(ITEMS, one.key())
+                        .ok_or_else(|| SetError::UnknownKey(one.key().to_string()))?;
+                    if let Edit::Set(key, value) = one {
+                        item.kind
+                            .check(value)
+                            .map_err(|code| SetError::Invalid(key.clone(), code.as_str()))?;
+                    }
+                }
             }
         }
         Ok(())
@@ -267,13 +290,19 @@ fn edit_text(text: &str, edits: &[Edit]) -> Result<(String, Vec<String>), SetErr
     for one in edits {
         let key = one.key();
         let path = split(key).ok_or_else(|| SetError::UnknownKey(key.to_string()))?;
-        let value = match one {
-            Edit::Set(_, value) => Some(value.toml()),
-            Edit::Unset(_) => None,
-        };
-        let change = match &value {
-            Some(value) => Change::Set(&path, value),
-            None => Change::Unset(&path),
+        let value;
+        let to;
+        let change = match one {
+            Edit::Set(_, set) => {
+                value = set.toml();
+                Change::Set(&path, &value)
+            }
+            Edit::Unset(_) => Change::Unset(&path),
+            Edit::Drop(_) => Change::Drop(&path),
+            Edit::Move(_, new) => {
+                to = split(new).ok_or_else(|| SetError::UnknownKey(new.clone()))?;
+                Change::Move(&path, &to)
+            }
         };
         let now = read::parse(ITEMS, &edited).unwrap_or_default();
         if let Edit::Set(_, wanted) = one

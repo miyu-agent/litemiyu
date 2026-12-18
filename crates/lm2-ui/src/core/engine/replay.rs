@@ -177,7 +177,9 @@ impl Replay {
     /// 一轮开它的话配不上的（后台命令的回报叫醒的）把它认了去，撤回那一轮时连它一起藏起来、放回输入框（2026-11-30 帮手九十六）。
     fn compacted(&mut self, seq: u64, rec: &Record, out: &mut Vec<Push>) {
         self.tick(rec.at, out);
-        if self.running.is_none() && rec.trigger == "auto" {
+        // 一轮当中自动压缩的（`auto`、上下文超了先压再答的 `overflow`）算进这一轮，不当成手动的 `/compact`（2026-12-05 帮手七十二：
+        // `overflow` 落在这一轮头一次回答以前时原来当成手动的，重开会话这一轮没有收尾行）。
+        if self.running.is_none() && matches!(rec.trigger.as_str(), "auto" | "overflow") {
             self.start(seq, out);
         } else if self.running.is_none() {
             out.push(Push::TurnStarted(seq, None));

@@ -30,16 +30,15 @@ impl Settings {
         else {
             return;
         };
-        let text = sheet.text();
-        if text.trim_end() == own::current(&self.prompt_dir).trim_end() {
+        let Some(stored) = store(&self.prompt_dir, &sheet.text()) else {
             return;
-        }
+        };
         // 首次引导里还没有会话：只说「提示词已保存」（2026-11-30）；配置界面里照旧说新会话开始使用。
         let saved = match self.opening.is_some() {
             true => &self.texts.prompt.saved_opening,
             false => &self.texts.prompt.saved,
         };
-        let said = match own::save(&self.prompt_dir, &text) {
+        let said = match stored {
             Ok(()) => (saved.clone(), Tone::Good),
             Err(error) => (self.failed_because(&error), Tone::Bad),
         };
@@ -136,4 +135,14 @@ impl Settings {
             &[("why", &self.why(&error.to_string()))],
         )
     }
+}
+
+/// 存写好的提示词（从 [`Settings::accept_prompt`] 抽出来，ACP 的设置扩展也照它存，`crate::remote`）：和现在生效的一样（末尾的空白
+/// 不算）的不存，交回 `None`；不一样的存下，交回存没存成。
+#[optimize(size)]
+pub(crate) fn store(dir: &std::path::Path, text: &str) -> Option<std::io::Result<()>> {
+    if text.trim_end() == own::current(dir).trim_end() {
+        return None;
+    }
+    Some(own::save(dir, text))
 }

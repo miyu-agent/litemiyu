@@ -1,7 +1,7 @@
 //! 系统名：前四条照 litemiyu `lm-engine/src/store/os/tests.rs` 原样搬（断言一个字没改），后面几条拿几种发行版真实的
 //! `os-release` 原文、残缺的写法和各系统的分支测 [`name`]。
 
-use super::{clean, fallback, linux, macos, name, os_name};
+use super::{clean, fallback, linux, macos, name, os_name, told};
 
 #[test]
 fn linux_names_the_distribution_and_its_version() {
@@ -177,4 +177,37 @@ fn each_system_takes_its_own_branch() {
         name("macos", files(&[("/etc/os-release", UBUNTU)])),
         "macOS"
     );
+}
+
+/// 应用起核心时给的系统名（`LITEMIYU_OS`，2026-12-03 约定第 1 版）：只在 Android 上认；给了的照它（同样只留一行、截短），
+/// 没给的、空的写 `Android`（原来照编译时的系统写成小写的 `android`）。别的系统不认它，照旧自己认。
+#[test]
+fn android_takes_the_name_the_app_gives() {
+    assert_eq!(
+        told("android", Some("Android 13")).as_deref(),
+        Some("Android 13")
+    );
+    assert_eq!(told("android", None).as_deref(), Some("Android"));
+    assert_eq!(
+        told("android", Some(" \n ")).as_deref(),
+        Some("Android"),
+        "空的当没给"
+    );
+    assert_eq!(
+        told("android", Some("Android 14\n（某厂定制版）😀")).as_deref(),
+        Some("Android 14 （某厂定制版）😀"),
+        "只留一行，中文、表情照留"
+    );
+    let long = "安".repeat(100);
+    assert_eq!(
+        told("android", Some(long.as_str())).map(|n| n.chars().count()),
+        Some(64),
+        "太长的截掉"
+    );
+    assert_eq!(
+        told("linux", Some("Android 13")),
+        None,
+        "Linux 上不认这个变量"
+    );
+    assert_eq!(told("macos", Some("Android 13")), None);
 }

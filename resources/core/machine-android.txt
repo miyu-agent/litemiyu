@@ -1,0 +1,1 @@
+This is Android: the `shell` tool runs the system `sh` (mksh), and the commands on hand are the ones the system ships (toybox), which differ between Android versions. There is no package manager, and common development tools such as bash, git and python are usually not installed; `command -v <name>` shows whether one is present.

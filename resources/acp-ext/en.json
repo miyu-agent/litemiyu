@@ -1,0 +1,28 @@
+{
+  "_note": "The few sentences of the litemiyu acp settings extension (_litemiyu/…, contract \"LiteMiyu ACP extension methods: settings\" version 1, 2026-12-03, helper 5) that the settings screen has no words for; keys are the fixed codes of the contract (data.reason). Built only into the Android program (lm2-ui remote/wire); the desktop program does not carry them. Moved here from acp.ext.* in resources/lm2 on 2026-12-03 by helper 11, words unchanged. help holds the descriptions of settings used on the phone instead of the settings screen's (keys are setting keys; settings not listed keep the settings screen's description), added on 2026-12-03 by helper 14. nothing_to_revert and unknown_turn belong to undo (_litemiyu/session/undo), added on 2026-12-03 by helper 36. unknown_model belongs to the model layer (_litemiyu/models/…), added on 2026-12-04 by helper 42. undone_turn and unreachable_turn are the two separate sentences for unknown_turn (already undone, cannot be reached), added on 2026-12-04 by helper 70. unknown_skill belongs to the skill switches (_litemiyu/skills/set), added on 2026-12-05 by helper 72. unknown_server belongs to the MCP server switches (_litemiyu/mcp/set), added on 2026-12-07 by helper 114; the preset and MCP methods (lm2-ui acp_ext) also say bad_value from this table, and like the settings extension they are built only into the Android program (taken back from the desktop program on 2026-12-07 by helper 120). session_stopped belongs to talking to a subagent (_litemiyu/session/agents/say), added on 2026-12-07 by helper 120. not_running and loop_unavailable belong to starting a loop while a turn runs (_litemiyu/session/loop/start), added on 2026-12-07 by helper 121. unknown_tool belongs to the switches of the tools installed with the program (_litemiyu/tools/set), added on 2026-12-15 by helper 153 (AD-107). notes are remarks the settings screen has no words for and the phone writes itself: tool_off is the one on the presets page for a tool installed with the program that is switched off on the Tools page, added on 2026-12-15 by helper 155 (AD-109).",
+  "texts": {
+    "bad_value": "The value of \"{field}\" is not valid",
+    "unknown_key": "There is no such setting, or it cannot be changed here",
+    "unknown_provider": "No such provider in the config or the catalog",
+    "no_key": "The key of this provider cannot be found",
+    "cancelled": "Cancelled",
+    "need_key": "This provider has no key yet",
+    "nothing_to_revert": "Nothing to undo",
+    "unknown_turn": "This turn has already been undone, or it cannot be reached",
+    "undone_turn": "This turn has already been undone",
+    "unreachable_turn": "This turn cannot be undone: it is not among the turns that can still be undone",
+    "unknown_model": "This provider has no such model",
+    "unknown_skill": "There is no such skill",
+    "unknown_tool": "There is no such tool",
+    "unknown_server": "There is no such MCP server in the config",
+    "session_stopped": "This subagent has stopped and can no longer be talked to",
+    "not_running": "This session has no turn running",
+    "loop_unavailable": "Loops are not available in this session"
+  },
+  "help": {
+    "ui.language": "The language of the interface. When \"Follow the system\" is selected, the phone's language is used. Changes take effect within a few seconds; while a reply, a loop or a background task is running, a few lines change after it ends."
+  },
+  "notes": {
+    "tool_off": "off on the Tools page"
+  }
+}

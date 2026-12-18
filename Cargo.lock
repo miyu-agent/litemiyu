@@ -405,6 +405,7 @@ dependencies = [
  "lm2-core",
  "lm2-json",
  "lm2-macmem",
+ "lm2-testkit",
  "material-colors",
  "miniz_oxide",
  "pulldown-cmark",

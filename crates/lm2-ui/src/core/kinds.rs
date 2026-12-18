@@ -14,13 +14,25 @@ pub enum ToolStatus {
     /// 跳过了。
     Skipped,
     /// 新版本才有的取值：照「成了」画。
-    #[expect(dead_code, reason = "只有 `parse` 造它；发布前整理时定了留着")]
+    #[cfg_attr(
+        not(any(test, target_os = "android")),
+        expect(
+            dead_code,
+            reason = "只有 `parse` 造它；发布前整理时定了留着；Android 的程序和测试里用得到"
+        )
+    )]
     Other,
 }
 
 impl ToolStatus {
     /// 照事件里的写法读。
-    #[expect(dead_code, reason = "现在没人调；发布前整理时定了留着")]
+    #[cfg_attr(
+        not(any(test, target_os = "android")),
+        expect(
+            dead_code,
+            reason = "现在没人调；发布前整理时定了留着；Android 的程序和测试里用得到"
+        )
+    )]
     pub fn parse(text: &str) -> ToolStatus {
         match text {
             "ok" => ToolStatus::Ok,

@@ -12,6 +12,8 @@
 //!   放在程序文件旁边的 `tools/`。只读，优先级最低：两级目录里有同名的以那一件为准，`tool list` 里写明这一件被盖住了。它归开关管：
 //!   全局的 `features.<名字>` 和预设里同名的一项都开着才有（[`bundled_on`]），关掉的不列、调了答「没有这件命令」。
 //! - 认哪些（[`scan`]）：普通文件（符号链接照它指的文件算），有执行位，名字是 UTF-8、不以 `.`、`-` 开头、没有空白。
+//! - Android 上没有执行位、开头是 `#!` 的普通文件也算（AD-110，`tooldir/launch.rs` 的 `counts`）：共享存储（FUSE，挂载带
+//!   `noexec`）上的文件权限固定、`chmod +x` 设不上，执行照 AD-103 交给解释器读，用不着执行位。
 //! - 和自带的命令、MCP 的命令同名的，自带的优先（[`reserved`] 和会话交的工具说明），`tool list` 里写明被盖住了。
 //! - 说明（[`help`]）：`<程序> --help` 的输出，`list` 取第一行、`search` 查全文；按文件的修改时间、大小、inode 缓存在缓存目录的
 //!   `tool-help/` 下，变了才重跑。跑 `--help` 就是执行这个程序。
@@ -20,6 +22,21 @@
 use std::path::{Path, PathBuf};
 
 pub mod help;
+#[cfg(any(test, target_os = "android"))]
+pub mod launch;
+
+/// 执行 tools 目录里的一件 `tool` 的命令（`tool <名>` 和取说明的 `--help` 都照它起）：电脑上直接执行这个文件。Android 上应用
+/// 进程执行不了自己数据目录里的文件，照 `tooldir/launch.rs` 把脚本交给解释器读（AD-103）。
+#[cfg(not(target_os = "android"))]
+pub fn command(tool: &Path) -> std::process::Command {
+    std::process::Command::new(tool)
+}
+
+/// 同上（Android）。
+#[cfg(target_os = "android")]
+pub fn command(tool: &Path) -> std::process::Command {
+    launch::command(tool, Path::new(crate::tools::shell::program::SYSTEM_SH))
+}
 
 /// 项目级的 tools 目录，相对项目根。
 pub const PROJECT: &str = ".litemiyu/tools";
@@ -97,9 +114,29 @@ fn real(dir: &Path) -> PathBuf {
     std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
+/// Android 上随程序装的那一级在哪（AD-107）：应用起核心时经这个环境变量给一个目录（应用把随应用带的工具放在那里，例如 `web`）。
+/// 核心在 `nativeLibraryDir` 里，旁边放不进文件，所以不照电脑上的找法。没设的、不是绝对路径的、不是目录的，这一级是空的。
+/// 只有 Android 的 [`bundled_dir`] 读这个变量；它和 [`bundled_from`] 不带平台的条件，是为了 `lm2-ui` 的设置扩展（只在 Android
+/// 和测试里编）在电脑上的单元测试里也用得到，电脑上的程序没有调用的，链接时去掉。
+pub const BUNDLED_ENV: &str = "LITEMIYU_BUNDLED_TOOLS";
+
+/// 照 [`BUNDLED_ENV`] 的值 `value` 定随程序装的目录（Android）。
+pub fn bundled_from(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let dir = PathBuf::from(value?);
+    (dir.is_absolute() && dir.is_dir()).then_some(dir)
+}
+
+/// 随程序装的工具放在哪（Android，AD-107）：[`BUNDLED_ENV`] 指的目录。
+#[cfg(target_os = "android")]
+pub fn bundled_dir() -> Option<PathBuf> {
+    bundled_from(std::env::var_os(BUNDLED_ENV))
+}
+
 /// 随程序装的工具放在哪（CT-10，原来是随程序带的技能 WS-2b 的找法）：程序文件的真实位置（解开符号链接）旁边的 `tools/`（发行包
 /// 解开的样子，安装脚本装的 `<库>/releases/<版本>/`），没有的再看上一层的 `share/litemiyu/tools/`（系统包的 `/usr/bin` 对
 /// `/usr/share`，Homebrew 的 `Cellar/litemiyu/<版本>/bin` 对 `…/share`，npm 主包的 `bin` 对 `share`）。都没有的是 `None`。
+/// Android 上见上一个（AD-107）。
+#[cfg(not(target_os = "android"))]
 pub fn bundled_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
@@ -156,7 +193,6 @@ fn one_dir(dir: &Path, project: bool) -> Vec<Tool> {
 
 /// 同 [`one_dir`]，`bundled` 记在每一件上。
 fn one_level(dir: &Path, project: bool, bundled: bool) -> Vec<Tool> {
-    use std::os::unix::fs::PermissionsExt;
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -167,14 +203,13 @@ fn one_level(dir: &Path, project: bool, bundled: bool) -> Vec<Tool> {
             let path = e.path();
             // 符号链接照它指的文件算；断了的不认。
             let meta = std::fs::metadata(&path).ok()?;
-            (usable(&name) && meta.is_file() && meta.permissions().mode() & 0o111 != 0).then_some(
-                Tool {
-                    name,
-                    path,
-                    project,
-                    bundled,
-                },
-            )
+            // 有执行位的算；Android 上另算开头是 `#!` 的（AD-110，[`runnable`]）。
+            (usable(&name) && meta.is_file() && runnable(&path, &meta)).then_some(Tool {
+                name,
+                path,
+                project,
+                bundled,
+            })
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -297,6 +332,19 @@ pub(crate) fn tell(
             added,
         });
     }
+}
+
+/// 普通文件 `path`（`meta` 是它指的文件的）算不算一件：有执行位的算。
+#[cfg(not(target_os = "android"))]
+fn runnable(_path: &Path, meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+/// 同上（Android，AD-110）：另算开头是 `#!` 的，照 `launch::counts`。
+#[cfg(target_os = "android")]
+fn runnable(path: &Path, meta: &std::fs::Metadata) -> bool {
+    launch::counts(path, meta)
 }
 
 #[cfg(test)]

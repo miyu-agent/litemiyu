@@ -11,7 +11,7 @@ use crate::compat::settings::Edit;
 use crate::compat::skills;
 use lm2_core::mcp::{McpServer, Reach, configured};
 
-use super::texts::fill;
+use super::texts::{ExtraTexts, fill};
 use super::{Settings, Tone};
 
 /// 不照清单画的几页。
@@ -188,7 +188,7 @@ impl Settings {
                 name: server.name.clone(),
                 shown: server.name.clone(),
                 on: self.switched(&server.feature_id()),
-                state: self.mcp_state(server),
+                state: Self::mcp_state(texts, &self.service.paths().cache, server),
             })
             .collect();
         let broken = problems
@@ -211,13 +211,22 @@ impl Settings {
     /// 不读盘。整份读不懂的（[`super::Snapshot::broken`]）不列：那时状态行另有一句。
     #[optimize(size)]
     pub fn ignored_lines(&self) -> Vec<String> {
+        Self::ignored_of(&self.texts.extras, &self.snapshot)
+    }
+
+    /// [`Settings::ignored_lines`] 的规矩，照 `snapshot` 算：手机上的设置首页（ACP 的 `_litemiyu/settings/list` 的 `ignored`，
+    /// `remote/settings.rs`）也照它列（2026-12-07 帮手一百一十四从方法里拆出来，字、先后没变）。
+    #[optimize(size)]
+    pub(crate) fn ignored_of(
+        texts: &ExtraTexts,
+        snapshot: &crate::compat::settings::Snapshot,
+    ) -> Vec<String> {
         use crate::compat::config::problems::{Code, problems};
-        let texts = &self.texts.extras;
-        let text = &self.snapshot.text;
+        let text = &snapshot.text;
         let Ok(doc) = lm2_core::toml::parse(text.trim_start_matches('\u{feff}')) else {
             return Vec::new();
         };
-        if self.snapshot.broken.is_some() {
+        if snapshot.broken.is_some() {
             return Vec::new();
         }
         let line = |key: &str, why: &str| {
@@ -229,7 +238,7 @@ impl Settings {
         let mut lines: Vec<String> = problems(
             crate::compat::config::ITEMS,
             &doc.entries,
-            &self.snapshot.written,
+            &snapshot.written,
         )
         .into_iter()
         .map(|problem| {
@@ -252,15 +261,19 @@ impl Settings {
         lines
     }
 
-    /// 一个服务的状态：怎么起，上次列到几件工具。
+    /// 一个服务的状态：怎么起，上次列到几件工具。ACP 的 `_litemiyu/mcp/list`（`acp_ext/mcp.rs`）也照它写，所以不借 `self`
+    /// （2026-12-07 帮手一百一十四：原来是方法，取 `self.texts.extras` 和缓存目录；字、先后没变）。
     #[optimize(size)]
-    fn mcp_state(&self, server: &McpServer) -> String {
-        let texts = &self.texts.extras;
+    pub(crate) fn mcp_state(
+        texts: &ExtraTexts,
+        cache: &std::path::Path,
+        server: &McpServer,
+    ) -> String {
         let reach = match &server.reach {
             Reach::Command { command, .. } => fill(&texts.command, &[("what", &command.join(" "))]),
             Reach::Url { url, .. } => fill(&texts.url, &[("what", url)]),
         };
-        let tools = match lm2_core::mcp::remembered_tools(&self.service.paths().cache, server) {
+        let tools = match lm2_core::mcp::remembered_tools(cache, server) {
             Some(n) => fill(&texts.tools, &[("n", &n.to_string())]),
             None => texts.never.clone(),
         };

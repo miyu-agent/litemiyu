@@ -80,12 +80,8 @@ impl Settings {
             .stack_size(256 * 1024)
             .spawn(move || {
                 let outcome = probe::run(&target, wait, cancelled);
-                // 列到了的存下（同 Miyu `provider.test` 的 `save`，只记名字）：在这条线程里写，界面不等盘。存不进的下次再列。
-                if let Some((_, names)) = &outcome
-                    && store
-                    && !names.is_empty()
-                    && crate::compat::providers::lists::store(&paths, &listing, names).is_err()
-                {
+                if store {
+                    keep(&paths, &listing, outcome.as_ref());
                 }
                 // 界面已经不等了的（停了、关了配置界面）不用交。
                 if let Some(outcome) = outcome
@@ -156,38 +152,64 @@ impl Settings {
     /// 模型」「X：模型 不可用：为什么」，项目主人 2026-11-14 定）。为什么照 LiteMiyu 认出来的那一种说。
     #[optimize(size)]
     fn say_probed(&mut self, name: &str, chosen: Option<&str>, outcome: &Outcome) {
-        let words = &self.texts.models;
-        let (said, tone) = match outcome {
-            Outcome::Works { model, ms, listed } => {
-                let secs = format!("{:.1}", *ms as f64 / 1000.0);
-                let mut said = words
-                    .status("model_works")
-                    .replace("{model}", model)
-                    .replace("{secs}", &secs);
-                if let Some(n) = listed {
-                    said.push_str(&words.counted("also_listed", *n));
-                }
-                (said, Tone::Good)
-            }
-            Outcome::Listed(n) => (words.counted("tested", *n), Tone::Good),
-            Outcome::Spoke(tried) => (
-                words.status("tested_request").replace("{model}", tried),
-                Tone::Good,
-            ),
-            failed => {
-                let why = self.probe_why_for(failed, chosen.is_some());
-                let said = match chosen {
-                    Some(chosen) => words
-                        .status("model_failed")
-                        .replace("{model}", chosen)
-                        .replace("{why}", &why),
-                    None => words.status("test_failed").replace("{why}", &why),
-                };
-                (said, Tone::Bad)
-            }
-        };
-        self.status = Some((said.replace("{name}", name), tone));
+        self.status = Some(said(&self.texts, &self.language, (name, chosen), outcome));
     }
+}
+
+/// 试完了的结果说成一句（从 [`Settings::say_probed`] 抽出来，ACP 的设置扩展也照它说，`crate::remote`）：`name` 是给人看的名字，
+/// `chosen` 是点名的模型。
+#[optimize(size)]
+pub(crate) fn said(
+    texts: &super::texts::Texts,
+    language: &str,
+    (name, chosen): (&str, Option<&str>),
+    outcome: &Outcome,
+) -> (String, Tone) {
+    let words = &texts.models;
+    let (said, tone) = match outcome {
+        Outcome::Works { model, ms, listed } => {
+            let secs = format!("{:.1}", *ms as f64 / 1000.0);
+            let mut said = words
+                .status("model_works")
+                .replace("{model}", model)
+                .replace("{secs}", &secs);
+            if let Some(n) = listed {
+                said.push_str(&words.counted("also_listed", *n));
+            }
+            (said, Tone::Good)
+        }
+        Outcome::Listed(n) => (words.counted("tested", *n), Tone::Good),
+        Outcome::Spoke(tried) => (
+            words.status("tested_request").replace("{model}", tried),
+            Tone::Good,
+        ),
+        failed => {
+            let why = why_for(texts, language, failed, chosen.is_some());
+            let said = match chosen {
+                Some(chosen) => words
+                    .status("model_failed")
+                    .replace("{model}", chosen)
+                    .replace("{why}", &why),
+                None => words.status("test_failed").replace("{why}", &why),
+            };
+            (said, Tone::Bad)
+        }
+    };
+    (said.replace("{name}", name), tone)
+}
+
+/// 试完了：列到的模型名存下（同 Miyu `provider.test` 的 `save`，只记名字；从试的那条线程里抽出来，ACP 的设置扩展也照它存）。
+/// 在调的线程里写，存不进的下次再列。
+#[optimize(size)]
+pub(crate) fn keep(
+    paths: &lm2_core::setup::Paths,
+    id: &str,
+    outcome: Option<&(Outcome, Vec<String>)>,
+) {
+    if let Some((_, names)) = outcome
+        && !names.is_empty()
+        && crate::compat::providers::lists::store(paths, id, names).is_err()
+    {}
 }
 
 impl Settings {
@@ -200,28 +222,39 @@ impl Settings {
     /// 同 [`Settings::probe_why`]；`chosen` 是点名了模型：那个模型发不通的原话（带状态码）就是原因，不说「列不出模型」。
     #[optimize(size)]
     fn probe_why_for(&self, failed: &Outcome, chosen: bool) -> String {
-        let texts = &self.texts.probe;
-        let (template, field, model) = match failed {
-            // 点名的模型发不通：原话（带状态码）就是原因，不再说「列不出模型」。
-            Outcome::Request { model, why } if chosen => {
-                (&texts.other, why.clone(), model.as_str())
-            }
-            Outcome::Request { model, why } => (&texts.request, self.why(why), model.as_str()),
-            Outcome::Auth(status) => (&texts.auth, status.to_string(), ""),
-            Outcome::Status(status) => (&texts.status, status.to_string(), ""),
-            Outcome::Timeout(secs) => (&texts.timeout, secs.to_string(), ""),
-            Outcome::Connect(why) => (&texts.connect, self.why(why), ""),
-            Outcome::Garbled => (&texts.garbled, String::new(), ""),
-            Outcome::Cut => (&texts.cut, String::new(), ""),
-            Outcome::BadUrl => (&texts.bad_url, String::new(), ""),
-            Outcome::BadKey => (&texts.bad_key, String::new(), ""),
-            Outcome::Config(why) => (&texts.config, self.why(why), ""),
-            Outcome::NotFound => (&texts.not_found, String::new(), ""),
-            Outcome::Other(why) | Outcome::Spoke(why) => (&texts.other, self.why(why), ""),
-            Outcome::Listed(_) | Outcome::Works { .. } => (&texts.other, String::new(), ""),
-        };
-        fill(template, &[("n", &field), ("model", model)])
+        why_for(&self.texts, &self.language, failed, chosen)
     }
+}
+
+/// 没通的原因写给人看（从 [`Settings::probe_why_for`] 抽出来，ACP 的设置扩展也照它说，`crate::remote`）：字照 `texts`，原话照
+/// `language` 换成句子；`chosen` 是点名了模型。
+#[optimize(size)]
+pub(crate) fn why_for(
+    texts: &super::texts::Texts,
+    language: &str,
+    failed: &Outcome,
+    chosen: bool,
+) -> String {
+    let say = |raw: &str| crate::human::why::table(language).say(raw);
+    let texts = &texts.probe;
+    let (template, field, model) = match failed {
+        // 点名的模型发不通：原话（带状态码）就是原因，不再说「列不出模型」。
+        Outcome::Request { model, why } if chosen => (&texts.other, why.clone(), model.as_str()),
+        Outcome::Request { model, why } => (&texts.request, say(why), model.as_str()),
+        Outcome::Auth(status) => (&texts.auth, status.to_string(), ""),
+        Outcome::Status(status) => (&texts.status, status.to_string(), ""),
+        Outcome::Timeout(secs) => (&texts.timeout, secs.to_string(), ""),
+        Outcome::Connect(why) => (&texts.connect, say(why), ""),
+        Outcome::Garbled => (&texts.garbled, String::new(), ""),
+        Outcome::Cut => (&texts.cut, String::new(), ""),
+        Outcome::BadUrl => (&texts.bad_url, String::new(), ""),
+        Outcome::BadKey => (&texts.bad_key, String::new(), ""),
+        Outcome::Config(why) => (&texts.config, say(why), ""),
+        Outcome::NotFound => (&texts.not_found, String::new(), ""),
+        Outcome::Other(why) | Outcome::Spoke(why) => (&texts.other, say(why), ""),
+        Outcome::Listed(_) | Outcome::Works { .. } => (&texts.other, String::new(), ""),
+    };
+    fill(template, &[("n", &field), ("model", model)])
 }
 
 #[cfg(test)]

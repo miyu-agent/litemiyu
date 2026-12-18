@@ -19,10 +19,10 @@ pub(crate) struct Program {
 }
 
 /// 放命令原文的环境变量。
-const COMMAND: &str = "LITEMIYU_COMMAND";
+pub(super) const COMMAND: &str = "LITEMIYU_COMMAND";
 
 /// `-c` 后面那一句：先展开出命令原文，再去掉 [`COMMAND`]，命令和它起的子进程都看不到这个变量；`eval` 的退出码就是命令的。
-const RUN: &str = r#"eval "unset LITEMIYU_COMMAND; $LITEMIYU_COMMAND""#;
+pub(super) const RUN: &str = r#"eval "unset LITEMIYU_COMMAND; $LITEMIYU_COMMAND""#;
 
 /// 系统的 POSIX `sh` 在哪：Android 上是 `/system/bin/sh`（根目录下的 `/bin` 是 Android 10 起才有的、指向 `/system/bin` 的
 /// 链接，7～9 上没有），别的系统 `/bin/sh`。`PATH` 里找不到 `sh` 时用它，看门的（`jobs/sink.rs` 的 `watcher`）也用它。

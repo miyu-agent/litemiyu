@@ -1,0 +1,1 @@
+Note: the Linux environment is switched on but cannot be used ({why}), so this command ran in Android's own sh.

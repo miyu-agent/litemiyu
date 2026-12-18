@@ -75,9 +75,64 @@ fn machine_line(os: &str) -> String {
     core!("machine.txt").replace("{os}", os)
 }
 
-/// 这台机器的那一行（[`machine_line`]）。
+/// 这台机器的那一行（[`machine_line`]）。Android 的程序在它后面另起一行接上手机上的情况（[`android_lines`]，AD-18；SY-1 起跟着
+/// 这一行作为回合开始的事实走，预设的「本机系统」开关管它，变了照 `prompt/facts.rs` 和最近同类逐字节比再交）。
 fn machine_fact() -> String {
-    machine_line(os::os_name())
+    let line = machine_line(os::os_name());
+    #[cfg(target_os = "android")]
+    let line = {
+        let mut line = line;
+        android_lines(&mut line);
+        line
+    };
+    line
+}
+
+/// 本机那一行后面另起一行接上的那一段（[`machine_fact`]）：`prompt/facts.rs` 认本机那一块时把它算在这一块里，和最近同类整块比。
+/// 只有 Android 的程序会接；别的系统的程序里没有（这个函数也只在 Android 和测试里编，AD-106）。Linux 环境开了、关了、换了发行版（AD-53）的，这一块跟着变，下一个回合开始照
+/// 「和最近同类逐字节比，不一样才交」再交一份。
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn machine_tail(line: &str) -> bool {
+    // `machine-android.txt`、`machine-android-linux.txt`（AD-53，Linux 环境开着时）都以这一段开头。
+    line.starts_with("This is Android")
+}
+
+/// Android 上本机那一行后面再说清手机上的情况（2026-12-03，`machine-android.txt`）：shell 是系统的 `sh`、命令是系统自带的那一套
+/// （各版本不一样，不列清单）、没有包管理器、常见的开发工具多半没有。别的系统的程序里没有这一段，给模型的字一个字节不变。
+#[cfg(any(target_os = "android", test))]
+fn android_lines(lines: &mut String) {
+    lines.push('\n');
+    lines.push_str(&android_line(&crate::tools::shell::linux::mode()));
+}
+
+/// Android 上本机那一行后面的那一句：命令在 Android 的 sh 里跑的照 `machine-android.txt`；在 Linux 环境里跑的
+/// （[`crate::tools::shell::linux`]，AD-53）照 `machine-android-linux.txt` 写发行版的名字、shell、装软件用什么（规格里的字清理过，
+/// 没有花括号，换进去不会再被当成格子）。
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn android_line(mode: &crate::tools::shell::linux::Mode) -> String {
+    android_line_in(mode, std::env::var_os("TERMUX_VERSION").is_some())
+}
+
+/// [`android_line`] 的规矩，`termux` 是不是在 Termux 里自己运行的（Termux 起的进程都带 `TERMUX_VERSION`；2026-12-05 帮手八十七）：
+/// 那里 shell 是 Termux 的、有 `pkg`，照 `machine-android-termux.txt` 说，不说「系统的 sh、没有包管理器」。手机应用起的核心没有这个
+/// 变量，照旧。
+#[cfg(any(target_os = "android", test))]
+fn android_line_in(mode: &crate::tools::shell::linux::Mode, termux: bool) -> String {
+    use crate::tools::shell::linux::{Mode, shell_name};
+    let Mode::Linux(spec) = mode else {
+        if termux {
+            return core!("machine-android-termux.txt").replace("{shell}", shell_name(mode));
+        }
+        return core!("machine-android.txt").to_owned();
+    };
+    let install = match &spec.install {
+        Some(install) => format!("`{install} <package>`"),
+        None => "the distribution's package manager".to_owned(),
+    };
+    core!("machine-android-linux.txt")
+        .replace("{name}", &spec.name)
+        .replace("{shell}", shell_name(mode))
+        .replace("{install}", &install)
 }
 
 /// 版本那一行（`agent-version.txt`）。
@@ -336,6 +391,48 @@ mod tests {
         assert_eq!(
             machine_line("Ubuntu 24.04"),
             "The local machine runs Ubuntu 24.04."
+        );
+    }
+
+    /// Android 那一段（只在 Android 的程序里接在本机那一行后面）：说清 shell、命令、包管理器、常见工具，不写死自带命令的清单
+    /// （各版本不一样），末尾不带换行（同别的几行；SY-1 起跟着本机那一行作为回合开始的事实，[`machine_fact`]）。
+    #[test]
+    fn the_android_note_describes_the_phone_without_listing_its_commands() {
+        let mut lines = String::from("The local machine runs Android 13.");
+        super::android_lines(&mut lines);
+        let (machine, note) = lines.split_once('\n').expect("另起一行");
+        assert_eq!(machine, "The local machine runs Android 13.");
+        assert!(note.starts_with("This is Android"), "{note}");
+        assert!(note.contains("mksh") && note.contains("toybox"), "{note}");
+        assert!(note.contains("command -v"), "{note}");
+        assert!(!note.ends_with('\n') && !note.contains('\n'), "{note:?}");
+        for shipped in ["curl", "awk", "sed", "grep", "find", "tar", "unzip", "ping"] {
+            assert!(!note.contains(shipped), "不列自带的命令：{shipped}");
+        }
+    }
+
+    /// 在 Termux 里自己运行的（`TERMUX_VERSION`）：说 Termux 的 shell 和 `pkg`，不说系统的 sh、没有包管理器；一行、末尾不带换行。
+    /// Linux 环境里跑的照旧是那一句（Termux 里没有应用给的 Linux 环境，这里只核对不受影响）。
+    #[test]
+    fn inside_termux_the_note_names_its_shell_and_pkg() {
+        use crate::tools::shell::linux::Mode;
+        let note = super::android_line_in(&Mode::Android, true);
+        assert!(
+            note.starts_with("This is Android, inside the Termux app"),
+            "{note}"
+        );
+        assert!(
+            note.contains("pkg install <package>") && note.contains("termux-setup-storage"),
+            "{note}"
+        );
+        assert!(
+            !note.contains("mksh") && !note.contains("no package manager"),
+            "{note}"
+        );
+        assert!(!note.contains('{') && !note.contains('\n'), "{note:?}");
+        assert_eq!(
+            super::android_line_in(&Mode::Android, false),
+            core!("machine-android.txt")
         );
     }
 }

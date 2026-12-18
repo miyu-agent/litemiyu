@@ -13,6 +13,8 @@ pub(crate) mod alone;
 pub(crate) mod binary;
 pub(super) mod checks;
 mod env;
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod linux;
 mod output;
 pub(crate) mod program;
 
@@ -99,9 +101,16 @@ pub(crate) fn command(
     told: &[(&'static str, String)],
     vars: &[(&'static str, String)],
 ) -> Command {
+    // Android 上装了、开着 Linux 环境的经 PRoot 进去跑（[`linux`]，AD-53）；通道的环境变量（CT-1）同 `told` 一起交进去。
+    #[cfg(any(target_os = "android", test))]
+    if let linux::Mode::Linux(spec) = linux::mode() {
+        return linux::command(&spec, text, cwd, &[told, vars].concat());
+    }
     let mut c = alone::command(program::this().command(text));
     env::apply(&mut c, std::env::vars_os());
     c.envs(told.iter().chain(vars).map(|(k, v)| (k, v)));
+    #[cfg(any(target_os = "android", test))]
+    linux::pass_run(&mut c);
     c.current_dir(cwd).stdin(Stdio::null());
     c
 }
@@ -358,7 +367,11 @@ pub(super) fn run(
     let title = args.str("description").unwrap_or_default();
     let watch = args.flag("watch");
     if args.flag("run_in_background") || watch {
+        #[cfg(not(any(target_os = "android", test)))]
         return Ok(background(text, cwd, watch, port, title));
+        // 开着 Linux 环境但用不了的，「已开始」前面另说一句（AD-53）。
+        #[cfg(any(target_os = "android", test))]
+        return Ok(linux::noting(|| background(text, cwd, watch, port, title)));
     }
     // 写成字符串的数旧内核先修正成数（`checks.rs`）。
     let timeout = limit(
@@ -368,10 +381,16 @@ pub(super) fn run(
     // 有后台的到时挪过去；开头是 `sleep` 的照旧杀：等着本来就是它要做的。
     let adopt = port.filter(|_| !sleeps(text)).map(|p| (p, title));
     let inner = port.map(|p| p.inner).unwrap_or_default();
+    // 开着 Linux 环境但用不了的，输出前面另说一句（AD-53）。
+    #[cfg(any(target_os = "android", test))]
+    let linux_note = linux::note(&linux::mode());
     let ran = execute(text, cwd, Some(timeout), stop, adopt, None, inner)?;
     if let Some(id) = ran.moved {
         let output = crate::jobs::render::fill(line_text!("started.txt"), &[("job", &id)]);
+        #[cfg(not(any(target_os = "android", test)))]
         return Ok(super::ok(output, said("shell/moved", &[("job", id)])));
+        #[cfg(any(target_os = "android", test))]
+        return Ok(linux::moved(output, id, linux_note.as_deref()));
     }
     if ran.stopped {
         // 跑着的时候人打断了这一轮：同旧内核（调用被丢掉，照「跑着时打断了」说，不交已经有的输出）。
@@ -420,6 +439,8 @@ pub(super) fn run(
         out.push_str(line_text!("firefox-screenshot.txt"));
     }
     let ok = matches!(said.key, "shell/quiet" | "shell/done");
+    #[cfg(any(target_os = "android", test))]
+    linux::prefix(&mut out, linux_note.as_deref());
     Ok(Done {
         ok,
         output: out,

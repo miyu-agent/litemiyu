@@ -1,6 +1,6 @@
 //! tools 目录里一件工具的说明（CT-4）：`<程序> --help` 的输出。
 //!
-//! - 跑法：标准输入是空的，标准输出接管道，标准错误丢掉；工作目录、环境照调它的命令（`litemiyu tool` 在会话的 shell 里，所以
+//! - 跑法：同 `tool <名>`（[`super::command`]，Android 上脚本交给解释器读）；标准输入是空的，标准输出接管道，标准错误丢掉；工作目录、环境照调它的命令（`litemiyu tool` 在会话的 shell 里，所以
 //!   就是 shell 的）；自成一组，限时 [`LIMIT`]，到时整组杀掉；最多读 [`MOST`] 字节，读满了不再等、整组杀掉，读到的照常用。
 //! - 只列名字的（交回 `None`）：退出码不是 0（读满了以后杀掉的不算）、超时、没有输出、输出不是 UTF-8 或带 NUL。
 //! - 缓存：缓存目录的 `tool-help/<路径的 FNV-1a>`，头一行是路径，第二行是修改时间、大小、inode 和有没有说明，后面是全文。
@@ -10,7 +10,7 @@
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 /// `--help` 最多跑多久。
@@ -97,7 +97,7 @@ struct Running {
 fn start(tool: &Path) -> Option<Running> {
     use std::os::unix::process::CommandExt;
     let spawn = || {
-        Command::new(tool)
+        super::command(tool)
             .arg("--help")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

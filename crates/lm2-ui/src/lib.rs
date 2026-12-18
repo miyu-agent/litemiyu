@@ -32,6 +32,10 @@ macro_rules! tui_packed {
     };
 }
 
+/// ACP 扩展里预设、MCP 的几个 `_litemiyu/…` 方法（2026-12-07 帮手一百一十四）：`litemiyu acp` 调它。同 [`remote`]，只有 Android 的
+/// 程序编它（电脑上的 ACP 不认这几个方法，2026-12-07 帮手一百二十收回）；本机的单元测试也编。
+#[cfg(any(target_os = "android", test))]
+pub mod acp_ext;
 mod app;
 mod body_view;
 mod caret;
@@ -71,6 +75,10 @@ mod pointer;
 mod pulse;
 mod ranked;
 mod reader;
+/// 设置的门面：`litemiyu acp` 的设置扩展（`_litemiyu/…`，2026-12-03 帮手五）调它，规则都是设置界面的那一份。只有 Android 的
+/// 程序编它（桌面的 ACP 不认这组方法，程序里一个字节都没有）；本机的单元测试也编，规则照样有测试守着（2026-12-03 帮手十一）。
+#[cfg(any(target_os = "android", test))]
+pub mod remote;
 mod rescue;
 mod rng;
 mod scratch;

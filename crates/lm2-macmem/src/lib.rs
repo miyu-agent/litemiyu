@@ -19,9 +19,17 @@
 //!
 //! Linux、Android 上另有一件同样非用 `unsafe` 不可的事放在这里（`split_code`，VS-1）：启动时把自己代码段和只读段的映射切成小段，
 //! 要 `getauxval` 读程序头、`madvise` 改映射的标记，标准库没有，rustix 的 `madvise` 也是 `unsafe fn`。别的系统上这个 crate 是空的。
+//!
+//! Android 上另有一件（`purge`，AD-96）：手机应用取完一段历史、载入完会话以后把分配器手里空着的还给系统，要经 `dlsym` 找 bionic
+//! 的 `mallopt` 来调，也只能经 FFI。
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod split;
+// Android 上取完历史、载入完会话以后把分配器手里空着的还给系统（AD-96，`src/purge.rs`）。
+#[cfg(target_os = "android")]
+mod purge;
+#[cfg(target_os = "android")]
+pub use purge::purge;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub use split::{SEGMENT, split_code};
 

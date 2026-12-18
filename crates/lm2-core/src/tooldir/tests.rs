@@ -239,3 +239,88 @@ fn a_bundled_tool_is_on_when_the_switch_and_the_preset_allow_it() {
     assert!(!bundled_on(&doc, "web", &|f: &str| f != "web"));
     assert!(bundled_on(&doc, "web", &|f: &str| f == "web"));
 }
+
+/// Android 上随程序装的那一级由应用经 [`BUNDLED_ENV`] 指（AD-107）：设了、是绝对路径、是目录的才算；没设、空的、相对路径、
+/// 不在的、是文件的都是空的。路径里有中文和表情的照样认。
+#[test]
+fn on_android_the_bundled_level_is_the_directory_the_app_names() {
+    let root = scratch("bundled-env");
+    let dir = root.join("随应用带的工具😀");
+    std::fs::create_dir_all(&dir).expect("建得了");
+    script(&dir.join("web"), "echo 联网🌐", 0o755);
+    let file = root.join("文件😀");
+    std::fs::write(&file, "x").expect("写得进");
+    assert_eq!(
+        bundled_from(Some(dir.clone().into_os_string())),
+        Some(dir.clone())
+    );
+    assert_eq!(bundled_from(None), None);
+    assert_eq!(bundled_from(Some("".into())), None);
+    assert_eq!(bundled_from(Some("相对的😀/tools".into())), None);
+    assert_eq!(
+        bundled_from(Some(root.join("没有😀").into_os_string())),
+        None
+    );
+    assert_eq!(bundled_from(Some(file.into_os_string())), None);
+    // 认出来的那一级照随程序装的列：开着的才有。
+    let mut d = dirs(&root);
+    d.bundled = bundled_from(Some(dir.clone().into_os_string()));
+    d.on = bundled_names(&dir);
+    assert_eq!(names(&scan(&d)), [("web", false)]);
+    assert!(scan(&d)[0].bundled);
+    assert_eq!(BUNDLED_ENV, "LITEMIYU_BUNDLED_TOOLS");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// AD-110（只在 Android 上编）：工具目录里没有执行位、开头是 `#!` 的脚本算一件（项目级、全局级、随程序装的同一个规则），列出、
+/// 取说明（`--help` 第一行）、执行三处一致；没有执行位也没有 `#!` 的仍然不算。目录放在 `TMPDIR` 下（模拟器上测试程序的
+/// `CARGO_MANIFEST_DIR` 是电脑上的路径，写不进）。
+#[cfg(target_os = "android")]
+#[test]
+fn on_android_a_hash_bang_script_without_the_exec_bit_is_a_tool() {
+    let root = std::env::temp_dir().join(format!("lm2-ad110-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut d = dirs(&root);
+    script(&d.project.join("行数"), "echo 数行数📏 \"$@\"", 0o660);
+    script(&d.global.join("全局"), "echo 全局😀", 0o644);
+    script(&d.global.join("exec"), "echo 有执行位", 0o755);
+    let bundled = root.join("b");
+    script(&bundled.join("web"), "echo 联网🌐", 0o640);
+    d.bundled = Some(bundled.clone());
+    d.on = bundled_names(&bundled);
+    for (name, text) in [("plain", "echo 没有井号叹号😀\n"), ("中文", "你好🙂\n")] {
+        let path = d.project.join(name);
+        std::fs::write(&path, text).expect("写得进");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).expect("改得了");
+    }
+    assert_eq!(d.on, ["web"]);
+    let all = scan(&d);
+    assert_eq!(
+        names(&all),
+        [
+            ("exec", false),
+            ("web", false),
+            ("全局", false),
+            ("行数", true)
+        ]
+    );
+    let paths: Vec<&Path> = all.iter().map(|t| t.path.as_path()).collect();
+    let helps = help::all(&paths, &root.join("cache"));
+    let firsts: Vec<&str> = helps
+        .iter()
+        .map(|h| help::first_line(h.as_deref().unwrap_or_default()))
+        .collect();
+    assert_eq!(firsts, ["有执行位", "联网🌐", "全局😀", "数行数📏 --help"]);
+    let out = command(&all[3].path)
+        .arg("参数🙂")
+        .output()
+        .expect("起得来");
+    assert_eq!(
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).as_ref()
+        ),
+        (Some(0), "数行数📏 参数🙂\n")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

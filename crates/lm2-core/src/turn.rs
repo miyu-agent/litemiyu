@@ -36,6 +36,8 @@ pub(crate) mod truncated;
 
 pub use compact::{Compacted, compact_now};
 pub use conn::{Carried, Conn, Ends, Mcp};
+#[cfg(any(target_os = "android", test))]
+pub use request::backoff::wait_ms as retry_wait_ms;
 pub(crate) use request::error_message;
 
 use std::path::Path;

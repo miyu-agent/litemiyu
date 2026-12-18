@@ -15,6 +15,9 @@ pub enum Slash {
     Compact,
     /// `/clear`：清空上下文。
     Clear,
+    /// `/loop`：开、停循环（后面的字照终端读；只在 Android 上，`session/looping.rs`）。
+    #[cfg(target_os = "android")]
+    Loop,
 }
 
 /// 凑成一句话：文字原样；链接（`resource_link`）写它指的路径或地址；带着内容的资源（`resource`）写地址和内容；图片（`image`）
@@ -71,6 +74,8 @@ pub fn slash(text: &str) -> Option<(Slash, Option<String>)> {
     match name {
         "/compact" => Some((Slash::Compact, rest)),
         "/clear" if rest.is_none() => Some((Slash::Clear, None)),
+        #[cfg(target_os = "android")]
+        "/loop" => Some((Slash::Loop, rest)),
         _ => None,
     }
 }

@@ -57,7 +57,7 @@ mod settings;
 pub(crate) use settings::draw as draw_settings;
 mod status;
 pub(crate) mod status_box;
-mod timeline;
+pub(crate) mod timeline;
 pub use timeline::{release_on_fold, tail_rows};
 // shell 集成借的几样（`app/inline.rs`）：抽屉排几行、画抽屉，输入框里的一行字。
 pub(crate) use input_box::styled_line;
@@ -101,7 +101,8 @@ pub(crate) fn panel_block(
 mod shell_rows;
 pub(crate) mod sidebar;
 mod undo_rows;
-mod usage_cell;
+// 累计那一段的写法 `total_text`：Android 上 ACP 报用量明细照同一份（`remote/usage.rs`）。
+pub(crate) mod usage_cell;
 mod user_rows;
 pub mod wide;
 

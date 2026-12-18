@@ -19,23 +19,49 @@ use crate::cli::acp::wire::Wire;
 /// 会叫醒她的回报交给会话线程（`inbox` 那一头）。交回这张表：会话关的时候先 `forget_notice`，不然会话线程等不到「没人再交了」。
 ///
 /// 也开这个会话的通道（CT-1，`lm2_core::door`）：命令交进来一问时叫醒会话线程（[`Job::Door`]；不算数的发送端，不拖住会话线程
-/// 收尾）。也接上定时醒来（CT-14，`session/timer.rs`），交回它的定时器：关会话、歇下时取消。
+/// 收尾）。也接上定时醒来（CT-14，`session/timer.rs`），交回它的定时器：关会话、歇下时取消。Android 上另照每一条结束了的发
+/// 后台任务列表的通知（`jobs.rs`），在交给会话线程以前（应用先知道结束了，后看到叫醒的那一轮）。
 pub fn wake_on(owner: &mut Owner, inbox: &Sender<Job>) -> (Option<Arc<Jobs>>, Arc<Timer>) {
     let timer = super::timer::arm(owner, inbox);
-    let session: &mut Session = &mut owner.session;
     let knock = inbox.downgrade();
-    session.open_door(Arc::new(move || {
+    // 后台取成了模型目录也叫醒会话线程（`facts.rs`，只在 Android 上）。
+    #[cfg(target_os = "android")]
+    {
+        owner.facts.knock = Some(Arc::new(inbox.downgrade()));
+    }
+    owner.session.open_door(Arc::new(move || {
         let _ = knock.send(Job::Door);
     }));
+    // 循环和定时触发（`looping.rs`，只在 Android 上）：能开循环的会话换上它，`schedule_wakeup` 照它定（上面接的定时器不再用）。
+    #[cfg(target_os = "android")]
+    owner.equip_loop();
+    let session: &Session = &owner.session;
     let Some(table) = session.jobs() else {
         return (None, timer);
     };
     let tell = inbox.clone();
+    #[cfg(target_os = "android")]
+    let board = super::jobs::attach(&owner.ctx, &owner.id, session).map(|b| Arc::downgrade(&b));
+    #[cfg(target_os = "android")]
+    let reports = Arc::clone(&owner.reports);
     table.on_notice(Arc::new(move |n| {
+        #[cfg(target_os = "android")]
+        if let Some(board) = board.as_ref().and_then(std::sync::Weak::upgrade) {
+            board.noticed(&n);
+        }
         if n.wakes {
+            // 叫醒的一轮开始时照它写「因为什么醒的」（`woken.rs`，只在 Android 上）：当场记上，叫醒的一轮开始时已经落了盘的都在。
+            #[cfg(target_os = "android")]
+            super::woken::told(&reports, (n.seq, n.job.clone(), n.what.clone()));
             let _ = tell.send(Job::Woke(n.seq));
         }
     }));
+    // 等收件目录的线程（`peers.rs`，只在 Android 上）：歇下、关掉时 `handle.rs` 放掉。
+    #[cfg(target_os = "android")]
+    {
+        let listener = super::peers::listen(owner);
+        super::state(&owner.state).listener = listener;
+    }
     (Some(Arc::clone(table)), timer)
 }
 
@@ -80,6 +106,8 @@ impl State {
 impl Owner {
     /// 日志第 `seq` 行的回报叫醒她：在忙的、已经带上了的不开。
     pub(super) fn woke(&mut self, seq: u64) {
+        #[cfg(target_os = "android")]
+        let heard;
         let cancel = {
             let mut s = state(&self.state);
             if s.resting {
@@ -90,15 +118,31 @@ impl Owner {
             if s.busy || seq <= s.heard {
                 return;
             }
+            // 全部停下以前落的回报不叫醒她（`jobs.rs` 的 `stop_all`），也不算进下一次叫醒的原因。
+            #[cfg(target_os = "android")]
+            if seq <= s.hushed {
+                let hushed = s.hushed;
+                super::woken::forget(&self.reports, hushed);
+                return;
+            }
+            #[cfg(target_os = "android")]
+            {
+                heard = s.heard;
+            }
             s.busy = true;
             s.woken = true;
             let cancel = Cancel::new();
             s.cancel = Some(cancel.clone());
             cancel
         };
+        // 告诉应用这一轮开始了、因为什么醒的（`woken.rs`，只在 Android 上）。
+        #[cfg(target_os = "android")]
+        let turn_no = self.woke_started(seq, heard);
         let ctx = Arc::clone(&self.ctx);
         let line = std::cell::Cell::new(self.session.len());
         let told = std::cell::RefCell::new(Vec::new());
+        #[cfg(target_os = "android")]
+        let prep = crate::cli::acp::live::Shared::default();
         let mut wire = Wire {
             rpc: &ctx.rpc,
             session: &self.id,
@@ -108,9 +152,17 @@ impl Owner {
             line: &line,
             compactions: Compactions::new(&ctx.rpc, &self.id, &ctx.words, &ctx.compaction),
             told: &told,
+            #[cfg(target_os = "android")]
+            book: (self.book.as_ref(), &self.model),
+            #[cfg(target_os = "android")]
+            live: (&prep, ctx.usage.as_deref()),
         };
+        #[cfg(target_os = "android")]
+        if let Some(book) = &self.book {
+            book.borrow_mut().start();
+        }
         self.session.mark_busy(true);
-        let _ = turn::run(
+        let outcome = turn::run(
             &mut self.session,
             &self.conn,
             &self.cwd,
@@ -119,6 +171,12 @@ impl Owner {
             &cancel,
             &mut |e| wire.event(e),
         );
+        #[cfg(target_os = "android")]
+        crate::cli::acp::live::settle(&prep, &ctx.rpc, &self.id);
+        #[cfg(not(target_os = "android"))]
+        drop(outcome);
+        #[cfg(target_os = "android")]
+        let turn = (self.book.as_ref()).and_then(|b| b.borrow_mut().finish(Some(&outcome)));
         self.session.mark_busy(false);
         wire.compactions.finish(cancel.is_cancelled(), None);
         self.session.meta.turns += 1;
@@ -136,6 +194,13 @@ impl Owner {
                 }
             }
         }
+        #[cfg(not(target_os = "android"))]
         self.usage();
+        // 结束的通知、这一轮的用量明细（`woken.rs`，只在 Android 上）；这一轮里排着的那一句照主线 CT-9j 由会话线程接着办。
+        #[cfg(target_os = "android")]
+        {
+            self.woke_ended(turn_no, &outcome, cancel.is_cancelled());
+            self.turn_usage(turn);
+        }
     }
 }

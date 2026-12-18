@@ -18,12 +18,16 @@ use lm2_core::record::turns::Table;
 use lm2_core::store::Log;
 use lm2_ui::json::Value;
 
+#[cfg(target_os = "android")]
+pub(super) mod resumed;
 mod serve;
 
 pub(super) use serve::paged;
 
+#[cfg(not(target_os = "android"))]
 use super::replay::{Lines, range};
 use super::rpc::{obj, put};
+#[cfg(not(target_os = "android"))]
 use crate::cli::ask::steps::Human;
 
 /// 方法名：取一段、列你说的话。
@@ -135,6 +139,7 @@ impl Pages {
     }
 
     /// 载入时重放最近的一段（`want` 要的）：每一条交给 `out`，交回回答里 `_meta.litemiyu.history` 那一格。
+    #[cfg(not(target_os = "android"))]
     pub fn latest(
         &self,
         want: Want,
@@ -154,6 +159,7 @@ impl Pages {
     }
 
     /// `_litemiyu/session/history`：`before` 取游标之前的，`from` 从游标那一轮起往后取。交回回答的 `result`。
+    #[cfg(not(target_os = "android"))]
     pub fn history(
         &self,
         params: &Value,
@@ -317,7 +323,9 @@ impl Pages {
         }
     }
 
-    /// 照选好的一段报：一轮一轮读那几行（同整份重放的读法），每一条带上它那一轮的轮号。不拿着表的锁。
+    /// 照选好的一段报：一轮一轮读那几行（同整份重放的读法），每一条带上它那一轮的轮号。不拿着表的锁。Android 上照 Android 的
+    /// 读法报（`resumed.rs`）。
+    #[cfg(not(target_os = "android"))]
     fn render(
         &self,
         picked: &Picked,

@@ -96,6 +96,12 @@ pub fn shipped_dir(paths: &Paths) -> PathBuf {
 
 /// 找技能：人自己放的先，自带的后，同名的先找到的赢；读不了的、开头写错的、撞了名的跳过并说为什么。照名字排。
 pub fn find(paths: &Paths) -> (Vec<Skill>, Vec<Skipped>) {
+    found(paths, cfg!(target_os = "android"))
+}
+
+/// 同 [`find`]。`cached_all`：缓存目录里不是程序自带的文件夹也认，算自带的（Android：应用把随应用带的技能装在那里，
+/// `_litemiyu/skills/list` 报成 `bundled`。2026-12-08 帮手一百三十二，别处不认）。
+fn found(paths: &Paths, cached_all: bool) -> (Vec<Skill>, Vec<Skipped>) {
     let mut skills: Vec<Skill> = Vec::new();
     let mut skipped = Vec::new();
     let fence = Fence::of(paths);
@@ -106,7 +112,7 @@ pub fn find(paths: &Paths) -> (Vec<Skill>, Vec<Skipped>) {
         for (at, name, real) in entries {
             // 缓存目录里只认程序现在自带的：以前的版本写在那里、现在不再自带的（WS-1 的 `web`）不算，不然它和人装的那一份
             // 撞名，回回报「已忽略」。
-            if shipped && !SHIPPED.iter().any(|(folder, _)| *folder == name) {
+            if shipped && !cached_all && !SHIPPED.iter().any(|(folder, _)| *folder == name) {
                 continue;
             }
             // 跳过的照它在 `skills/` 里的位置说；读照真实的位置。
@@ -190,6 +196,13 @@ fn front_of(raw: &str) -> Option<&str> {
     let rest = raw.strip_prefix("---\n")?;
     let end = rest.find("\n---\n")?;
     raw.get(..4 + end + 5)
+}
+
+/// `name` 是不是程序自带的技能（编在程序里的那几个，`skill-creator`）：自带目录里别的是别人放进去的（Android 的应用随应用带的
+/// 那几个）。
+#[must_use]
+pub fn built_in(name: &str) -> bool {
+    SHIPPED.iter().any(|(one, _)| *one == name)
 }
 
 /// 技能 `name` 的开关的编号：`skill-<名字>`。

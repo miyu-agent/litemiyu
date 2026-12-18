@@ -182,3 +182,26 @@ fn a_narrow_footer_drops_the_money_before_the_total() {
     );
     assert!(!line.contains('$'), "花费整段省掉：{line}");
 }
+
+/// 项目主人手写的一家（2026-12-03 帮手二十八核对手机上看到的「$0.00」）：只写了 `driver`、`base_url`、`key` 和一个模型的
+/// `window`、`inputs`、`tools`，没写价格，地址是本机的一个转发。本机的服务没写价格的照 0 算（同 Miyu）；花费是零，底栏不写金额那
+/// 一段（主线 ZC-1，2026-12-11 项目主人：「金额为零时不应该显示金额的部分。安卓也是。」，原来写「$0.00」）。手机上的
+/// `session.parts` 照同一个条件（`lm2-ui` 的 `remote::usage` 那两条单元测试）。
+#[test]
+fn a_hand_written_provider_on_this_machine_without_a_price_costs_nothing() {
+    let server = served(vec![says(&["回答"])]);
+    let config = format!(
+        "[providers.relay]\ndriver = \"openai-chat\"\nbase_url = \"{}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
+         [providers.relay.models.\"opencode-go/deepseek-v4.1-flash\"]\nwindow = 1000000\ninputs = [\"text\"]\ntools = true\n\n\
+         [models]\nchat = \"relay/opencode-go/deepseek-v4.1-flash\"\n",
+        server.base_url
+    );
+    let session = Session::launch(Some(&config), &[], &[]);
+    session.wait_for("❯", "输入框");
+    session.type_text("说一句");
+    session.press_enter();
+    session.wait_for("回答", "答完");
+    session.wait_until("底栏写上累计", |s| footer(s).contains(" · Σ132(C0%)"));
+    let line = footer(&session);
+    assert!(!line.contains('$'), "花费是零：不写金额那一段：{line}");
+}

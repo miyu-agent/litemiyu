@@ -27,6 +27,8 @@ pub(crate) mod list_search;
 mod looping;
 mod media;
 mod meter;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use meter::add_usage;
 pub(crate) mod model_list;
 mod models;
 mod mouse;

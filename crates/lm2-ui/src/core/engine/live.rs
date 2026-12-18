@@ -6,13 +6,8 @@
 
 use lm2_core::mpsc;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool, atomic::Ordering};
 use std::thread::JoinHandle;
-
-use lm2_core::setup::{self, Paths, Unready};
-use lm2_core::store::{self, Log, OpenError};
-use lm2_core::turn::Conn;
 
 use super::children::{Kids, Role, UiSpawner};
 use super::meter::Tally;
@@ -24,6 +19,11 @@ pub(crate) use brake::Brake;
 pub(super) use env::reconfigured;
 pub(super) use job::{Edited, Job};
 pub(super) use jobs::first_due;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use jobs::stop_running;
+use lm2_core::setup::{self, Paths, Unready};
+use lm2_core::store::{self, Log, OpenError};
+use lm2_core::turn::Conn;
 pub(super) use rest::Asleep;
 pub(super) use shared::Shared;
 

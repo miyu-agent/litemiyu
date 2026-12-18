@@ -224,3 +224,30 @@ fn an_interrupt_while_waiting_stops_at_once() {
         "等的时候打断当场停：{took:?}"
     );
 }
+
+/// Android 的 ACP 报重试的进度时说等多久（帮手四十）：同 `retrying_by` 的算法，供应商说了的照它，没说的照表（测试里没设
+/// `LITEMIYU_TEST_RETRY_MS` 时一秒就是一秒），表里没有的是 0。
+#[test]
+fn the_reported_wait_follows_the_same_table() {
+    if std::env::var_os("LITEMIYU_TEST_RETRY_MS").is_some() {
+        return;
+    }
+    assert_eq!(
+        super::backoff::wait_ms(&failure("rate_limited", None), 3),
+        AWAY[2] * 1000
+    );
+    assert_eq!(
+        super::backoff::wait_ms(&failure("bad_stream", None), 1),
+        OTHER[0] * 1000
+    );
+    assert_eq!(
+        super::backoff::wait_ms(&failure("rate_limited", Some(2_500)), 1),
+        2_500,
+        "限流说了要等多久😵"
+    );
+    assert_eq!(
+        super::backoff::wait_ms(&failure("rate_limited", None), 99),
+        0
+    );
+    assert_eq!(super::backoff::wait_ms(&failure("auth", None), 1), 0);
+}

@@ -56,6 +56,9 @@ pub(super) struct Kept {
     pub carried: Carried,
     /// 最近一次是带 `replay` 载入的（PG-1）：叫起来以后照日志重建每轮起点小表。
     pub paged: bool,
+    /// 用量明细的账（只在 Android 上；放在堆上，歇着的会话占的地方不因它变大）。
+    #[cfg(target_os = "android")]
+    pub book: Option<Box<std::cell::RefCell<lm2_ui::remote::usage::Book>>>,
 }
 
 impl Handle {
@@ -85,6 +88,11 @@ impl Handle {
         if awake.timer.pending() {
             return false;
         }
+        // 开着循环、挂着定时触发的不歇（同终端子会话，`session/looping.rs`）。
+        #[cfg(target_os = "android")]
+        if super::session::looping::active(&self.id) {
+            return false;
+        }
         awake.table.as_ref().is_none_or(|table| {
             table.running() == 0 && !table.list().iter().any(|job| job.what == "agent")
         })
@@ -94,6 +102,8 @@ impl Handle {
     /// 一轮，记下来，叫起来以后再开（[`State::missed`]）。
     pub fn rest(&mut self, rpc: &Rpc) {
         state(&self.state).resting = true;
+        #[cfg(target_os = "android")]
+        self.unlisten();
         let life = std::mem::replace(&mut self.life, Life::Asleep(Kept::default()));
         if let Life::Awake(awake) = life {
             self.life = Life::Asleep(stop(
@@ -113,6 +123,12 @@ impl Handle {
     /// 同 [`Handle::close`]，最多等到 `until`（2026-11-27 帮手四十七：程序退出时几个会话共用一个期限，原来一个会话一个 30 秒）。
     /// 歇下了的没有要停的。
     pub fn close_by(self, rpc: &Rpc, until: std::time::Instant) {
+        #[cfg(target_os = "android")]
+        {
+            self.unlisten();
+            // 定时器停下，关的时候不再到点（`session/looping.rs`）。
+            super::session::looping::closed(&self.id);
+        }
         // 先拿出来再取消：取消时会话线程要拿这把锁收尾，拿着锁取消会卡住。
         let cancels = state(&self.state).cancels(false);
         for cancel in cancels {
@@ -122,6 +138,16 @@ impl Handle {
             Life::Awake(awake) => drop(stop(awake, &self.id, rpc, until)),
             Life::Asleep(_) => {}
         }
+    }
+}
+
+impl Handle {
+    /// 等收件目录的线程停掉（`session/peers.rs`，只在 Android 上）：它拿着交事的口子，不停的话会话线程等不到「没人再交了」。
+    /// 先从锁里拿出来再放（放的时候要等它退出，它可能正等着这把锁）。
+    #[cfg(target_os = "android")]
+    fn unlisten(&self) {
+        let listener = state(&self.state).listener.take();
+        drop(listener);
     }
 }
 

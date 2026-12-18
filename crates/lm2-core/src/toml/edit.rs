@@ -9,6 +9,9 @@
 //!   行内表的，照它原来的写法接上；没有这张表的，在文件末尾新开，前面空一行。最上面那张表（只有一段的键，密钥文件平铺）的接在
 //!   最后一个键后面，还没有键的放在第一个表头前面。
 //! - 删掉的：连同它那一行删掉；表空了、里面也没有注释的，表头一起删（在文件末尾的，连表头前面那一行空行）。
+//! - 删一整张表的（[`Change::Drop`]）：下面写着的每一格照「删掉的」一格一格删，认不认识的都删；删完空着的表头（本来就空的也算）
+//!   照上一条删，里面有注释的留着。
+//! - 搬一整张表的（[`Change::Move`]）：下面写着的每一格照先后把值原来的字照「没有的」写到新的那张表下面，再照上一条删旧的。
 //! - 换行照这份文件原来的：第一个换行是 `\r\n` 的用 `\r\n`，没有换行的用 `\n`。
 //!
 //! 改完的字再读一遍，读不懂的当放不进去（[`Blocked`]），一个字节都不交出去。
@@ -25,6 +28,11 @@ pub enum Change<'a> {
     Set(&'a [String], &'a str),
     /// 删掉这个键；本来就没写的，字照原样。
     Unset(&'a [String]),
+    /// 删掉这一张表下面写着的全部（删一家供应商、一个模型）；本来就没写的，字照原样。
+    Drop(&'a [String]),
+    /// 把前一张表下面写着的全部搬到后一张表下面（改一家供应商的编号）：认不认识的都搬，值照原来的字；后一张表下面已经写着
+    /// 东西的放不进去（不并进去）。
+    Move(&'a [String], &'a [String]),
 }
 
 /// 放不进去：这份字读不懂，或者这一项所在的那一组写成了别的东西（`ui = "zh"`、`[[ui]]`、键本身是一张表）。
@@ -39,6 +47,8 @@ pub struct Blocked;
 pub fn apply(text: &str, change: Change<'_>) -> Result<String, Blocked> {
     let path = match change {
         Change::Set(path, _) | Change::Unset(path) => path,
+        Change::Drop(path) => return checked(drop_table(text, path)?),
+        Change::Move(from, to) => return checked(move_table(text, from, to)?),
     };
     let layout = layout(text).map_err(|_| Blocked)?;
     let (last, group) = path.split_last().ok_or(Blocked)?;
@@ -46,11 +56,88 @@ pub fn apply(text: &str, change: Change<'_>) -> Result<String, Blocked> {
     let found = found(&layout, text, &section, path);
     let edited = match change {
         Change::Set(_, value) => set(text, &layout, (&section, found), group, last, value),
-        Change::Unset(_) => unset(text, (&section, found), group),
+        Change::Unset(_) | Change::Drop(_) | Change::Move(..) => {
+            unset(text, (&section, found), group)
+        }
     }?;
+    checked(edited)
+}
+
+/// 改完的字再读一遍：读不懂的当放不进去。
+#[optimize(size)]
+fn checked(edited: String) -> Result<String, Blocked> {
     match parser::parse(&edited, None) {
         Ok(_) => Ok(edited),
         Err(_) => Err(Blocked),
+    }
+}
+
+/// 删一整张表 `path`：下面写着的每一格（有表头的表里的、点号连着写的、整个写成行内表的）照 [`unset`] 一格一格删，再删留下的
+/// 空表头（同 [`without_empty_header`]：里面有注释的留着）。写成表的数组的、路径是空的（整份）放不进去。
+#[optimize(size)]
+fn drop_table(text: &str, path: &[String]) -> Result<String, Blocked> {
+    if path.is_empty() {
+        return Err(Blocked);
+    }
+    let mut text = text.to_owned();
+    loop {
+        let layout = layout(&text).map_err(|_| Blocked)?;
+        if layout
+            .headers
+            .iter()
+            .any(|h| h.array && starts(&h.base, path))
+        {
+            return Err(Blocked);
+        }
+        let Some(entry) = layout.entries.iter().find(|e| starts(&e.full(), path)) else {
+            for header in layout.headers.iter().filter(|h| starts(&h.path, path)) {
+                text = without_empty_header(&text, &header.path);
+            }
+            return Ok(text);
+        };
+        let full = entry.full();
+        let group = &full[..full.len() - 1];
+        let section = section(&layout, group).ok_or(Blocked)?;
+        let found = Found::Value(entry.value.clone(), entry.key_start);
+        let next = unset(&text, (&section, found), group)?;
+        // 每一圈都删掉一行；删不动的（不会走到）当放不进去，免得转不停。
+        if next == text {
+            return Err(Blocked);
+        }
+        text = next;
+    }
+}
+
+/// 搬一整张表 `from` 到 `to`：下面写着的每一格（照在文件里的先后）把值原来的字照 [`set`] 写到 `to` 下面同样的位置，再照
+/// [`drop_table`] 删掉 `from`（有注释的表头留着）。两张表套在一起的、写成表的数组的、`to` 下面已经有值的放不进去；搬完再数一遍：
+/// `from` 下面还剩值的（写在更上面一层的行内表里）、`to` 下面的值和搬以前 `from` 下面的数不一样的也放不进去。
+#[optimize(size)]
+fn move_table(text: &str, from: &[String], to: &[String]) -> Result<String, Blocked> {
+    if from.is_empty() || to.is_empty() || starts(from, to) || starts(to, from) {
+        return Err(Blocked);
+    }
+    let layout = layout(text).map_err(|_| Blocked)?;
+    let array =
+        |h: &super::layout::Header| h.array && (starts(&h.base, from) || starts(&h.base, to));
+    let values = |doc: &super::Doc, table: &[String]| {
+        doc.entries.iter().filter(|(p, _)| starts(p, table)).count()
+    };
+    let before = parser::parse(text, None).map_err(|_| Blocked)?;
+    let count = values(&before, from);
+    if layout.headers.iter().any(array) || values(&before, to) > 0 {
+        return Err(Blocked);
+    }
+    let mut moved = text.to_owned();
+    for entry in layout.entries.iter().filter(|e| starts(&e.full(), from)) {
+        let mut path = to.to_vec();
+        path.extend_from_slice(&entry.full()[from.len()..]);
+        moved = apply(&moved, Change::Set(&path, &text[entry.value.clone()]))?;
+    }
+    let moved = drop_table(&moved, from)?;
+    let after = parser::parse(&moved, None).map_err(|_| Blocked)?;
+    match values(&after, from) == 0 && values(&after, to) == count {
+        true => Ok(moved),
+        false => Err(Blocked),
     }
 }
 

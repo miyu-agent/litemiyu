@@ -263,21 +263,7 @@ impl Settings {
     /// 说「无法连接（…）」，`probe.rs`），别的只说是哪一种。
     #[optimize(size)]
     fn catalog_why(&self, why: &Unfetched) -> String {
-        let (key, n) = match why {
-            Unfetched::Connect(cause) => ("connect", self.why(cause)),
-            Unfetched::Timeout => ("timeout", String::new()),
-            Unfetched::Status(status) => ("status", status.to_string()),
-            Unfetched::TooLarge => ("too_large", (LIMIT / (1024 * 1024)).to_string()),
-            Unfetched::Cut => ("cut", String::new()),
-            Unfetched::NotCatalog(_) => ("not_catalog", String::new()),
-            Unfetched::Write(cause) => ("write", self.why(cause)),
-            Unfetched::Other(cause) => ("other", self.why(cause)),
-        };
-        self.texts
-            .models
-            .catalog_why
-            .get(key)
-            .map_or_else(|| n.clone(), |text| text.replace("{n}", &n))
+        catalog_why(&self.texts, &self.language, why)
     }
 
     /// 取到了新目录：换给「供应商和模型」（重拼这一页，开着的目录窗换上常用的几家、全目录），开头里接模型那一步的几行重排。
@@ -311,6 +297,28 @@ impl Settings {
             self.opening = Some(opening);
         }
     }
+}
+
+/// 没取到目录的原因写给人看（从 [`Settings::catalog_why`] 抽出来，ACP 的设置扩展也照它说，`crate::remote`）：照 [`Unfetched`]
+/// 的那一种挑一句短的；连不上、写不进的带上原话最里面那一层（照 `language` 换成句子），别的只说是哪一种。
+#[optimize(size)]
+pub(crate) fn catalog_why(texts: &super::texts::Texts, language: &str, why: &Unfetched) -> String {
+    let say = |raw: &str| crate::human::why::table(language).say(raw);
+    let (key, n) = match why {
+        Unfetched::Connect(cause) => ("connect", say(cause)),
+        Unfetched::Timeout => ("timeout", String::new()),
+        Unfetched::Status(status) => ("status", status.to_string()),
+        Unfetched::TooLarge => ("too_large", (LIMIT / (1024 * 1024)).to_string()),
+        Unfetched::Cut => ("cut", String::new()),
+        Unfetched::NotCatalog(_) => ("not_catalog", String::new()),
+        Unfetched::Write(cause) => ("write", say(cause)),
+        Unfetched::Other(cause) => ("other", say(cause)),
+    };
+    texts
+        .models
+        .catalog_why
+        .get(key)
+        .map_or_else(|| n.clone(), |text| text.replace("{n}", &n))
 }
 
 #[cfg(test)]

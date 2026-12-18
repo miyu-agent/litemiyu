@@ -2,7 +2,7 @@
 //!
 //! 各级目录（CT-10 起加随程序装的那一级，CT-27 起加 `LITEMIYU_TOOL_PATH` 里的）和缓存目录向会话要（[`Op::Dirs`]：命令这一头拿不到
 //! 数据放在哪，`LITEMIYU_*` 在 shell 里删掉了；`LITEMIYU_TOOL_PATH` 照会话进程的，命令这一头不读自己的环境）；找、跑 `--help`
-//! 都在命令这一头，会话线程不等这些程序。执行用 `exec` 换成那个程序：工作目录、环境、标准输入输出、退出码都是它自己的，不经
+//! 都在命令这一头，会话线程不等这些程序。执行用 `exec` 换成那个程序（Android 上脚本换成它的解释器，`lm2_core::tooldir::command`）：工作目录、环境、标准输入输出、退出码都是它自己的，不经
 //! 会话的通道，不归预设管。
 
 use std::path::{Path, PathBuf};
@@ -56,45 +56,78 @@ pub(super) fn dirs() -> Result<(Dirs, PathBuf), Exit> {
     }
 }
 
-/// 总的用法后面那一段（CT-11）：工具文件的约定。`dirs` 是向会话要来的目录（[`dirs`]），有的写这个会话实际的项目级、
+/// 总的用法后面那一段（CT-11）的全文：`$dirs` 是向会话要来的目录（[`dirs`]），有的写这个会话实际的项目级、
 /// `LITEMIYU_TOOL_PATH` 里的（CT-27，每个一行；没有的写一行这个变量是空的）、全局级目录，连不上会话的（`None`）写找法。随程序装的
 /// 那一级不写。同名时「built-in command」和 [`listing`] 里被盖住的那一句同一个说法。
-pub(super) fn contract(dirs: Option<&Dirs>) -> String {
-    let (project, extra, global) = match dirs {
-        Some(d) => (
-            d.project.display().to_string(),
-            match d.extra.is_empty() {
-                true => format!("  the absolute paths in {VAR}, separated by colons (empty for this session)\n"),
-                false => d
-                    .extra
-                    .iter()
-                    .map(|p| format!("  {} ({VAR})\n", p.display()))
-                    .collect(),
-            },
-            d.global.display().to_string(),
-        ),
-        None => (
-            ".litemiyu/tools in the project root, the nearest directory at or above the session's working directory that contains .git, otherwise the working directory".to_owned(),
-            format!("  the absolute paths in the session's {VAR}, separated by colons\n"),
-            "tools in the configuration directory".to_owned(),
-        ),
-    };
-    format!(
-        "\nTool files: a regular file with an execute permission bit in one of these directories is a command named after the file.\n\
+/// `$files` 是第一句里认哪些文件，`$more` 接在 `tool <名>` 那一句后面（电脑上是空的；Android 的另写，AD-113）。
+macro_rules! contract_text {
+    ($dirs:expr, $files:literal, $more:literal) => {{
+        let (project, extra, global) = match $dirs {
+            Some(d) => (
+                d.project.display().to_string(),
+                match d.extra.is_empty() {
+                    true => format!("  the absolute paths in {VAR}, separated by colons (empty for this session)\n"),
+                    false => d
+                        .extra
+                        .iter()
+                        .map(|p| format!("  {} ({VAR})\n", p.display()))
+                        .collect(),
+                },
+                d.global.display().to_string(),
+            ),
+            None => (
+                ".litemiyu/tools in the project root, the nearest directory at or above the session's working directory that contains .git, otherwise the working directory".to_owned(),
+                format!("  the absolute paths in the session's {VAR}, separated by colons\n"),
+                "tools in the configuration directory".to_owned(),
+            ),
+        };
+        format!(
+            concat!(
+                "\nTool files: ",
+                $files,
+                " in one of these directories is a command named after the file.\n\
 \x20 {project} (this project)\n\
 {extra}\
 \x20 {global} (all projects)\n\
 When two commands share a name, a built-in command comes first, then these directories in the order listed.\n\
 {bin} <name> <arguments> runs the file with the arguments unchanged, in the current directory, with this command's environment, \
-standard input, standard output and standard error, and exits with the file's exit status.\n\
-{bin} list shows the first non-empty line that <file> --help prints to standard output when it exits with status 0 within 3 seconds; \
-it runs --help again after the file changes.\n",
-        bin = super::BIN
+standard input, standard output and standard error, and exits with the file's exit status.\n",
+                $more,
+                "{bin} list shows the first non-empty line that <file> --help prints to standard output when it exits with status 0 within 3 seconds; \
+it runs --help again after the file changes.\n"
+            ),
+            project = project,
+            extra = extra,
+            global = global,
+            bin = super::BIN
+        )
+    }};
+}
+
+/// 工具文件的约定（CT-11，`contract_text!`）：有执行位的普通文件算一件。
+#[cfg(not(target_os = "android"))]
+pub(super) fn contract(dirs: Option<&Dirs>) -> String {
+    contract_text!(dirs, "a regular file with an execute permission bit", "")
+}
+
+/// 同上（Android，AD-113）：认法照 `lm2_core::tooldir::launch::counts`（有执行位的，或者开头是 `#!` 的），跑法照
+/// `launch::command`（开头是 `#!` 的交给那一行的解释器、照名字在 `PATH` 里找，`sh` 是系统的 `sh`；别的文本文件交系统的 `sh`；
+/// 二进制直接执行）。电脑上的单元测试也编，断言全文。
+#[cfg(any(target_os = "android", test))]
+pub(super) fn contract_android(dirs: Option<&Dirs>) -> String {
+    contract_text!(
+        dirs,
+        "a regular file that has an execute permission bit or starts with #!",
+        "A file that starts with #! is read by the interpreter named on that line, found by name in PATH, with sh meaning the system sh; \
+other text files are read by the system sh, and a binary file is executed directly.\n"
     )
 }
 
 /// 另加 tools 目录的环境变量（CT-27，[`tooldir::PATH_VAR`]）。
 const VAR: &str = tooldir::PATH_VAR;
+
+#[cfg(target_os = "android")]
+pub(super) use contract_android as contract;
 
 /// tools 目录里的几件，和会话交的说明 `specs` 比过有没有被盖住；连缓存目录一起交回。
 pub(super) fn found(specs: &[Spec]) -> Result<(Vec<Found>, PathBuf), Exit> {
@@ -160,7 +193,15 @@ pub(super) fn run(name: &str, rest: &[String], specs: &[Spec]) -> Result<(), Exi
     else {
         return Ok(());
     };
-    let err = std::process::Command::new(&f.tool.path).args(rest).exec();
+    let mut command = tooldir::command(&f.tool.path);
+    let err = command.args(rest).exec();
+    // Android 上照 `tooldir/launch.rs` 说起不来的原因（AD-103）。
+    #[cfg(target_os = "android")]
+    return Err(Exit(
+        126,
+        tooldir::launch::failed(&f.tool.path, &command, &err),
+    ));
+    #[cfg(not(target_os = "android"))]
     Err(Exit(
         126,
         format!(

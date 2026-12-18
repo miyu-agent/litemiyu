@@ -91,6 +91,17 @@ pub mod lists {
         std::fs::rename(&tmp, file)
     }
 
+    /// 存下的 `id` 那一份是什么时候拉的：文件里写的原样（`2026-12-03T02:00:00Z`）；没有、读不懂的没有（ACP 的设置扩展报给
+    /// 应用，`crate::remote`，同它一样只在 Android 上编）。
+    #[cfg(any(target_os = "android", test))]
+    #[optimize(size)]
+    pub fn fetched(paths: &Paths, id: &str) -> Option<String> {
+        let text = std::fs::read_to_string(dir(paths).join(format!("{id}.json"))).ok()?;
+        parse(&text)?;
+        let json: crate::json::Value = crate::json::from_str(&text).ok()?;
+        json["fetched"].as_str().map(str::to_string)
+    }
+
     /// 一家最多多久拉一次。
     pub const REFETCH: Duration = Duration::from_secs(60);
 
@@ -299,7 +310,17 @@ pub mod probe {
         cancelled: mpsc::Receiver<()>,
     ) -> Option<(Outcome, Vec<String>)> {
         let stop = Stopper::new(cancelled);
-        lm2_core::probe::run(&target.core, wait, &|| stop.stopped())
+        run_until(target, wait, &|| stop.stopped())
+    }
+
+    /// 同 [`run`]，`stop` 说停了就停（ACP 的设置扩展照一个 `Cancel` 停，`crate::remote`）。
+    #[optimize(size)]
+    pub fn run_until(
+        target: &Target,
+        wait: Duration,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Option<(Outcome, Vec<String>)> {
+        lm2_core::probe::run(&target.core, wait, stop)
     }
 
     /// 只列模型（不发那一句、不花额度）：同 [`run`] 的时限、叫停。
@@ -310,7 +331,17 @@ pub mod probe {
         cancelled: mpsc::Receiver<()>,
     ) -> Option<Result<Vec<String>, Outcome>> {
         let stop = Stopper::new(cancelled);
-        lm2_core::probe::list(&target.core, wait, &|| stop.stopped())
+        list_until(target, wait, &|| stop.stopped())
+    }
+
+    /// 同 [`list`]，`stop` 说停了就停（ACP 的设置扩展照一个 `Cancel` 停，`crate::remote`）。
+    #[optimize(size)]
+    pub fn list_until(
+        target: &Target,
+        wait: Duration,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Option<Result<Vec<String>, Outcome>> {
+        lm2_core::probe::list(&target.core, wait, stop)
     }
 
     /// 叫停的那一头：发了一下或者放下了就算停了，以后一直算。

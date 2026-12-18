@@ -10,6 +10,9 @@ use super::Popup;
 use super::forms::Field;
 use crate::settings::{Outcome, Settings};
 
+mod delete;
+mod rename;
+
 /// 临时的数据目录，用完删掉。
 struct Scratch(std::path::PathBuf);
 

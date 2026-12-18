@@ -115,3 +115,83 @@ fn a_prompt_during_a_woken_turn_waits_for_it_and_is_answered_after() {
     );
     assert_eq!(editor.close(), Some(0));
 }
+
+/// 第三句请求的原文（看排着又停下的那一句后来有没有发给模型）、模型有没有单独收到过第二句。
+const THIRD: &str = "third-body";
+const ASKED: &str = "asked-second";
+
+/// 同 [`queued_fake`]，另记第二句、第三句的请求。
+fn cancel_fake(body: &str) -> Vec<crate::support::Stream> {
+    use crate::support::Stream;
+    let json: Value = serde_json::from_str(body).unwrap_or_default();
+    let last = json["messages"]
+        .as_array()
+        .and_then(|m| m.last())
+        .cloned()
+        .unwrap_or_default();
+    let text = last["content"].to_string();
+    let work = crate::agents_effort::cwd(body);
+    if text.contains("第三句") {
+        if let Some(work) = &work {
+            std::fs::write(work.join(THIRD), body).expect("写得进");
+        }
+        return vec![Stream::Send(says(&["第三句答了。"]))];
+    }
+    if text.contains("第二句")
+        && let Some(work) = &work
+    {
+        std::fs::write(work.join(ASKED), body).expect("写得进");
+    }
+    queued_fake(body)
+}
+
+/// 叫醒的那一轮被停下（`session/cancel`）时排着的那一句（AD-105 钉住现在的样子）：两个一起停，那一句回 `cancelled`，模型没有为它
+/// 单独答过；它照一句被取消的话写进会话（后面跟一条 `interrupted` 的收尾），下一句的请求里带着它。会话照常接着答下一句。
+#[test]
+fn stopping_a_woken_turn_also_stops_the_queued_prompt() {
+    let home = Home::new(Some(&crate::support::served_by_streams(cancel_fake)));
+    let mut editor = Editor::start(&home);
+    let session = editor.session(&home);
+    let id = editor.request("session/prompt", prompt(&session, "跑一下"));
+    let done = editor.answer(id);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !home.work.join(WOKEN).exists() {
+        assert!(std::time::Instant::now() < deadline, "等到叫醒的那一轮");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let id = editor.request("session/prompt", prompt(&session, "第二句 😀"));
+    editor.write(&serde_json::json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}}));
+    let answered = editor.answer(id);
+    std::fs::write(home.work.join(GO), "").expect("放得下");
+    assert_eq!(answered["result"]["stopReason"], "cancelled", "{answered}");
+    assert!(!home.work.join(ASKED).exists(), "模型没有为第二句单独答过");
+    let id = editor.request("session/prompt", prompt(&session, "第三句🎯"));
+    let third = editor.answer(id);
+    assert_eq!(third["result"]["stopReason"], "end_turn", "{third}");
+    let body = std::fs::read_to_string(home.work.join(THIRD)).expect("第三句发给了模型");
+    assert!(
+        body.contains("第二句 😀"),
+        "排着又停下的那一句在会话里，下一句的请求带着它"
+    );
+    assert!(!body.contains("回报收到了。"), "叫醒的那一轮停下了，没有答");
+    let log = std::fs::read_dir(home.data.join("data/sessions"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path().join("log.jsonl")).ok())
+        .collect::<String>();
+    let second: Vec<&str> = log.lines().filter(|l| l.contains("第二句 😀")).collect();
+    assert_eq!(second.len(), 1, "{log}");
+    assert!(second[0].starts_with(r#"{"k":"user""#), "{log}");
+    let after = log
+        .lines()
+        .skip_while(|l| !l.contains("第二句 😀"))
+        .nth(1)
+        .unwrap_or_default();
+    assert!(
+        after.starts_with(r#"{"k":"end","reason":"interrupted""#),
+        "后面紧跟这一句的收尾：{log}"
+    );
+    assert_eq!(editor.close(), Some(0));
+}

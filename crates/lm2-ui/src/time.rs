@@ -232,6 +232,12 @@ impl Zoned {
         self.at.0.div_euclid(1000) + self.offset
     }
 
+    /// 比 UTC 早多少秒（Android 上 ACP 报一轮开始的时刻写 RFC 3339 用，`remote/usage.rs`）。
+    #[cfg(any(target_os = "android", test))]
+    pub fn offset_seconds(&self) -> i64 {
+        self.offset
+    }
+
     /// 那一天。
     pub fn date(&self) -> Date {
         let (y, m, d) = clock::date(self.local().div_euclid(86400));

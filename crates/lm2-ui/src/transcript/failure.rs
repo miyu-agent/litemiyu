@@ -62,8 +62,8 @@ const KERNEL_CLASSES: [&str; 7] = [
 /// （`error_classes.retryable`，现成的字里最贴的一句：那一次请求没有完成，重来过）写分类、不接原话，不露出原始的分类名。
 const OLD_STALLED: &str = "stalled";
 
-/// 重试那一行（`retry`）：照原话；旧日志里「卡住」的那一类照 [`OLD_STALLED`] 写人话。
-pub(super) fn retry_line(
+/// 重试那一行（`retry`）：照原话；旧日志里「卡住」的那一类照 [`OLD_STALLED`] 写人话（ACP 的重试进度也认它，AD-37）。
+pub(crate) fn retry_line(
     attempt: u64,
     limit: u64,
     class: &str,

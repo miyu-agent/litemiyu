@@ -1,0 +1,28 @@
+{
+  "_说明": "litemiyu acp 的设置扩展（_litemiyu/…，约定「LiteMiyu 的 ACP 扩展方法：设置」第 1 版，2026-12-03 帮手五）里设置界面没有现成的那几句话，键是约定里的固定代号（data.reason）。只编进 Android 的程序（lm2-ui 的 remote/wire），桌面的程序里没有。2026-12-03 帮手十一从 resources/lm2 的 acp.ext.* 挪过来，字没改。help 是设置项在手机上换用的说明（键是设置项的键；没有的照设置界面的说明），2026-12-03 帮手十四加。nothing_to_revert、unknown_turn 是撤回（_litemiyu/session/undo）的，2026-12-03 帮手三十六加。unknown_model 是模型这一层（_litemiyu/models/…）的，2026-12-04 帮手四十二加。undone_turn、unreachable_turn 是撤回回 unknown_turn 时分开说的两句（撤过了、撤不到），2026-12-04 帮手七十加。 unknown_skill 是技能开关（_litemiyu/skills/set）的，2026-12-05 帮手七十二加。unknown_server 是 MCP 服务的开关（_litemiyu/mcp/set）的，2026-12-07 帮手一百一十四加；预设、MCP 的几个方法（lm2-ui 的 acp_ext）也照这一份说 bad_value，同设置扩展只编进 Android 的程序（2026-12-07 帮手一百二十从电脑上的程序收回）。session_stopped 是往子代理说话（_litemiyu/session/agents/say）的，2026-12-07 帮手一百二十加。not_running、loop_unavailable 是一轮在跑时开循环（_litemiyu/session/loop/start）的，2026-12-07 帮手一百二十一加。unknown_tool 是随程序装的工具的开关（_litemiyu/tools/set）的，2026-12-15 帮手一百五十三加（AD-107）。notes 是设置界面没有现成的、手机上另写的注：tool_off 是预设页里随程序装的工具在工具页关掉了的那一句，2026-12-15 帮手一百五十五加（AD-109）。",
+  "texts": {
+    "bad_value": "「{field}」的值不对",
+    "unknown_key": "没有这一项设置，或者这一项不能在这里改",
+    "unknown_provider": "配置里、目录里都没有这个供应商",
+    "no_key": "取不到这个供应商的密钥",
+    "cancelled": "已取消",
+    "need_key": "还没有填写这个供应商的密钥",
+    "nothing_to_revert": "没有可撤回的回合",
+    "unknown_turn": "这一轮已经撤回了，或者撤不到它",
+    "undone_turn": "这一轮已经撤回了",
+    "unreachable_turn": "撤不到这一轮：它不在还能撤回的回合里",
+    "unknown_model": "这个供应商没有这个模型",
+    "unknown_skill": "没有这个技能",
+    "unknown_tool": "没有这件工具",
+    "unknown_server": "配置里没有这个 MCP 服务",
+    "session_stopped": "这个子代理已经停了，不能再往里说话",
+    "not_running": "这个会话现在没有在跑的一轮",
+    "loop_unavailable": "这个会话用不了循环"
+  },
+  "help": {
+    "ui.language": "界面文字使用的语言。选择「跟随系统」时使用手机的语言。改了以后几秒内换好；有一轮对话、循环或后台任务在进行时，有几句要等它们结束才换。"
+  },
+  "notes": {
+    "tool_off": "已在工具页关闭"
+  }
+}

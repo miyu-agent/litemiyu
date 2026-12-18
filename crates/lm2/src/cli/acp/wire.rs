@@ -37,7 +37,7 @@ pub fn chunk(kind: &str, text: &str) -> Value {
 }
 
 /// 工具归到规范的哪一类（编辑器照它挑图标）：认不得的是 `other`。
-fn kind(tool: &str) -> &'static str {
+pub(super) fn kind(tool: &str) -> &'static str {
     match tool {
         "read" | "view" => "read",
         "write" | "edit" | PATCH => "edit",
@@ -176,11 +176,30 @@ pub struct Wire<'a> {
     pub compactions: Compactions<'a>,
     /// 这一轮报过 `tool_call` 的步：报过的交 `Step` 时照 `tool_call_update` 报，不再报一次 `tool_call`。
     pub told: &'a std::cell::RefCell<Vec<String>>,
+    /// 用量明细的账和这时用的 `供应商/模型`（`usage.rs`，只在 Android 上）。
+    #[cfg(target_os = "android")]
+    pub book: (
+        Option<&'a std::cell::RefCell<lm2_ui::remote::usage::Book>>,
+        &'a str,
+    ),
+    /// 「准备……」的那几步和写字要的终端的字（`live.rs`，只在 Android 上）。
+    #[cfg(target_os = "android")]
+    pub live: (
+        &'a super::live::Shared,
+        Option<&'a lm2_ui::remote::usage::Words>,
+    ),
 }
 
 impl Wire<'_> {
     pub fn event(&mut self, e: turn::Event<'_>) {
         self.compactions.event(&e);
+        #[cfg(target_os = "android")]
+        super::usage::event(self.rpc, self.session, self.book, &e);
+        #[cfg(target_os = "android")]
+        self.live(&e);
+        // 放到后台、派了子代理的那一步：报完它的结果再发后台任务列表的通知（`session/jobs.rs`，只在 Android 上）。
+        #[cfg(target_os = "android")]
+        let started = super::session::jobs::started(&e);
         match e {
             turn::Event::Reasoning(t) => self
                 .rpc
@@ -188,7 +207,14 @@ impl Wire<'_> {
             turn::Event::Text(t) => self
                 .rpc
                 .update(self.session, chunk("agent_message_chunk", t)),
-            turn::Event::Request { seen, .. } => self.line.set(seen as usize),
+            turn::Event::Request { seen, .. } => {
+                // 新的一次请求：上一次回答里的调用都跑完了，下一条从这次回答收完算起（Android 上，`replay/timed.rs` 的 `ran`）。
+                #[cfg(target_os = "android")]
+                {
+                    self.live.0.borrow_mut().ran = None;
+                }
+                self.line.set(seen as usize);
+            }
             turn::Event::Step { id, name, args } => self.started(id, name, args, None),
             turn::Event::Inner {
                 id,
@@ -202,15 +228,44 @@ impl Wire<'_> {
                 ok,
                 output,
                 said,
-            } => self.done(id, ok, &output, said),
+            } => {
+                // 原生的这一步真跑的起止（`replay/timed.rs` 的 `ran`），报它做完的那一条时带上。
+                #[cfg(target_os = "android")]
+                {
+                    let now = lm2_core::store::now_ms();
+                    let mut live = self.live.0.borrow_mut();
+                    live.ended = Some((live.ran.replace(now), now));
+                }
+                self.done(id, ok, &output, said);
+                #[cfg(target_os = "android")]
+                {
+                    self.live.0.borrow_mut().ended = None;
+                }
+                #[cfg(target_os = "android")]
+                if let Some(started) = started {
+                    super::session::jobs::dispatched(self.session, started);
+                }
+            }
             turn::Event::InnerDone {
                 id,
                 ok,
                 output,
                 said,
                 ..
-            } => self.done(id, ok, output, said),
-            // 一段段到的参数、重试：不报（同旧程序）；压缩的照上面（`compaction.rs`）。
+            } => {
+                self.done(id, ok, output, said);
+                // 经命令派的子代理同原生的那一步发列表的通知（AD-104）。
+                #[cfg(target_os = "android")]
+                if let Some(started) = started {
+                    super::session::jobs::dispatched(self.session, started);
+                }
+            }
+            // 回答收完、落了盘：头一条调用从这一刻开始跑（Android 上；电脑上这一条照主线不看）。
+            #[cfg(target_os = "android")]
+            turn::Event::Replied { .. } => {
+                self.live.0.borrow_mut().ran = Some(lm2_core::store::now_ms());
+            }
+            // 一段段到的参数、重试：不报（同旧程序；Android 上另报，`live.rs`）；压缩的照上面（`compaction.rs`）。
             _ => {}
         }
     }
@@ -219,7 +274,13 @@ impl Wire<'_> {
     /// 相对路径照它补全（CT-9d）。
     fn started(&mut self, id: &str, name: &str, args: &str, cwd: Option<&Path>) {
         let id = call_id(self.line.get(), id);
+        #[cfg(target_os = "android")]
+        let (id, prepared) = self.live.0.borrow_mut().prep.take(id);
         let mut update = tool_call(self.human, cwd.unwrap_or(self.cwd), (&id, name, args));
+        #[cfg(target_os = "android")]
+        if prepared {
+            lm2_ui::remote::live::prepared(&mut update);
+        }
         let mut told = self.told.borrow_mut();
         match told.contains(&id) {
             true => put(&mut update, "sessionUpdate", "tool_call_update".into()),
@@ -233,6 +294,8 @@ impl Wire<'_> {
     /// 一步做完了（原生的、内层的）：照开头报的那一张报 `tool_call_update`。
     fn done(&mut self, id: &str, ok: bool, output: &str, said: Option<&lm2_core::tools::Said>) {
         let id = call_id(self.line.get(), id);
+        #[cfg(target_os = "android")]
+        let id = self.live.0.borrow().prep.alias(id);
         let Some(at) = self.steps.iter().position(|s| s.0 == id) else {
             return;
         };
@@ -240,7 +303,24 @@ impl Wire<'_> {
         let summary = said.and_then(|s| self.human.summary(s)).unwrap_or_default();
         let text = if output.is_empty() { &summary } else { output };
         let done = tool_done(self.cwd, (&id, &name, &args), ok, text);
+        #[cfg(target_os = "android")]
+        let done = super::session::peers::tagged(self.session, (&name, &args), done);
+        #[cfg(target_os = "android")]
+        let done = match self.live.0.borrow_mut().ended.take() {
+            Some((from, to)) => super::replay::timed::ran(done, from, Some(to)),
+            None => done,
+        };
         self.rpc.update(self.session, done);
+    }
+
+    /// Android 上另报的（`live.rs`）：模型开始写一个工具调用就报「准备……」，说完了对上编号，重试、下一次请求收掉没成的。
+    #[cfg(target_os = "android")]
+    fn live(&mut self, e: &turn::Event<'_>) {
+        let (prep, words) = self.live;
+        let at = (self.rpc, self.session);
+        if let Some(id) = super::live::event(prep, at, (self.human, words), self.line.get(), e) {
+            self.told.borrow_mut().push(id);
+        }
     }
 }
 
@@ -257,6 +337,9 @@ pub struct Idle<'a> {
 
 impl Idle<'_> {
     pub fn event(&mut self, e: turn::Event<'_>) {
+        // 后台命令里经命令派的子代理：报完结果发后台任务列表的通知（同 [`Wire`]，只在 Android 上，AD-104）。
+        #[cfg(target_os = "android")]
+        let started = super::session::jobs::started(&e);
         match e {
             turn::Event::Inner {
                 id,
@@ -286,7 +369,14 @@ impl Idle<'_> {
                 let summary = said.and_then(|s| self.human.summary(s)).unwrap_or_default();
                 let text = if output.is_empty() { &summary } else { output };
                 let done = tool_done(self.cwd, (&id, &name, &args), ok, text);
+                // 发话的同 [`Wire`] 带上发给了谁（只在 Android 上，AD-104）。
+                #[cfg(target_os = "android")]
+                let done = super::session::peers::tagged(self.session, (&name, &args), done);
                 self.rpc.update(self.session, done);
+                #[cfg(target_os = "android")]
+                if let Some(started) = started {
+                    super::session::jobs::dispatched(self.session, started);
+                }
             }
             _ => {}
         }

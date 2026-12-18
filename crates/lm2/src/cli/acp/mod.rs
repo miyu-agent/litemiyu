@@ -14,17 +14,29 @@
 mod children;
 mod compaction;
 mod delete;
+#[cfg(target_os = "android")]
+mod ext;
+#[cfg(target_os = "android")]
+mod general;
 mod handle;
 mod hello;
+#[cfg(target_os = "android")]
+mod live;
 mod options;
 mod pages;
+#[cfg(target_os = "android")]
+mod rename;
 mod replay;
 mod rest;
 mod rpc;
 mod said;
 mod servers;
 mod session;
+#[cfg(target_os = "android")]
+mod undo;
 mod unready;
+#[cfg(target_os = "android")]
+mod usage;
 mod wire;
 
 use handle::{Awake, Handle, Kept, Life};
@@ -32,7 +44,7 @@ use handle::{Awake, Handle, Kept, Life};
 use lm2_core::mpsc;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -70,10 +82,16 @@ pub fn acp(words: &Words) -> ExitCode {
             human: Human::load(words.code()),
             notices: AtomicBool::new(false),
             compaction: AtomicBool::new(false),
+            #[cfg(target_os = "android")]
+            usage: lm2_ui::remote::usage::Words::load(words.code())
+                .ok()
+                .map(Arc::new),
         }),
         ready: false,
         sessions: Vec::new(),
         uses: 0,
+        #[cfg(target_os = "android")]
+        ext: ext::Running::default(),
     };
     while let Ok(Event::Line(line)) = rx.recv() {
         server.line(&line);
@@ -96,6 +114,9 @@ struct Server {
     sessions: Vec<Handle>,
     /// 交过几次事（[`Handle::used`] 照它记）。
     uses: u64,
+    /// 设置扩展在别的线程上办着的请求（`ext.rs`，只在 Android 上有）。
+    #[cfg(target_os = "android")]
+    ext: ext::Running,
 }
 
 impl Server {
@@ -140,13 +161,7 @@ impl Server {
         match method {
             "initialize" => {
                 self.ready = true;
-                let client = &params["clientCapabilities"];
-                let has = |flag: &AtomicBool, value: &Value| {
-                    flag.store(!value.is_null(), Ordering::SeqCst);
-                };
-                has(&self.ctx.notices, &client["session"]["notices"]);
-                has(&self.ctx.compaction, &client["session"]["compaction"]);
-                self.rpc().result(id, hello::hello());
+                self.rpc().result(id, hello::shake(&self.ctx, params));
             }
             "session/new" => self.open(id, params, How::New),
             "session/load" => self.open(id, params, How::Load),
@@ -158,6 +173,8 @@ impl Server {
             "session/prompt" => self.prompt(id, params),
             pages::HISTORY => self.pages(id, params, false),
             pages::SPOKEN => self.pages(id, params, true),
+            #[cfg(target_os = "android")]
+            m if ext::android(m) => self.android_request(m, id, params),
             _ => self
                 .rpc()
                 .error(id, rpc::NO_METHOD, "Method not found", None),
@@ -170,6 +187,8 @@ impl Server {
     fn notified(&mut self, method: &str, params: &Value) {
         let at = match method {
             "session/cancel" => self.find(params),
+            #[cfg(target_os = "android")]
+            "$/cancel_request" if self.android_cancel(params) => None,
             "$/cancel_request" => self
                 .sessions
                 .iter()
@@ -227,8 +246,15 @@ impl Server {
             Ok(cwd) => cwd,
             Err(message) => return self.rpc().error(id, rpc::INVALID_PARAMS, &message, None),
         };
+        #[cfg(target_os = "android")]
+        let Some(wanted) = general::wanted(&self.ctx, id, params, how == How::New) else {
+            return;
+        };
         let handed = servers::handed(self.words(), &params["mcpServers"]);
         let opened = match how {
+            #[cfg(target_os = "android")]
+            How::New => self.create_as(&cwd, wanted),
+            #[cfg(not(target_os = "android"))]
             How::New => self.create(&cwd),
             _ => self.reopen(params["sessionId"].as_str().unwrap_or_default()),
         };
@@ -344,6 +370,8 @@ impl Server {
         let kept = kept.unwrap_or_default();
         conn.carry_on(kept.carried);
         let mut owner = Owner {
+            #[cfg(target_os = "android")]
+            facts: session::facts::Held::new(&paths, &model),
             id: id.clone(),
             session,
             conn,
@@ -355,6 +383,12 @@ impl Server {
             billed: kept.billed,
             notices,
             paged: kept.paged,
+            #[cfg(target_os = "android")]
+            book: kept.book.map(|book| *book),
+            #[cfg(target_os = "android")]
+            turn: None,
+            #[cfg(target_os = "android")]
+            reports: Arc::default(),
         };
         let (jobs, inbox) = mpsc::channel();
         let (table, timer) = session::wake_on(&mut owner, &jobs);
@@ -378,31 +412,6 @@ impl Server {
                 thread: Some(thread),
             },
         ))
-    }
-
-    /// `session/close`：停下这个会话在做的事（在答的那一句回 `cancelled`），放掉它占的东西（会话线程、锁）；磁盘上的会话还在，
-    /// 之后可以再载入。关过的、没有的也回成功（规范：关闭是幂等的）。
-    fn close_session(&mut self, id: &Value, params: &Value) {
-        if let Some(at) = self.find(params) {
-            let handle = self.sessions.remove(at);
-            handle.close(&self.ctx.rpc);
-        }
-        self.rpc().result(id, obj([]));
-    }
-
-    /// `session/list`：一页交完，从来不发翻页的记号，带着记号来的照参数不对回。
-    fn list(&self, id: &Value, params: &Value) {
-        if !params["cursor"].is_null() {
-            let message = self.words().get("acp.bad_cursor");
-            return self.rpc().error(id, rpc::INVALID_PARAMS, message, None);
-        }
-        let listed = Paths::from_env().and_then(|p| options::list(&p, params["cwd"].as_str()));
-        match listed {
-            Ok(result) => self.rpc().result(id, result),
-            Err(message) => self
-                .rpc()
-                .error(id, rpc::INTERNAL, &self.why(&message), None),
-        }
     }
 
     /// `session/set_config_option`：「模型」「思考程度」两项，交给会话线程照它换（排在在答的那一句后面）。
@@ -467,19 +476,6 @@ impl Server {
             state(&handle.state).drop_prompt(behind);
             self.not_found(id, params);
         }
-    }
-
-    /// `session/new`、`session/load` 写的工作目录：得是绝对路径、在。交回解开链接的写法。
-    fn workspace(&self, params: &Value) -> Result<PathBuf, String> {
-        let written = params["cwd"].as_str().unwrap_or("");
-        let path = Path::new(written);
-        if !path.is_absolute() {
-            return Err(self.words().get("acp.relative_cwd").to_owned());
-        }
-        path.canonicalize().map_err(|error| {
-            let reason = self.why(&error.to_string());
-            self.words().say("acp.bad_cwd", &[("reason", &reason)])
-        })
     }
 }
 

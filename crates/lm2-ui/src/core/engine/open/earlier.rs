@@ -49,7 +49,7 @@ pub(super) fn tell(
 
 /// 照主会话的日志 `log` 找到它派过的子代理（连孙代理），把它们日志里花了钱的每一条加起来（给了 `prices` 的照每一条记的模型取价，
 /// 没给的照 `priced` 的价）；一个都没派过的是 `None`。
-pub(super) fn earlier(
+pub(crate) fn earlier(
     data: &Path,
     log: &Log,
     priced: Tally,

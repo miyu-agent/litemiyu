@@ -9,6 +9,8 @@ use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::pages::Pages;
+#[cfg(target_os = "android")]
+use super::pages::resumed::Kit;
 
 /// 不是合法的 JSON。
 pub const PARSE: i64 = -32700;
@@ -79,6 +81,9 @@ pub struct Rpc {
     out: Mutex<(Box<dyn Write + Send>, String)>,
     /// 建了每轮起点小表的会话（PG-1，`pages.rs`）：取一段、列你说的话照它办，带 `replay` 打开的现场更新照它带轮号。
     pages: Mutex<Vec<(String, Arc<Pages>)>>,
+    /// 照 Android 的读法重放一段要的（`pages/resumed.rs`），同每轮起点小表一起放（2026-12-10 帮手一百三十八）。
+    #[cfg(target_os = "android")]
+    kits: Mutex<Vec<(String, Arc<Kit>)>>,
 }
 
 impl Rpc {
@@ -91,6 +96,8 @@ impl Rpc {
         Rpc {
             out: Mutex::new((out, String::new())),
             pages: Mutex::new(Vec::new()),
+            #[cfg(target_os = "android")]
+            kits: Mutex::new(Vec::new()),
         }
     }
 
@@ -131,7 +138,14 @@ impl Rpc {
 
     /// 一个会话的一条更新（`session/update`，通知）。带 `replay` 打开的会话的带上这一轮的轮号（PG-1）。
     pub fn update(&self, session: &str, mut update: Value) {
-        if let Some(pages) = self.pages(session) {
+        // Android 上 `usage_update` 的 `_meta.litemiyu.turn` 本来是这一轮的明细（约定「用量明细」），不带轮号（2026-12-10
+        // 帮手一百三十八）。
+        #[cfg(target_os = "android")]
+        let pages = (self.pages(session))
+            .filter(|_| update["sessionUpdate"].as_str() != Some("usage_update"));
+        #[cfg(not(target_os = "android"))]
+        let pages = self.pages(session);
+        if let Some(pages) = pages {
             pages.tag_live(&mut update);
         }
         let params = obj([("sessionId", session.into()), ("update", update)]);
@@ -153,8 +167,40 @@ impl Rpc {
     pub fn set_pages(&self, session: &str, table: Option<Arc<Pages>>) {
         let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
         pages.retain(|(id, _)| id != session);
+        #[cfg(target_os = "android")]
+        if table.is_none() {
+            self.set_kit(session, None);
+        }
         if let Some(table) = table {
             pages.push((session.to_owned(), table));
         }
+    }
+
+    /// 会话 `session` 照 Android 的读法重放一段要的（没记的是 `None`）。
+    #[cfg(target_os = "android")]
+    pub fn kit(&self, session: &str) -> Option<Arc<Kit>> {
+        let kits = self.kits.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = kits.iter().find(|(id, _)| id == session);
+        found.map(|(_, k)| Arc::clone(k))
+    }
+
+    /// 换上（`None` 是放掉）会话 `session` 的 `Kit`。
+    #[cfg(target_os = "android")]
+    pub fn set_kit(&self, session: &str, kit: Option<Arc<Kit>>) {
+        let mut kits = self.kits.lock().unwrap_or_else(PoisonError::into_inner);
+        kits.retain(|(id, _)| id != session);
+        if let Some(kit) = kit {
+            kits.push((session.to_owned(), kit));
+        }
+    }
+
+    /// 发一条扩展通知（`_litemiyu/…`，只在 Android 上，`live.rs`、`session/woken.rs`）。
+    #[cfg(target_os = "android")]
+    pub fn notify(&self, method: &str, params: Value) {
+        self.line(&obj([
+            ("jsonrpc", "2.0".into()),
+            ("method", method.into()),
+            ("params", params),
+        ]));
     }
 }

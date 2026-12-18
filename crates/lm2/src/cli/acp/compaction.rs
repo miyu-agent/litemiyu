@@ -5,6 +5,8 @@
 //!
 //! 主干交来的事（`turn::Event`）：`Compacting` 在每次发摘要请求时来一次、写摘要时又来很多次；摘要回复调了工具的，先来一次
 //! `CompactFailed`（改走隔离式，接着又是 `Compacting`），所以 `CompactFailed` 先记着，等下一件不是压缩的事来了才算没成。
+//!
+//! Android 上每一条另带 `_meta.litemiyu` 的怎么起的、压完的另带前后的 token 数（`compaction/notice.rs`，2026-12-04 帮手四十四）。
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -12,6 +14,9 @@ use lm2_core::turn;
 
 use super::rpc::{Rpc, obj, put};
 use crate::cli::words::Words;
+
+#[cfg(any(target_os = "android", test))]
+pub(super) mod notice;
 
 /// 这个进程里报过几次压缩：编号照它起，在会话里不重。
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -25,6 +30,12 @@ pub struct Compactions<'a> {
     on: bool,
     /// 报了 `in_progress`、还没报结束的那一次：编号，和没成的原因（`CompactFailed` 来过的）。
     open: Option<(String, Option<String>)>,
+    /// 怎么起的：`auto`（一轮里自动压的）、`manual`（`/compact`）。
+    #[cfg(target_os = "android")]
+    trigger: &'static str,
+    /// 压完了的那一次：压缩前后的 token 数、是不是提前压好的那一份。
+    #[cfg(target_os = "android")]
+    done: Option<(u64, u64, bool)>,
 }
 
 impl<'a> Compactions<'a> {
@@ -36,7 +47,19 @@ impl<'a> Compactions<'a> {
             words,
             on: on.load(Ordering::SeqCst),
             open: None,
+            #[cfg(target_os = "android")]
+            trigger: "auto",
+            #[cfg(target_os = "android")]
+            done: None,
         }
+    }
+
+    /// `/compact` 的那一次（Android 上报成 `manual`）。
+    #[cfg(target_os = "android")]
+    #[must_use]
+    pub fn manual(mut self) -> Self {
+        self.trigger = "manual";
+        self
     }
 
     /// 回合交来的一件事：是压缩的照上面的规矩报；别的事来了，记着没成的那一次报 `failed`。
@@ -48,13 +71,29 @@ impl<'a> Compactions<'a> {
             turn::Event::Compacting { .. } => match &mut self.open {
                 Some((_, failed)) => *failed = None,
                 None => {
+                    #[cfg(target_os = "android")]
+                    {
+                        self.done = None;
+                    }
                     let n = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
                     let id = format!("compaction-{}-{n}", std::process::id());
                     self.send(&id, "in_progress", None);
                     self.open = Some((id, None));
                 }
             },
-            turn::Event::Compacted { .. } => self.end("completed", None),
+            turn::Event::Compacted { .. } => {
+                #[cfg(target_os = "android")]
+                if let turn::Event::Compacted {
+                    before,
+                    after,
+                    prepared,
+                    ..
+                } = e
+                {
+                    self.done = Some((*before, *after, *prepared));
+                }
+                self.end("completed", None);
+            }
             turn::Event::CompactFailed { failure, .. } => {
                 if let Some((_, failed)) = &mut self.open {
                     let reason = crate::cli::why::remote(self.words, &failure.detail);
@@ -100,6 +139,11 @@ impl<'a> Compactions<'a> {
         ]);
         if let Some(error) = error.filter(|e| !e.is_empty()) {
             put(&mut update, "error", error.into());
+        }
+        #[cfg(target_os = "android")]
+        {
+            let done = self.done.filter(|_| status == "completed");
+            put(&mut update, "_meta", notice::progress(self.trigger, done));
         }
         self.rpc.update(self.session, update);
     }

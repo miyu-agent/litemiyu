@@ -1,6 +1,9 @@
-//! 开不成会话时回编辑器的那一句（从 `mod.rs` 挪出来：那一份到了 500 行）。
+//! 开不成会话时回编辑器的那一句（从 `mod.rs` 挪出来：那一份到了 500 行）；找默认模型、认工作目录（2026-12-03 帮手十九同样挪过来）。
+
+use std::path::{Path, PathBuf};
 
 use lm2_core::setup::{self, Model, Paths, Unready};
+use lm2_ui::json::Value;
 
 use super::{Server, Unopened};
 
@@ -36,5 +39,18 @@ impl Server {
     /// 原话换成给人看的句子。
     pub(super) fn why(&self, raw: &str) -> String {
         crate::cli::why::remote(self.words(), raw)
+    }
+
+    /// `session/new`、`session/load` 写的工作目录：得是绝对路径、在。交回解开链接的写法。
+    pub(super) fn workspace(&self, params: &Value) -> Result<PathBuf, String> {
+        let written = params["cwd"].as_str().unwrap_or("");
+        let path = Path::new(written);
+        if !path.is_absolute() {
+            return Err(self.words().get("acp.relative_cwd").to_owned());
+        }
+        path.canonicalize().map_err(|error| {
+            let reason = self.why(&error.to_string());
+            self.words().say("acp.bad_cwd", &[("reason", &reason)])
+        })
     }
 }

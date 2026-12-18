@@ -43,18 +43,18 @@ impl super::Transcript {
         self.speed.record(output, ms);
         self.turn_speed.record(output, ms);
     }
+}
 
-    /// 这一轮出字的速度写成收尾那一行接的一截（「 · 46 tok/s」）；这一轮一次都没记下的不写。
-    pub(super) fn turn_rate(&self, texts: &crate::config::Texts) -> String {
-        self.turn_speed.rounded().map_or_else(String::new, |rate| {
-            let rate = rate.to_string();
-            format!(
-                "{}{}",
-                crate::sheet::sep(),
-                texts.speed.replace("{rate}", &rate)
-            )
-        })
-    }
+/// 这一轮出字的速度写成收尾那一行接的一截（「 · 46 tok/s」）；这一轮一次都没记下的不写。
+pub(crate) fn rate(turn_speed: &Speed, texts: &crate::config::Texts) -> String {
+    turn_speed.rounded().map_or_else(String::new, |rate| {
+        let rate = rate.to_string();
+        format!(
+            "{}{}",
+            crate::sheet::sep(),
+            texts.speed.replace("{rate}", &rate)
+        )
+    })
 }
 
 #[cfg(test)]

@@ -30,6 +30,11 @@ pub use update::{Running, Update};
 
 #[cfg(test)]
 pub(crate) use engine::replay_lines;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use engine::shared::{
+    Replay, Tally, aux_usage, call_error, earlier, earlier_in, ended, loop_receipt, loop_run,
+    said_of, speed_of, stop_running, trailing, usage_of,
+};
 
 /// 界面要引擎做的事。
 #[derive(Debug)]

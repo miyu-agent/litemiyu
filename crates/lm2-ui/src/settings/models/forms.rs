@@ -266,6 +266,15 @@ pub fn listed(view: &Data, written: &Written, id: &str, catalog: &str) -> Form {
     form
 }
 
+/// 照目录加一家的窗（从 `popup_keys.rs` 的 `vendor_form` 抽出来，ACP 的设置扩展也照它加，`crate::remote`）：只填 key，
+/// 编号照目录的编号起、和配好的错开（`name` 是标题后面写的目录里的名字）。
+#[optimize(size)]
+pub fn vendor(view: &Data, written: &Written, catalog: &str, name: String) -> Form {
+    let existing: Vec<String> = view.providers.iter().map(|p| p.id.clone()).collect();
+    let id = unique(path_name(catalog), &existing);
+    listed(view, written, &id, catalog).key_only(name)
+}
+
 /// 内置的驱动（Miyu `forms/drivers.rs` 的 `BUILT_IN`；LiteMiyu 没有扩展驱动）。
 const DRIVERS: [&str; 3] = ["openai-chat", "anthropic", "openai-responses"];
 

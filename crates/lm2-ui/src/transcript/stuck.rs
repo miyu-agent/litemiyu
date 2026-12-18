@@ -15,18 +15,22 @@ pub enum Stuck {
 impl Transcript {
     /// 卡住了是哪一种；两样都是的照压缩失败。没卡住是 `None`。
     pub fn stuck(&self) -> Option<Stuck> {
-        let used = self.context;
-        let failed = self
-            .limits
-            .compaction_line
-            .is_some_and(|line| self.compaction_trouble && used >= line);
-        let over = self.limits.window.is_some_and(|window| used > window);
-        if failed {
-            Some(Stuck::Failed)
-        } else if over {
-            Some(Stuck::Over)
-        } else {
-            None
-        }
+        stuck(self.context, &self.limits, self.compaction_trouble)
+    }
+}
+
+/// 上下文用了 `used`、限额 `limits`、最近一次压缩出了岔子（`trouble`）时卡住了是哪一种（[`Transcript::stuck`]；Android 上 ACP 报
+/// 用量明细的 `context.state` 照同一份，`remote/usage.rs`）。
+pub(crate) fn stuck(used: u64, limits: &crate::core::Limits, trouble: bool) -> Option<Stuck> {
+    let failed = limits
+        .compaction_line
+        .is_some_and(|line| trouble && used >= line);
+    let over = limits.window.is_some_and(|window| used > window);
+    if failed {
+        Some(Stuck::Failed)
+    } else if over {
+        Some(Stuck::Over)
+    } else {
+        None
     }
 }

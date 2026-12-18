@@ -205,19 +205,19 @@ pub enum Decision {
     Once,
     /// 此目录不再询问。
     #[cfg_attr(
-        not(test),
+        not(any(test, target_os = "android")),
         expect(
             dead_code,
-            reason = "只有测试里读旧事件（`event_json.rs`）造它；发布前整理时定了留着"
+            reason = "只有测试里读旧事件（`event_json.rs`）造它；发布前整理时定了留着；Android 的程序里用得到"
         )
     )]
     Session,
     /// 这个工作区都允许（别处才有，界面不认）。
     #[cfg_attr(
-        not(test),
+        not(any(test, target_os = "android")),
         expect(
             dead_code,
-            reason = "只有测试里读旧事件（`event_json.rs`）造它；发布前整理时定了留着"
+            reason = "只有测试里读旧事件（`event_json.rs`）造它；发布前整理时定了留着；Android 的程序里用得到"
         )
     )]
     Workspace,

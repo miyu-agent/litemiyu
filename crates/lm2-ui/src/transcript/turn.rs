@@ -106,14 +106,13 @@ impl Transcript {
                     .as_ref()
                     .map_or(("", ""), |(m, e)| (m.as_str(), e.as_str()));
                 let time = self.clock.wall().strftime("%H:%M").to_string();
-                let text = texts
-                    .done
-                    .replace("{endpoint}", endpoint)
-                    .replace("{model}", model)
-                    .replace("{elapsed}", &crate::meter::seconds(took))
-                    .replace("{time}", &time);
-                let rate = self.turn_rate(texts);
-                self.push(Kind::Done, text + &usage + &rate);
+                let text = words::done_text(
+                    texts,
+                    (&time, endpoint, model, took),
+                    &usage,
+                    &self.turn_speed,
+                );
+                self.push(Kind::Done, text);
             }
             // 和收尾行一个样子：记号后面写「已中断」（`tui.md`「正文」第 4 条）。
             EndReason::Interrupted => self.push(Kind::Done, texts.interrupted.clone()),

@@ -35,6 +35,8 @@ mod usable;
 mod vision;
 // 本家目录没收、别家收了的模型照别家的资料看图（CM-1）。
 mod borrowed;
+// 载入旧会话时重放你发过的图（2026-12-03 帮手二十八）。
+mod pictures;
 // 没开着时别的会话发来的话，载入以后下一句以前收进来（帮手九十二，M-21）。
 mod held;
 // 歇下的子代理不留着线程栈（TS-2）。
@@ -54,6 +56,12 @@ mod wakeup_end;
 mod guide;
 // `usage_update` 的金额和底栏、`session_usage` 同一个数（SU-3）。
 mod cost;
+// 桌面的程序不认设置扩展方法（`_litemiyu/…` 只在 Android 上编，2026-12-03 帮手十一）。
+mod ext;
+// 报得出列表的那一家列它报的和标了 `added` 的手动加的（MM-1），没标的不列（帮手四十四，2026-12-05 帮手七十八照主线改）。
+mod custom_models;
+// 电脑上的重放钉死：Android 上重放的回报、压缩、清空另照现场发，电脑上一个字节都不变（2026-12-04 帮手五十四）。
+mod replay_same;
 
 /// 等一行最多多久。
 const WAIT: Duration = Duration::from_secs(30);

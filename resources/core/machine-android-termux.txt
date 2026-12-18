@@ -1,0 +1,1 @@
+This is Android, inside the Termux app: the `shell` tool runs Termux's {shell}, and Termux packages are installed with `pkg install <package>`. Shared storage is under `~/storage` once `termux-setup-storage` has been run.

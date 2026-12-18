@@ -34,7 +34,7 @@ impl Settings {
     #[optimize(size)]
     pub(crate) fn save_edits(
         &mut self,
-        mut edits: Vec<Edit>,
+        edits: Vec<Edit>,
         secret: Option<(String, String, crate::compat::config::secret::Secret)>,
         after: writer::After,
     ) -> Result<(), String> {
@@ -59,24 +59,7 @@ impl Settings {
         self.changed = true;
         self.status = Some((self.texts.models.status("saving"), Tone::Busy));
         self.writer.push(
-            Box::new(move |service: &Service| {
-                if let Some((wanted, predicted, secret)) = secret {
-                    let name = service.store_secret(&wanted, &secret)?;
-                    if name != predicted {
-                        for edit in &mut edits {
-                            if let Edit::Set(
-                                _,
-                                Value::Secret(crate::compat::config::secret::Reference::Secret(n)),
-                            ) = edit
-                                && *n == predicted
-                            {
-                                n.clone_from(&name);
-                            }
-                        }
-                    }
-                }
-                service.set(&edits)
-            }),
+            Box::new(move |service: &Service| write(service, edits, secret)),
             after,
         );
         Ok(())
@@ -177,4 +160,30 @@ impl Settings {
         let Settings { writer, .. } = *Box::new(self);
         writer
     }
+}
+
+/// 写线程写一件（从 [`Settings::save_edits`] 的闭包里抽出来，ACP 的设置扩展照同一个写，`crate::remote`）：`secret` 有的先存进密钥
+/// 文件（编号、预计存成的名字、明文），存成的名字和预计的不一样（这一瞬间别人改了密钥文件）时配置里照存成的写；再改配置。
+#[optimize(size)]
+pub(crate) fn write(
+    service: &Service,
+    mut edits: Vec<Edit>,
+    secret: Option<(String, String, crate::compat::config::secret::Secret)>,
+) -> Result<Vec<String>, crate::compat::settings::SetError> {
+    if let Some((wanted, predicted, secret)) = secret {
+        let name = service.store_secret(&wanted, &secret)?;
+        if name != predicted {
+            for edit in &mut edits {
+                if let Edit::Set(
+                    _,
+                    Value::Secret(crate::compat::config::secret::Reference::Secret(n)),
+                ) = edit
+                    && *n == predicted
+                {
+                    n.clone_from(&name);
+                }
+            }
+        }
+    }
+    service.set(&edits)
 }

@@ -247,6 +247,8 @@ fn a_load_without_replay_is_unchanged_and_one_with_it_sends_the_same_bytes_tagge
             "tool_call_update",
             "agent_message_chunk",
             "user_message_chunk",
+            // android 分支 AD-30：电脑上重放也报你附的图（resource_link），只有图的那一句也报一条。
+            "user_message_chunk",
             "agent_message_chunk",
             "user_message_chunk",
             "agent_message_chunk",
@@ -267,8 +269,9 @@ fn a_load_without_replay_is_unchanged_and_one_with_it_sends_the_same_bytes_tagge
     let stripped: Vec<String> = paged.iter().map(|l| untagged(l)).collect();
     assert_eq!(stripped, whole);
     let tagged: Vec<u64> = paged.iter().map(|l| turn(&update(l))).collect();
+    // 只有图的那一轮（第 3 轮）两条：图（android 分支 AD-30）、回答。
     let expected = [
-        0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 3, 4, 4, 6, 6, 7, 7, 7, 7, 7,
+        0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 3, 3, 4, 4, 6, 6, 7, 7, 7, 7, 7,
     ]
     .map(|k| turns[k]);
     assert_eq!(tagged, expected);

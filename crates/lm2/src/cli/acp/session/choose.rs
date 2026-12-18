@@ -58,6 +58,8 @@ impl Owner {
                         &self.ctx,
                         (&self.paths, &m, &self.cwd),
                     );
+                    #[cfg(target_os = "android")]
+                    self.chose(&m);
                 }
                 Err(message) => {
                     let said = crate::cli::why::remote(self.words(), &message);
@@ -68,6 +70,8 @@ impl Owner {
             self.session.meta.model = reference.to_owned();
             let _ = self.session.save_meta();
             reference.clone_into(&mut self.model);
+            #[cfg(target_os = "android")]
+            self.repriced();
         }
         let options = self.options_with(&choices);
         self.rpc()
@@ -97,5 +101,23 @@ impl Owner {
         let options = self.config_options();
         self.rpc()
             .result(request, obj([("configOptions", options)]));
+    }
+}
+
+/// 开会话、载入会话的回答里的预设（2026-12-04 帮手七十二从 `session.rs` 挪过来，给循环腾行数）。
+#[cfg(target_os = "android")]
+impl Owner {
+    /// 开会话、载入会话的回答带上用的是哪个预设（`_meta.litemiyu.preset`，[`lm2_ui::remote::preset`]，只在 Android 上）。接在
+    /// 已有的 `_meta.litemiyu` 里（分段重放的 `history` 照留，2026-12-10 帮手一百三十八）。
+    pub(super) fn preset_shown(&self, result: &mut Value) {
+        let words = self.ctx.usage.as_deref();
+        let shown =
+            words.and_then(|w| lm2_ui::remote::preset::shown(w, &self.paths, self.conn.preset()));
+        if let Some(shown) = shown {
+            if !result["_meta"]["litemiyu"].is_object() {
+                rpc::put(result, "_meta", obj([("litemiyu", obj([]))]));
+            }
+            rpc::put(&mut result["_meta"]["litemiyu"], "preset", shown);
+        }
     }
 }

@@ -13,7 +13,25 @@ use lm2_core::setup::{self, Paths};
 use lm2_core::store;
 use lm2_ui::json::Value;
 
-use super::rpc::{obj, put};
+use super::Server;
+use super::rpc::{self, obj, put};
+
+impl Server {
+    /// `session/list`（2026-12-07 帮手一百一十四从 `mod.rs` 挪来腾行数）：一页交完，从来不发翻页的记号，带着记号来的照参数不对回。
+    pub(super) fn list(&self, id: &Value, params: &Value) {
+        if !params["cursor"].is_null() {
+            let message = self.words().get("acp.bad_cursor");
+            return self.rpc().error(id, rpc::INVALID_PARAMS, message, None);
+        }
+        let listed = Paths::from_env().and_then(|p| list(&p, params["cwd"].as_str()));
+        match listed {
+            Ok(result) => self.rpc().result(id, result),
+            Err(message) => self
+                .rpc()
+                .error(id, rpc::INTERNAL, &self.why(&message), None),
+        }
+    }
+}
 
 /// 一个能列出来的模型。
 pub struct Choice {
@@ -207,6 +225,9 @@ pub fn list(paths: &Paths, only: Option<&str>) -> Result<Value, String> {
             if !title.is_empty() {
                 put(&mut entry, "title", title.into());
             }
+            // 留着几封别的会话发来的话（`session/peers.rs`，只在 Android 上）。
+            #[cfg(target_os = "android")]
+            super::session::peers::mark(&mut entry, &paths.data, &m.id);
             entry
         })
         .collect();

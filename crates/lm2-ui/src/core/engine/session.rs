@@ -14,6 +14,8 @@ mod rest;
 mod saved_tests;
 mod switch;
 mod undo;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use undo::{earlier_in, trailing};
 
 use lm2_core::mpsc;
 use lm2_core::store::Session;

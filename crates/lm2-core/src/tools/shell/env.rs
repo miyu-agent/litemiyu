@@ -27,7 +27,7 @@ const OURS: &str = "LITEMIYU_";
 const PASSED_OURS: &[&str] = &[crate::tooldir::PATH_VAR];
 
 /// 另外设上的，主程序环境里原来的那一份不要（`TERM=dumb`：有的程序只照终端的种类上色）。
-const SET: &[(&str, &str)] = &[
+pub(super) const SET: &[(&str, &str)] = &[
     ("GIT_TERMINAL_PROMPT", "0"),
     ("PAGER", "cat"),
     ("GIT_PAGER", "cat"),

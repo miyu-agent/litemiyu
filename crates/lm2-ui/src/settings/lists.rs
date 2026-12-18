@@ -147,14 +147,7 @@ impl Settings {
             .stack_size(256 * 1024)
             .spawn(move || {
                 for (id, _, target) in targets {
-                    let (_keep, never) = lm2_core::mpsc::channel::<()>();
-                    let got = probe::list(&target, WAIT, never)
-                        .unwrap_or_else(|| Err(Outcome::Other("stopped".to_string())));
-                    let got = got.and_then(|names| {
-                        lists::store(&paths, &id, &names)
-                            .map(|()| names)
-                            .map_err(|error| Outcome::Other(error.to_string()))
-                    });
+                    let got = fetch(&paths, &id, &target, WAIT, &|| false);
                     // 界面不收了（关了配置界面）的不用交，照样接着拉、存。
                     if sender.send((id, got)).is_err() {}
                 }
@@ -267,6 +260,25 @@ impl Settings {
             .replace("{why}", &why);
         self.status = Some((said, Tone::Bad));
     }
+}
+
+/// 拉一家的模型列表、存下（从 [`Settings::start_lists`] 的线程里抽出来，ACP 的设置扩展也照它拉，`crate::remote`）：等 `wait`
+/// 为止，`stop` 说停了就停（停了的照「stopped」交回）。交回列出来的模型名，或者没列成、没存成的原因。
+#[optimize(size)]
+pub(crate) fn fetch(
+    paths: &lm2_core::setup::Paths,
+    id: &str,
+    target: &probe::Target,
+    wait: Duration,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<String>, Outcome> {
+    let got = probe::list_until(target, wait, stop)
+        .unwrap_or_else(|| Err(Outcome::Other("stopped".to_string())));
+    got.and_then(|names| {
+        lists::store(paths, id, &names)
+            .map(|()| names)
+            .map_err(|error| Outcome::Other(error.to_string()))
+    })
 }
 
 #[cfg(test)]

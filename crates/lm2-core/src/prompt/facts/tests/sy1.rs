@@ -250,3 +250,24 @@ fn the_new_blocks_split_into_their_own_pieces() {
         ]
     );
 }
+
+/// Android 的程序在本机那一行后面另起一行接手机上的情况（AD-18）：认的时候算在本机那一块里（整块和最近同类比），切块时也跟着它。
+#[test]
+fn the_android_note_goes_with_the_machine_line() {
+    use super::super::{Block, Line, blocks};
+    let note = include_str!("../../../../../../resources/core/machine-android.txt").trim_end();
+    let context = format!("The local machine runs Android 13.\n{note}\n<env cwd=\"/工作😀\"/>\n");
+    let found = blocks(&context);
+    assert!(
+        matches!(&found[0], Block::Line(Line::Machine, text) if *text == format!("The local machine runs Android 13.\n{note}")),
+        "本机那一块带着那一段"
+    );
+    assert!(matches!(&found[1], Block::Line(Line::Env, _)));
+    assert_eq!(
+        pieces(&context),
+        [
+            format!("The local machine runs Android 13.\n{note}\n").as_str(),
+            "<env cwd=\"/工作😀\"/>\n"
+        ]
+    );
+}

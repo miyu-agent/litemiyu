@@ -2,8 +2,7 @@
 //! 模型的窗、问一句的窗、目录窗。存都经配置服务当场存。
 
 use crate::compat::config::Value;
-use crate::compat::config::key::fill;
-use crate::compat::config::secret::{Reference, Secret};
+use crate::compat::config::secret::Secret;
 use crate::compat::settings::Edit;
 use crate::term::event::{KeyCode, KeyEvent};
 
@@ -49,24 +48,13 @@ impl Settings {
             }
         };
         // 新填的 key 先存进密钥文件（名字照编号，写线程存），配置里写引用。明文只在窗里和交给写线程的那一份里。
-        let mut secret = None;
-        if let Some((id, pasted)) = applied.secret.take() {
-            let Ok(value) = Secret::new(&pasted) else {
-                form.error = Some(texts.error("bad_key"));
+        let secret = match super::apply::secret(&mut applied, &self.snapshot.secrets) {
+            Ok(secret) => secret,
+            Err(error) => {
+                form.error = Some(texts.error(error));
                 return Some(Popup::Form(form));
-            };
-            let taken = &self.snapshot.secrets;
-            let Some(name) = crate::compat::settings::free_name(&id, |name| taken.contains(name))
-            else {
-                form.error = Some(texts.error("bad_key"));
-                return Some(Popup::Form(form));
-            };
-            applied.edits.push(Edit::Set(
-                fill("providers.<id>.key", &[&id]),
-                Value::Secret(Reference::Secret(name.clone())),
-            ));
-            secret = Some((id, name, value));
-        }
+            }
+        };
         // 存了一家供应商（新加的、改了地址或 key 的）：写完在后台列它的模型、存下（毛病一）。
         let lists = match (&form.target, self.auto_lists) {
             (Target::Provider(_), true) => vec![applied.select.clone()],
@@ -303,9 +291,7 @@ impl Settings {
         let view = self.models.as_ref().map(|m| &m.data);
         let empty = super::Data::default();
         let view = view.unwrap_or(&empty);
-        let existing: Vec<String> = view.providers.iter().map(|p| p.id.clone()).collect();
-        let id = forms::unique(forms::path_name(catalog), &existing);
-        Popup::Form(forms::listed(view, &self.snapshot.written, &id, catalog).key_only(name))
+        Popup::Form(forms::vendor(view, &self.snapshot.written, catalog, name))
     }
 
     /// 「自定义…」：空的编辑窗。

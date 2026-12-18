@@ -11,7 +11,7 @@ mod calls;
 mod inner;
 mod message;
 mod shapes;
-mod spaced;
+pub(crate) mod spaced;
 mod step;
 mod summary;
 

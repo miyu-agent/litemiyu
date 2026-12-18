@@ -40,5 +40,9 @@ lm2-macmem.workspace = true
 [build-dependencies]
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 
+# 设置门面的单元测试（`src/remote/tests/`）用的本机假供应商（2026-12-03 帮手十一，同 `lm2` 的端到端测试）。不进程序。
+[dev-dependencies]
+lm2-testkit.workspace = true
+
 [lints]
 workspace = true

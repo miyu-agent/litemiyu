@@ -142,13 +142,7 @@ impl Transcript {
 
     /// 底栏照一个引用写：`供应商/模型` 的分开写，别的（旧会话里记的 `@池` 这类，LM-8 起认不出）照写。
     fn show_reference(&mut self, reference: &str) {
-        let shown = match reference.split_once('/') {
-            Some((endpoint, model)) if !reference.starts_with('@') => {
-                (model.to_string(), endpoint.to_string())
-            }
-            _ => (reference.to_string(), String::new()),
-        };
-        self.model = Some(shown);
+        self.model = Some(shown_reference(reference));
     }
 
     /// 接下来那个模型真用的思考强度；什么都不发的是 `None`（底栏，`/effort`）。
@@ -170,5 +164,15 @@ impl Transcript {
             }
             _ => self.model.clone(),
         }
+    }
+}
+
+/// 一个引用照底栏写成（模型、端点）：`供应商/模型` 的分开写，别的（旧会话里记的 `@池` 这类，LM-8 起认不出）照写、端点空着。
+pub(crate) fn shown_reference(reference: &str) -> (String, String) {
+    match reference.split_once('/') {
+        Some((endpoint, model)) if !reference.starts_with('@') => {
+            (model.to_string(), endpoint.to_string())
+        }
+        _ => (reference.to_string(), String::new()),
     }
 }

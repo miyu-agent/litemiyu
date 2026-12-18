@@ -14,6 +14,8 @@ use lm2_core::store::{self, Log, OpenError};
 mod agents;
 mod earlier;
 mod flight;
+#[cfg(any(target_os = "android", test))]
+pub(crate) use earlier::earlier;
 
 use super::live::{Live, Unopened};
 use super::meter::Tally;

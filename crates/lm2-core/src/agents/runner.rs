@@ -11,24 +11,42 @@ use crate::mpsc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{Duty, NotSpawned, Order, Parent, Prepared, Spawn, Spawned, Upstream, prepare};
-use crate::jobs::AgentLink;
+use super::{Duty, Parent, Upstream};
 use crate::store::{Log, Session};
 use crate::turn::{self, Cancel, Carried, Conn, Limits};
 
 /// 子会话线程的栈：发请求、跑工具都在它上面（同全屏界面的会话线程）。
 const STACK: usize = 512 * 1024;
 
-/// 照一个会话派子代理、跑在这个进程里的线程上（[`Spawn`]）。
+/// 照一个会话派子代理、跑在这个进程里的线程上（[`Spawn`](super::Spawn)，`runner/spawn.rs`）。
 pub struct Spawner {
     parent: Parent,
+    /// 看着它派的子代理跑的那一头（只在 Android 上，[`Watch`]）。
+    #[cfg(target_os = "android")]
+    watch: Option<Arc<dyn Watch>>,
 }
 
 impl Spawner {
     pub fn new(parent: Parent) -> Spawner {
-        Spawner { parent }
+        Spawner {
+            parent,
+            #[cfg(target_os = "android")]
+            watch: None,
+        }
     }
 }
+
+// 看着子代理跑的那一头（只在 Android 上；挪进 `runner/watch.rs`，2026-12-05 帮手七十八：主线 TS-1、TS-2 以后这个文件过了 500 行）。
+#[cfg(target_os = "android")]
+mod watch;
+#[cfg(target_os = "android")]
+pub use watch::{Kid, Watch};
+
+// 人往子代理说话、打断它这一轮（只在 Android 上，`runner/control.rs`，帮手一百二十）。
+#[cfg(target_os = "android")]
+pub mod control;
+// 派一个（`impl Spawn`，2026-12-15 挪进 `runner/spawn.rs`：主线 CT-1a、CT-4c 以后加上 Android 的几处这个文件过了 500 行）。
+mod spawn;
 
 /// 交给子会话线程的。
 enum Msg {
@@ -47,6 +65,8 @@ struct Kin {
     cwd: std::path::PathBuf,
     id: String,
     parent: String,
+    #[cfg(target_os = "android")]
+    watch: Option<Arc<dyn Watch>>,
 }
 
 /// 醒着（它开着的日志）、歇下了（叫起来要的）、叫不起来了。
@@ -78,6 +98,9 @@ struct Handle {
     kin: Arc<Kin>,
     /// 它定的下一次醒来（CT-4c，[`super::wakeup`]）：醒着的那条线程开的时候备好，停它时当场取消。
     timer: Arc<Mutex<Option<Arc<super::wakeup::Timer>>>>,
+    /// 人说的（`control.rs`）落在日志的第几行，还没被哪一次请求带上（只在 Android 上）。
+    #[cfg(target_os = "android")]
+    heard: Arc<Mutex<Vec<u64>>>,
 }
 
 /// 子会话的那条线程（TS-2）：句柄（歇下时它自己放手，退出时栈就拆掉；没歇下的还在）、它收完尾（[`run`] 交回，会话、日志、
@@ -156,7 +179,7 @@ impl Handle {
                 *life = Life::Awake(log);
                 told
             }
-            Life::Asleep(resting) => match self.wake(*resting, &line) {
+            Life::Asleep(resting) => match self.wake(*resting, &line, &self.told) {
                 Some(log) => {
                     *life = Life::Awake(log);
                     true
@@ -167,8 +190,9 @@ impl Handle {
         }
     }
 
-    /// 叫起歇下的（拿着 `life` 的锁）：等那条线程收完尾、照日志重开、写进留言 `line`，起新的线程。交回它开着的日志。
-    fn wake(&self, resting: Resting, line: &[u8]) -> Option<Arc<Log>> {
+    /// 叫起歇下的（拿着 `life` 的锁）：等那条线程收完尾、照日志重开、写进留言 `line`（行号记进 `into`：父会话的留言、人说的），起新的
+    /// 线程。交回它开着的日志。
+    fn wake(&self, resting: Resting, line: &[u8], into: &Mutex<Vec<u64>>) -> Option<Arc<Log>> {
         if let Some(old) = locked(&self.thread).take() {
             old.wait();
         }
@@ -184,8 +208,11 @@ impl Handle {
         super::as_kid(&mut conn, &session.meta);
         conn.carry_on(resting.carried);
         let at = session.log().append(line).ok()?;
-        locked(&self.told).push(at as u64 + 1);
-        self.pulse.told(at as u64 + 1);
+        locked(into).push(at as u64 + 1);
+        // 没读几条（XM-1）只算父会话的留言；人说的（只在 Android 上，`control.rs`）不算，同终端。
+        if std::ptr::eq(into, &*self.told) {
+            self.pulse.told(at as u64 + 1);
+        }
         let log = Arc::clone(session.log());
         let (tx, rx) = mpsc::channel();
         *locked(&self.tx) = tx;
@@ -206,77 +233,6 @@ impl Handle {
         crate::store::peek(&self.kin.paths.data, &self.kin.id)
             .ok()
             .map(Arc::new)
-    }
-}
-
-impl Spawn for Spawner {
-    fn spawn(&self, order: &Order<'_>, call: &str) -> Result<Spawned, NotSpawned> {
-        let prepared = prepare(&self.parent, order, call)?;
-        let session_id = prepared.session.meta.id.clone();
-        let job = prepared.job.clone();
-        let (tx, rx) = mpsc::channel();
-        let handle = Handle {
-            tx: Arc::new(Mutex::new(tx)),
-            cancel: Arc::default(),
-            stopped: Arc::new(AtomicBool::new(false)),
-            thread: Arc::default(),
-            told: Arc::default(),
-            pulse: Arc::default(),
-            life: Arc::new(Mutex::new(Life::Awake(Arc::clone(prepared.session.log())))),
-            timer: Arc::default(),
-            kin: Arc::new(Kin {
-                paths: self.parent.paths.clone(),
-                model: prepared.model.clone(),
-                upstream: Upstream {
-                    jobs: Arc::clone(&self.parent.jobs),
-                    job: job.clone(),
-                },
-                steps: prepared.steps,
-                cwd: prepared.cwd.clone(),
-                id: session_id.clone(),
-                parent: self.parent.session.clone(),
-            }),
-        };
-        let (stopper, teller, looker) = (handle.clone(), handle.clone(), handle.clone());
-        self.parent.jobs.add_agent(
-            &job,
-            order.description,
-            call,
-            AgentLink {
-                session: session_id.clone(),
-                log: Box::new(move || looker.log()),
-                stop: Box::new(move || stopper.stop()),
-                tell: Box::new(move |text| teller.tell(text)),
-                pulse: Arc::clone(&handle.pulse),
-            },
-        );
-        let Prepared {
-            session,
-            conn,
-            first,
-            text,
-            ..
-        } = prepared;
-        handle.pulse.told(first);
-        let runner = handle.clone();
-        let thread = Thread::spawn(move || {
-            run(
-                runner,
-                (session, conn),
-                (Some(first), Duty::default(), text),
-                &rx,
-            );
-        })
-        .map_err(|_| NotSpawned::Failed)?;
-        *locked(&handle.thread) = Some(thread);
-        Ok(Spawned {
-            job,
-            session: session_id,
-        })
-    }
-
-    fn forked(&self) -> bool {
-        self.parent.forked
     }
 }
 
@@ -313,7 +269,14 @@ fn run(
     {
         let woke = Arc::clone(&woke);
         let tx = locked(&handle.tx).clone();
+        // 它的任务表落盘的也告诉看着的那一头（只在 Android 上：父会话的列表连孙辈一起报）。
+        #[cfg(target_os = "android")]
+        let (watch, me) = (kin.watch.clone(), kin.upstream.job.clone());
         jobs.on_notice(Arc::new(move |n| {
+            #[cfg(target_os = "android")]
+            if let Some(w) = &watch {
+                w.noticed(&me, &n);
+            }
             if n.wakes {
                 locked(&woke).push(n.seq);
             }
@@ -327,7 +290,10 @@ fn run(
         let _ = knock.send(Msg::Wake);
     }));
     if let Some(parent) = Parent::of(&session, &kin.paths, &kin.model, &kin.cwd) {
-        session.set_agents(Arc::new(Spawner::new(parent)));
+        let spawner = Spawner::new(parent);
+        #[cfg(target_os = "android")]
+        let spawner = spawner.watched_as(kin.watch.as_ref());
+        session.set_agents(Arc::new(spawner));
     }
     // 给父会话留言（`send_message` 写 `parent`，阶段 3 P1）。
     let desk = crate::peers::desk::Desk::logged(
@@ -376,6 +342,8 @@ fn run(
             duty.from_parent();
             due.extend(told);
         }
+        #[cfg(target_os = "android")]
+        control::heard(&handle, &mut due, &mut duty);
         if due.is_empty() {
             // 压着的那一份（CT-21 甲法）：在跑的都没了、也没有叫醒它的（结束时不叫醒的命令），补交最后那一轮的回答。
             if duty.held()
@@ -389,6 +357,8 @@ fn run(
                 let mut life = locked(&handle.life);
                 let quiet =
                     locked(&handle.told).is_empty() && !handle.stopped.load(Ordering::SeqCst);
+                #[cfg(target_os = "android")]
+                let quiet = quiet && control::quiet(&handle);
                 match inbox.try_recv() {
                     Err(mpsc::TryRecvError::Empty) if quiet => {
                         *life = Life::Asleep(Box::new(Resting {
@@ -421,6 +391,18 @@ fn run(
         }
         duty.started();
         session.mark_busy(true);
+        #[cfg(target_os = "android")]
+        let log = Arc::clone(session.log());
+        #[cfg(target_os = "android")]
+        let kid = Kid {
+            job: &kin.upstream.job,
+            session: &kin.id,
+            log: &log,
+            cwd: &kin.cwd,
+            jobs: &jobs,
+        };
+        #[cfg(target_os = "android")]
+        watch::began(kin.watch.as_ref(), &kid);
         let limits = Limits {
             max_steps: Some(kin.steps),
             timeout: None,
@@ -435,6 +417,8 @@ fn run(
             &mut |e| {
                 // 父会话的 `jobs` 照它写这一刻在做什么（XM-1）。
                 handle.pulse.event(&e);
+                #[cfg(target_os = "android")]
+                watch::event(kin.watch.as_ref(), &kid, &e);
                 match e {
                     turn::Event::Replied { reply, .. } => duty.replied(&reply.text),
                     turn::Event::Request { seen, .. } => {
@@ -444,11 +428,15 @@ fn run(
                             duty.from_parent();
                         }
                         told.retain(|&s| s > seen);
+                        #[cfg(target_os = "android")]
+                        control::carried(&handle, seen, &mut duty);
                     }
                     _ => {}
                 }
             },
         );
+        #[cfg(target_os = "android")]
+        control::ended(&handle, &duty, &kid);
         *locked(&handle.cancel) = None;
         handle.pulse.ended();
         session.mark_busy(false);

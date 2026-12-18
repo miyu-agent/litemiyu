@@ -92,7 +92,7 @@ pub(super) fn empty() -> Meter {
 }
 
 /// 子代理的账加进界面的累计：主请求的四项照它的 `main`，别的（辅助请求）算进 `aux`（同 `transcript.total` 的口径）。
-pub(super) fn add_usage(total: &mut Usage, meter: &Meter) {
+pub(crate) fn add_usage(total: &mut Usage, meter: &Meter) {
     let main = &meter.main;
     total.uncached += main.uncached;
     total.cache_read += main.cache_read;

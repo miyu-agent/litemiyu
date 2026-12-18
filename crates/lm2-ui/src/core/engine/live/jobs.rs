@@ -89,18 +89,35 @@ impl Ctx {
         let Some(jobs) = self.jobs.as_ref() else {
             return 0;
         };
-        // 报了 `scheduled`、还定着下一次醒来的子代理（CT-4c）同在跑的一起停，定时一起取消。
-        let stopped = jobs
-            .running_ids()
-            .into_iter()
-            .chain(jobs.scheduled_ids())
-            .collect::<Vec<_>>()
-            .iter()
-            .filter(|job| jobs.stop(job, false).is_ok())
-            .count();
+        let stopped = stop_running(jobs, |_| (), |()| ());
         self.shared().wakers.clear();
         stopped
     }
+}
+
+/// 全停里停任务的那一段（ST-1）：这张表里还在跑的后台命令、子代理（连定着下一次醒来的，CT-4c）一条条照后台面板里按 `x` 那样停（[`Jobs::stop`]，人停的）。
+/// 每一条停以前交给 `before` 看一眼，停成了的把看到的交给 `stopped`；交回停了几条。终端 `/stop`（[`Ctx::stop_jobs`]，两个都是
+/// 空的，编出来同主线原来那一段）和 Android 上 ACP 的「全部停下」（`lm2` 的 `cli/acp/session/jobs.rs`，照 `before` 分后台命令、
+/// 子代理各停了几条，AD-47）共用这一段。
+pub(crate) fn stop_running<T>(
+    jobs: &Jobs,
+    mut before: impl FnMut(&str) -> T,
+    mut stopped: impl FnMut(T),
+) -> usize {
+    // 报了 `scheduled`、还定着下一次醒来的子代理（CT-4c）同在跑的一起停，定时一起取消。
+    let ids: Vec<String> = (jobs.running_ids().into_iter())
+        .chain(jobs.scheduled_ids())
+        .collect();
+    ids.iter()
+        .filter(|job| {
+            let seen = before(job);
+            let ok = jobs.stop(job, false).is_ok();
+            if ok {
+                stopped(seen);
+            }
+            ok
+        })
+        .count()
 }
 
 /// 这一轮从哪一句开：最早那句还没被听到的话、还没被带上的回报。

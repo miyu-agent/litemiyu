@@ -13,7 +13,7 @@ mod climb;
 mod clock;
 mod compaction;
 mod entry;
-mod failure;
+pub(crate) mod failure;
 pub use failure::RetryAfter;
 mod fresh;
 pub mod inner;
@@ -40,6 +40,16 @@ mod undo;
 mod waited;
 mod words;
 pub use words::undo_counts;
+// 收尾行的字、数怎么来的：Android 上 ACP 报这一轮的用量明细照同一份（`remote/usage.rs`）。
+#[cfg(any(target_os = "android", test))]
+pub(crate) use {
+    clock::Clock,
+    model::shown_reference,
+    speed::Speed,
+    stuck::stuck,
+    waited::Waited,
+    words::{done_text, turn_usage},
+};
 
 #[cfg(test)]
 mod tests;

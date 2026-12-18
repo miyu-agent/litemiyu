@@ -33,6 +33,8 @@ mod sink;
 mod spawned;
 #[cfg(test)]
 mod tests;
+#[cfg(any(target_os = "android", test))]
+mod told;
 
 use crate::mpsc;
 use std::path::{Path, PathBuf};
@@ -43,6 +45,8 @@ use crate::store::Log;
 /// 子代理的回报那一块（测试用：经命令等到的和原生交给模型的是同一块，CT-1c）。
 #[cfg(test)]
 pub(crate) use agents::block as agent_block;
+#[cfg(any(target_os = "android", test))]
+pub use agents::doing;
 pub use agents::{AgentLink, Peek, Report, latest, peek, used};
 #[cfg(feature = "migrate")]
 pub(crate) use agents::{message_line, report_line};

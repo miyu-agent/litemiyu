@@ -102,6 +102,12 @@ impl Human {
             .extend(said.into_iter().map(|(k, v)| (format!("{prefix}{k}"), v)));
     }
 
+    /// 这一种语言（Android 上核心给人看的提示照它写，`acp/live.rs`）。
+    #[cfg(target_os = "android")]
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
     /// 结果那一句：照说法换出字（管着的数是 1 的先找单数的写法），超长的截掉；表里没有的没有。
     pub fn summary(&self, said: &Said) -> Option<String> {
         let fields: Vec<(&str, &str)> = said.fields.iter().map(|(k, v)| (*k, v.as_str())).collect();

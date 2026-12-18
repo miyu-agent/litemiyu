@@ -29,7 +29,7 @@ pub(super) fn fail(class: &'static str, detail: impl Into<String>) -> Failure {
     }
 }
 
-mod backoff;
+pub(super) mod backoff;
 use backoff::{BUDGET, backoff, limit, second};
 
 /// 供应商说要等的，最多等多久（同旧程序 `WAIT_LIMIT_MS`）：更久的不等，以出错收。

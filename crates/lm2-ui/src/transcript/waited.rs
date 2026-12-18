@@ -35,7 +35,7 @@ impl Waited {
     }
 
     /// 这一次调用开始等人。
-    fn start(&mut self, call_id: &str, now: Instant) {
+    pub(crate) fn start(&mut self, call_id: &str, now: Instant) {
         self.open.insert(call_id.to_string());
         self.since.get_or_insert(now);
     }

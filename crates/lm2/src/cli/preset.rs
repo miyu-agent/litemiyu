@@ -71,3 +71,23 @@ pub fn pin_default(
     session.meta.preset = chosen;
     session.save_meta()
 }
+
+/// 编辑器指定了预设的新会话（`_meta.litemiyu.preset`，只在 Android 上，2026-12-07 帮手一百一十四；同终端 `/new <名字>`）照它，
+/// 不看默认预设（同 [`pin_default`] 的写法：全部功能的不写）。帮手一百二十一：电脑上不编，`session/new` 那条路同主线原文。
+///
+/// # Errors
+///
+/// `meta.json` 写不进去。
+#[cfg(target_os = "android")]
+pub fn pin_chosen(
+    conn: &mut lm2_core::turn::Conn,
+    session: &mut lm2_core::store::Session,
+    chosen: lm2_core::presets::Chosen,
+) -> std::io::Result<()> {
+    if chosen == lm2_core::presets::Chosen::Full {
+        return Ok(());
+    }
+    conn.set_preset(chosen.clone());
+    session.meta.preset = chosen;
+    session.save_meta()
+}

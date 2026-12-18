@@ -360,9 +360,13 @@ fn record(
 
 mod asked;
 mod brief;
+#[cfg(any(target_os = "android", test))]
+mod doing;
 mod running;
 pub(super) use asked::scheduled;
 pub use brief::{latest, used};
+#[cfg(any(target_os = "android", test))]
+pub use doing::doing;
 
 /// 子代理这会儿的样子（同旧程序 `peek.rs`）：最近的回答、是不是这一轮说的、这一轮完没完。它这一步在调哪几件工具改由
 /// [`super::Pulse`] 记（XM-1）。

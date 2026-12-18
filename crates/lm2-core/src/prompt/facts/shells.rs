@@ -63,6 +63,22 @@ fn line_kind(one: &str) -> Option<Line> {
     .find_map(|(head, kind)| one.starts_with(head).then_some(kind))
 }
 
+/// 本机那一行（`kind` 是 [`Line::Machine`]）后面紧跟着 Android 那一段的（[`super::super::machine_tail`]）接上，算在这一块里。
+#[cfg(any(target_os = "android", test))]
+fn with_tail<'a>(
+    kind: Line,
+    mut text: String,
+    lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>,
+) -> String {
+    if kind == Line::Machine
+        && let Some(tail) = lines.next_if(|l| super::super::machine_tail(l.trim_end_matches('\n')))
+    {
+        text.push('\n');
+        text.push_str(tail.trim_end_matches('\n'));
+    }
+    text
+}
+
 /// 一句话前面带的那几块照外壳认出来，照先后（[`super::facts`] 写的样子）。以前带的项目说明（[`old_docs`]）整块跳过。
 pub(super) fn blocks(context: &str) -> Vec<Block> {
     let mut out = Vec::new();
@@ -70,7 +86,11 @@ pub(super) fn blocks(context: &str) -> Vec<Block> {
     while let Some(line) = lines.next() {
         let one = line.trim_end_matches('\n');
         if let Some(kind) = line_kind(one) {
-            out.push(Block::Line(kind, one.to_owned()));
+            let text = one.to_owned();
+            // 本机那一行后面另起一行接着的那一段（Android 的程序，AD-18）算在这一块里；电脑上的程序没有这一段，不编（AD-106）。
+            #[cfg(any(target_os = "android", test))]
+            let text = with_tail(kind, text, &mut lines);
+            out.push(Block::Line(kind, text));
         } else if line.starts_with(old_docs::OPEN_PREFIX) {
             take_until(&mut lines, old_docs::CLOSE, &mut String::new());
         } else if line.starts_with(memory::HEAD) {

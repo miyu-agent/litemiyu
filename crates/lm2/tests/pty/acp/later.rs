@@ -70,6 +70,8 @@ fn context_use_is_reported_when_the_window_is_known() {
         usage["used"].as_u64().is_some_and(|used| used > 0),
         "{usage}"
     );
+    // 用量明细（`_meta.litemiyu.turn`、`session`，约定「用量明细」）只在 Android 的程序里带：电脑上的一个字节不多。
+    assert!(usage.get("_meta").is_none(), "{usage}");
     assert_eq!(editor.close(), Some(0));
 }
 

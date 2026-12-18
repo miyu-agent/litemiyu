@@ -61,3 +61,13 @@ pub(super) fn limit(class: &str) -> u32 {
         _ => RETRY_LIMIT,
     }
 }
+
+/// 第 `attempt` 次重试以前等多久（毫秒，同 `request.rs` 的 `retrying_by`）：供应商说了要等多久的照它，没说的照退避表；表里没有的是 0。只给 Android
+/// 的 ACP 报重试的进度用（`lm2` 的 `cli/acp/live.rs`，2026-12-04 帮手四十）。
+#[cfg(any(target_os = "android", test))]
+pub fn wait_ms(failure: &super::Failure, attempt: u32) -> u64 {
+    failure.wait_ms.unwrap_or_else(|| {
+        backoff(failure.class, attempt, second())
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+    })
+}

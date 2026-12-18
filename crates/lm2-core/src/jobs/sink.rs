@@ -212,6 +212,9 @@ pub(crate) fn watcher(group: u32) -> Option<Child> {
 /// 杀掉 `group` 这个进程组。组里已经没有进程的不碍事。
 pub(crate) fn kill_pgid(group: u32) {
     use rustix::process::{Pid, Signal, kill_process_group};
+    // Android 上先杀组长底下另开了会话的子孙（`tree.rs`，AD-55）。
+    #[cfg(target_os = "android")]
+    super::told::tree::kill_below(group);
     if let Some(pid) = i32::try_from(group).ok().and_then(Pid::from_raw) {
         let _ = kill_process_group(pid, Signal::KILL);
     }

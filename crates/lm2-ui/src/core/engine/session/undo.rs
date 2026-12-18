@@ -296,71 +296,75 @@ impl Owner {
         }
     }
 
-    /// 这一次运行以前、还没撤的最近一轮（重开的会话里 `/undo`）：从这一次最早的那一轮（没有的照日志末尾）往前一行行读，
-    /// 认出它的收尾那一条和开它的那句话（同 `replay.rs` 认一轮的办法；清空、手动压缩单开的那一轮照它那一条标记认）；撤过、没恢复
-    /// 的（后面有它的 `revert`、没有它的 `unrevert`）跳过。不留整段日志。
+    /// 这一次运行以前、还没撤的最近一轮（重开的会话里 `/undo`）：从这一次最早的那一轮（没有的照日志末尾）往前认（[`earlier_in`]）。
     pub(super) fn earlier(&self) -> Option<Ran> {
         let log = self.session.log();
-        let mut at = self.turns.first().map_or(log.len(), |t| t.from);
-        let mut undone: Vec<u64> = Vec::new();
-        let mut restored: Vec<u64> = Vec::new();
-        let mut line = Vec::new();
-        let mut note = |rec: &Record, undone: &mut Vec<u64>| match rec.kind {
-            Kind::Unrevert => restored.extend(rec.turn.iter().chain(&rec.turns)),
-            Kind::Revert => {
-                for &t in rec.turn.iter().chain(&rec.turns) {
-                    match restored.iter().position(|&r| r == t) {
-                        Some(k) => drop(restored.swap_remove(k)),
-                        None => undone.push(t),
-                    }
+        let at = self.turns.first().map_or(log.len(), |t| t.from);
+        let (id, from, to) = earlier_in(log, at)?;
+        Some(Ran {
+            id,
+            from,
+            to,
+            holes: Vec::new(),
+            known: false,
+            reverted: false,
+        })
+    }
+}
+
+/// 日志第 `at` 行以前、还没撤的最近一轮的编号、从哪一行到哪一行（半开）：往前一行行读，认出它的收尾那一条和开它的那句话（同
+/// `replay.rs` 认一轮的办法；清空、手动压缩单开的那一轮照它那一条标记认）；撤过、没恢复的（后面有它的 `revert`、没有它的
+/// `unrevert`）跳过。不留整段日志。手机上经 ACP 撤回（`remote::undo`，2026-12-03 帮手三十六）也照它认。
+pub(crate) fn earlier_in(log: &lm2_core::store::Log, mut at: usize) -> Option<(u64, usize, usize)> {
+    let mut undone: Vec<u64> = Vec::new();
+    let mut restored: Vec<u64> = Vec::new();
+    let mut line = Vec::new();
+    let mut note = |rec: &Record, undone: &mut Vec<u64>| match rec.kind {
+        Kind::Unrevert => restored.extend(rec.turn.iter().chain(&rec.turns)),
+        Kind::Revert => {
+            for &t in rec.turn.iter().chain(&rec.turns) {
+                match restored.iter().position(|&r| r == t) {
+                    Some(k) => drop(restored.swap_remove(k)),
+                    None => undone.push(t),
                 }
-            }
-            _ => {}
-        };
-        while at > 0 {
-            // 往前找一轮的收尾那一条。
-            let mut end = None;
-            while at > 0 && end.is_none() {
-                at -= 1;
-                log.read(at, &mut line).ok()?;
-                let rec = Record::parse(&line, true).ok()?;
-                note(&rec, &mut undone);
-                if rec.kind == Kind::End {
-                    end = Some(at);
-                }
-            }
-            let end = end?;
-            // 再往前到上一轮的收尾为止，最早那一句你说的话（或者清空、压缩那一条）开了这一轮。
-            let mut first = None;
-            while at > 0 {
-                log.read(at - 1, &mut line).ok()?;
-                let rec = Record::parse(&line, true).ok()?;
-                note(&rec, &mut undone);
-                match rec.kind {
-                    Kind::End => break,
-                    Kind::User => first = Some(at - 1),
-                    Kind::Compact if first.is_none() && rec.trigger != "auto" => {
-                        first = Some(at - 1)
-                    }
-                    _ => {}
-                }
-                at -= 1;
-            }
-            let from = first?;
-            let id = from as u64 + 1;
-            if !undone.contains(&id) {
-                return Some(Ran {
-                    id,
-                    from,
-                    to: end + 1,
-                    holes: Vec::new(),
-                    known: false,
-                    reverted: false,
-                });
             }
         }
-        None
+        _ => {}
+    };
+    while at > 0 {
+        // 往前找一轮的收尾那一条。
+        let mut end = None;
+        while at > 0 && end.is_none() {
+            at -= 1;
+            log.read(at, &mut line).ok()?;
+            let rec = Record::parse(&line, true).ok()?;
+            note(&rec, &mut undone);
+            if rec.kind == Kind::End {
+                end = Some(at);
+            }
+        }
+        let end = end?;
+        // 再往前到上一轮的收尾为止，最早那一句你说的话（或者清空、压缩那一条）开了这一轮。
+        let mut first = None;
+        while at > 0 {
+            log.read(at - 1, &mut line).ok()?;
+            let rec = Record::parse(&line, true).ok()?;
+            note(&rec, &mut undone);
+            match rec.kind {
+                Kind::End => break,
+                Kind::User => first = Some(at - 1),
+                Kind::Compact if first.is_none() && rec.trigger != "auto" => first = Some(at - 1),
+                _ => {}
+            }
+            at -= 1;
+        }
+        let from = first?;
+        let id = from as u64 + 1;
+        if !undone.contains(&id) {
+            return Some((id, from, end + 1));
+        }
     }
+    None
 }
 
 /// 撤的那几段开头的那几句你说的话（头一条回答以前的；撤一轮中途的话时是那一句和同一次请求带上的几句），连同附的图、收成块的
@@ -406,7 +410,7 @@ fn opens_turn(session: &Session, line: usize) -> bool {
 }
 
 /// 打开旧会话时还能恢复的几次撤回：日志末尾连着的几条 `revert`（中间只隔着退回排队话的），减去后来恢复了的，照先后。
-pub(super) fn trailing(session: &Session) -> Vec<(u64, Vec<(usize, usize)>)> {
+pub(crate) fn trailing(session: &Session) -> Vec<(u64, Vec<(usize, usize)>)> {
     let log = session.log();
     let mut buf = Vec::new();
     let mut restored: Vec<u64> = Vec::new();

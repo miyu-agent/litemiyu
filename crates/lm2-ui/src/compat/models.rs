@@ -422,11 +422,16 @@ pub mod catalog {
     }
 }
 
+#[path = "models_until.rs"]
+mod until;
+
 /// 取模型目录。
 pub mod refresh {
     use std::path::Path;
 
     use super::catalog::Loaded;
+    // 能取消、不留正文的那一种（ACP 的设置扩展用，挪到旁边的文件：这个文件过了 500 行）。
+    pub use super::until::fetch_until;
 
     /// 目录最大多少字节（同 `lm2_core::catalog::LIMIT`）。
     pub const LIMIT: usize = lm2_core::catalog::LIMIT as usize;
@@ -466,32 +471,12 @@ pub mod refresh {
         want: &lm2_core::catalog::Want,
         how: lm2_core::catalog::How,
     ) -> Result<Option<Loaded>, Unfetched> {
-        use lm2_core::catalog::{Fetched, Unfetched as Core};
-        let root = cache.parent().unwrap_or(cache);
-        match lm2_core::catalog::fetch_with(
-            root,
+        fetch_until(
+            cache,
             url,
             want,
-            how,
-            true,
+            (how, true),
             &lm2_core::turn::Cancel::new(),
-        ) {
-            Ok(got) if got.fetched == Some(Fetched::NotModified) => Ok(None),
-            Ok(got) => Ok(Some(Loaded {
-                cache: root.to_path_buf(),
-                held: got.held,
-                extra: got.extra,
-            })),
-            Err(Core::Connect(why)) => Err(Unfetched::Connect(why)),
-            Err(Core::Timeout) => Err(Unfetched::Timeout),
-            Err(Core::Status(status)) => Err(Unfetched::Status(status)),
-            Err(Core::TooLarge) => Err(Unfetched::TooLarge),
-            Err(Core::Cut) => Err(Unfetched::Cut),
-            Err(Core::NotCatalog(why)) => Err(Unfetched::NotCatalog(why)),
-            Err(Core::Write(why)) => Err(Unfetched::Write(why)),
-            Err(error @ (Core::Cancelled | Core::Other(_))) => {
-                Err(Unfetched::Other(error.to_string()))
-            }
-        }
+        )
     }
 }

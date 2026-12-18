@@ -162,6 +162,11 @@ mod view_tests;
 #[cfg(test)]
 #[path = "native_tests.rs"]
 mod native_tests;
+
+// 手机上那一句跟着 Linux 环境换（AD-53）。工具说明里不写是哪种 shell（主线 CT-7c），原来照环境换 shell 名字的那一段不要了。
+#[cfg(test)]
+#[path = "linux_tests.rs"]
+mod linux_tests;
 #[cfg(test)]
 #[path = "profile_tests.rs"]
 mod profile_tests;

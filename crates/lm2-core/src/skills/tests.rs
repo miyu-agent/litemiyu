@@ -157,3 +157,44 @@ fn a_skill_left_in_the_cache_by_an_older_version_is_not_listed() {
     assert_eq!(on[1].head.description, "Installed copy.");
     assert!(skipped.is_empty(), "{skipped:?}");
 }
+
+/// Android 上缓存目录里别的文件夹照旧认（帮手一百三十二）：应用把随应用带的技能装在那里，列出来算自带的；人放了同名的以人的为准。
+#[test]
+fn on_android_the_skills_the_app_puts_in_the_cache_are_listed() {
+    let root = Root::new("app");
+    let paths = root.paths();
+    write_shipped(&paths).unwrap();
+    for name in ["linux-setup", "web"] {
+        let dir = shipped_dir(&paths).join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE), head(name, "From the app 📱.")).unwrap();
+    }
+    let names = |cached_all: bool| -> (Vec<(String, bool)>, usize) {
+        let (found, skipped) = found(&paths, cached_all);
+        let names = found.iter().map(|s| (s.head.name.clone(), s.shipped));
+        (names.collect(), skipped.len())
+    };
+    let shipped = |name: &str| (name.to_owned(), true);
+    let listed = vec![
+        shipped("linux-setup"),
+        shipped("skill-creator"),
+        shipped("web"),
+    ];
+    assert_eq!(names(true), (listed, 0));
+    assert_eq!(
+        names(false),
+        (vec![shipped("skill-creator")], 0),
+        "别处不认"
+    );
+    root.skill("web", &head("web", "My own copy."));
+    let mine = vec![
+        shipped("linux-setup"),
+        shipped("skill-creator"),
+        ("web".to_owned(), false),
+    ];
+    assert_eq!(
+        names(true),
+        (mine, 1),
+        "应用带的那一份报「已忽略」，同 WS-2b 以前"
+    );
+}

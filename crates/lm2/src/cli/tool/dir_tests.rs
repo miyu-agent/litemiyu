@@ -170,3 +170,33 @@ When two commands share a name, a built-in command comes first, then these direc
         )
     );
 }
+
+/// Android 的那一份（AD-113）：第一句照 Android 的认法（有执行位的，或者开头是 `#!` 的），`tool <名>` 那一句后面接解释器的
+/// 那一句；其余同电脑上。
+#[test]
+fn on_android_the_contract_follows_how_android_counts_and_runs_a_tool() {
+    let dirs = Dirs {
+        project: PathBuf::from("/storage/emulated/0/LiteMiyu/我的 项目😀/.litemiyu/tools"),
+        global: PathBuf::from("/data/user/0/io.github.miyu_agent.litemiyu/files/config/tools"),
+        bundled: Some(PathBuf::from(
+            "/data/user/0/io.github.miyu_agent.litemiyu/cache/bundled",
+        )),
+        extra: Vec::new(),
+        on: vec!["web".to_owned()],
+    };
+    let text = contract_android(Some(&dirs));
+    assert_eq!(
+        text,
+        "
+Tool files: a regular file that has an execute permission bit or starts with #! in one of these directories is a command named after the file.
+  /storage/emulated/0/LiteMiyu/我的 项目😀/.litemiyu/tools (this project)
+  the absolute paths in LITEMIYU_TOOL_PATH, separated by colons (empty for this session)
+  /data/user/0/io.github.miyu_agent.litemiyu/files/config/tools (all projects)
+When two commands share a name, a built-in command comes first, then these directories in the order listed.
+\"$LITEMIYU_BIN\" tool <name> <arguments> runs the file with the arguments unchanged, in the current directory, with this command's environment, standard input, standard output and standard error, and exits with the file's exit status.
+A file that starts with #! is read by the interpreter named on that line, found by name in PATH, with sh meaning the system sh; other text files are read by the system sh, and a binary file is executed directly.
+\"$LITEMIYU_BIN\" tool list shows the first non-empty line that <file> --help prints to standard output when it exits with status 0 within 3 seconds; it runs --help again after the file changes.
+"
+    );
+    assert!(!text.contains("/cache/bundled"), "{text}");
+}

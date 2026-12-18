@@ -19,7 +19,7 @@ use lm2_core::turn::{Cancel, Event, Failure, Outcome};
 use super::live::Ctx;
 use super::push;
 use crate::compat::event::Said;
-use crate::core::{Block, CallError, Compaction, EndReason, Push, ToolStatus, Usage};
+use crate::core::{Block, CallError, Compaction, Push, ToolStatus, Usage};
 
 /// 这一次请求里开着的一块是什么。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -193,11 +193,8 @@ impl Relay {
                 ));
                 let u = &reply.usage;
                 self.charge(u);
-                if u.output > 0 {
-                    self.push(Push::Speed {
-                        output: u.output,
-                        ms: ms.saturating_sub(first_ms.unwrap_or(0)),
-                    });
+                if let Some(speed) = speed_of(u, first_ms, ms) {
+                    self.push(speed);
                 }
                 self.push(Push::CallOk);
             }
@@ -333,13 +330,7 @@ impl Relay {
     fn charge(&self, u: &lm2_core::record::Usage) {
         self.ctx.shared().tally.add(u);
         self.ctx.report_meter();
-        self.push(Push::Usage(Usage {
-            uncached: u.input.saturating_sub(u.cache_read + u.cache_write),
-            cache_read: u.cache_read,
-            cache_write: u.cache_write,
-            output: u.output,
-            aux: 0,
-        }));
+        self.push(Push::Usage(usage_of(u)));
         self.bill(u);
     }
 
@@ -380,28 +371,10 @@ impl Relay {
 
     /// 一轮结束：`outcome` 是回合怎么停的；没跑到模型那一步（`!` 命令被打断）的是 `None`。
     pub fn end(&self, outcome: Option<&Outcome>) {
-        use lm2_core::turn::End;
-        let reason = match outcome.map(|o| (o.end, o.failure.as_ref())) {
-            Some((End::Completed, _)) => EndReason::Completed,
-            // 到线自动压缩没成的（`breaker.rs`）：压缩失败那一行说过了，不另写一行出错（同旧程序：摘要请求的错不算这一轮的错）。
-            Some((End::Failed, Some(f))) if f.class == lm2_core::turn::breaker::CLASS => {
-                EndReason::Error
-            }
-            Some((End::Failed, failure)) => {
-                let failure = failure.map_or_else(
-                    || CallError {
-                        class: "other".to_owned(),
-                        message: String::new(),
-                        status: None,
-                        retry_after_ms: None,
-                    },
-                    call_error,
-                );
-                self.push(Push::CallFailed(failure));
-                EndReason::Error
-            }
-            _ => EndReason::Interrupted,
-        };
+        let (failed, reason) = ended(outcome);
+        if let Some(failure) = failed {
+            self.push(Push::CallFailed(failure));
+        }
         self.push(Push::TurnEnded(reason));
         self.ctx.report_meter();
         // macOS 上一轮里拼请求、读回答放掉的，分配器留着不还、照旧算在 `phys_footprint` 里：一轮结束时让它还（同旧版 LM-46 在
@@ -425,7 +398,7 @@ pub(super) fn status(ok: bool, cancelled: bool, said: Option<&str>) -> ToolStatu
 }
 
 /// 回合的错写成界面的样子：原话以 `HTTP 状态码:` 打头的取出状态码。
-pub(super) fn call_error(failure: &Failure) -> CallError {
+pub(crate) fn call_error(failure: &Failure) -> CallError {
     let status = failure
         .detail
         .strip_prefix("HTTP ")
@@ -441,7 +414,7 @@ pub(super) fn call_error(failure: &Failure) -> CallError {
 }
 
 /// 工具给人看的那一句写成界面的说法：编号前面接 `software/basesystem/`，管着的数是 1 的再接 `/one`（`human.rs` 照它查）。
-fn human(said: &tools::Said) -> Said {
+pub(crate) fn human(said: &tools::Said) -> Said {
     let mut key = said_key(said.key);
     if said.one {
         key.push_str("/one");
@@ -466,16 +439,35 @@ pub(super) fn said_key(key: &str) -> String {
 }
 
 /// 辅助请求（摘要，旧程序 `model.called` 带 `purpose`）的用量：界面算进累计，不算上下文、缓存、速度（阶段 2 块四）。
-pub(super) fn aux_usage(u: &lm2_core::record::Usage) -> Push {
-    Push::AuxUsage(Usage {
+pub(crate) fn aux_usage(u: &lm2_core::record::Usage) -> Push {
+    Push::AuxUsage(usage_of(u))
+}
+
+/// 一次请求报的用量写成界面的四项（输入拆成没命中的、命中的、写进缓存的）。
+pub(crate) fn usage_of(u: &lm2_core::record::Usage) -> Usage {
+    Usage {
         uncached: u.input.saturating_sub(u.cache_read + u.cache_write),
         cache_read: u.cache_read,
         cache_write: u.cache_write,
         output: u.output,
         aux: 0,
+    }
+}
+
+/// 一次回答出字的速度（`Speed`）：出了字的才有，用时从出第一个字算到结束（`first_ms`、`ms`，同 `Event::Replied`）。
+pub(crate) fn speed_of(
+    u: &lm2_core::record::Usage,
+    first_ms: Option<u64>,
+    ms: u64,
+) -> Option<Push> {
+    (u.output > 0).then(|| Push::Speed {
+        output: u.output,
+        ms: ms.saturating_sub(first_ms.unwrap_or(0)),
     })
 }
 
+mod ended;
+pub(crate) use ended::ended;
 mod inner;
 pub(super) use inner::{inner_event, inner_push};
 
