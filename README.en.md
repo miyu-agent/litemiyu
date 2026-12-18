@@ -75,6 +75,7 @@ Ways to install:
 | macOS (Apple silicon), or Linux with Homebrew | `brew install miyu-agent/tap/litemiyu` |
 | Linux or macOS with Node.js installed | `npm install -g litemiyu` |
 | Debian, Ubuntu, Fedora, RHEL, openSUSE | Download the deb or rpm package from the [releases page](https://github.com/miyu-agent/litemiyu/releases/latest) |
+| Loongson (new-world Linux) | Run the install script above, or download the loongarch64 archive, deb or rpm package from the [releases page](https://github.com/miyu-agent/litemiyu/releases/latest) |
 | Android (Termux) | Run the install script above in Termux |
 | Other Linux distributions, macOS | Download the archive from the [releases page](https://github.com/miyu-agent/litemiyu/releases/latest), unpack it, and put `litemiyu` on your `PATH` |
 

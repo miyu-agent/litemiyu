@@ -8,21 +8,24 @@
 
 ## 选择安装方式
 
-LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件；压缩包里程序的旁边另有一个 `tools/` 文件夹，里面是和程序一起发布的联网工具 [`web`](tools.md#随程序安装的工具web)，程序照自己的位置找到它。压缩包一共五份（下表三份，另有 [Android](#androidtermux) 的两份），解压以后放进自己的目录就能用，不需要管理员权限：
+LiteMiyu 整个程序只有一个文件 `litemiyu`，不带其他资源文件；压缩包里程序的旁边另有一个 `tools/` 文件夹，里面是和程序一起发布的联网工具 [`web`](tools.md#随程序安装的工具web)，程序照自己的位置找到它。压缩包一共六份（下表四份，另有 [Android](#androidtermux) 的两份），解压以后放进自己的目录就能用，不需要管理员权限：
 
 | 系统 | 压缩包 | 说明 |
 |---|---|---|
 | Linux x86_64 | `litemiyu-<版本>-linux-x86_64.tar.gz` | 全静态链接，不依赖任何共享库，任何发行版都能运行 |
 | Linux aarch64 | `litemiyu-<版本>-linux-aarch64.tar.gz` | 同上，例如树莓派 4、5 的 64 位系统和 ARM 服务器 |
+| Linux loongarch64（龙芯） | `litemiyu-<版本>-linux-loongarch64.tar.gz` | 同上，只支持新世界的系统，要求 CPU 带 LSX 向量扩展（见下面的说明） |
 | macOS（Apple 芯片） | `litemiyu-<版本>-macos-aarch64.tar.gz` | 只链接系统自带的库 |
 
-Linux 的两份另外各有三种系统包。系统包里的程序和压缩包里的一字不差，安装在 `/usr/bin/litemiyu`，联网工具 `web` 在 `/usr/share/litemiyu/tools/web`，不依赖任何其他的包；安装、升级和卸载都交给系统的包管理器，需要管理员权限：
+龙芯的这一份只支持「新世界」的系统，也就是上游内核和新版发行版使用的接口（例如 Loongnix 25、Debian 的 loong64、Anolis OS 23、openEuler、deepin 23、AOSC OS、Arch Linux 的龙芯移植）；`uname -m` 显示 `loongarch64` 的系统才能运行，旧世界的系统（例如 Loongnix 20、UOS 早期的龙芯版）不能运行。程序使用 LSX 向量指令，龙芯 3A5000 及以后的处理器都带 LSX；不带 LSX 的小型处理器（例如 2K1000LA）不能运行，这一点是按照编译器的目标说明和龙芯的处理器资料判断的，没有在这类处理器上实测。
 
-| 系统包 | 适用的系统 | x86_64 的文件 | aarch64 的文件 |
-|---|---|---|---|
-| deb | Debian、Ubuntu | `litemiyu_<版本>-1_amd64.deb` | `litemiyu_<版本>-1_arm64.deb` |
-| rpm | Fedora、RHEL、openSUSE | `litemiyu-<版本>-1.x86_64.rpm` | `litemiyu-<版本>-1.aarch64.rpm` |
-| Arch 的包 | Arch Linux、Arch Linux ARM | `litemiyu-<pkgver>-1-x86_64.pkg.tar.zst` | `litemiyu-<pkgver>-1-aarch64.pkg.tar.zst` |
+Linux 的三份另外各有三种系统包。系统包里的程序和压缩包里的一字不差，安装在 `/usr/bin/litemiyu`，联网工具 `web` 在 `/usr/share/litemiyu/tools/web`，不依赖任何其他的包；安装、升级和卸载都交给系统的包管理器，需要管理员权限：
+
+| 系统包 | 适用的系统 | x86_64 的文件 | aarch64 的文件 | loongarch64 的文件 |
+|---|---|---|---|---|
+| deb | Debian、Ubuntu、Loongnix、deepin | `litemiyu_<版本>-1_amd64.deb` | `litemiyu_<版本>-1_arm64.deb` | `litemiyu_<版本>-1_loong64.deb` |
+| rpm | Fedora、RHEL、openSUSE、Anolis OS、openEuler | `litemiyu-<版本>-1.x86_64.rpm` | `litemiyu-<版本>-1.aarch64.rpm` | `litemiyu-<版本>-1.loongarch64.rpm` |
+| Arch 的包 | Arch Linux、Arch Linux ARM、Arch Linux 的龙芯移植 | `litemiyu-<pkgver>-1-x86_64.pkg.tar.zst` | `litemiyu-<pkgver>-1-aarch64.pkg.tar.zst` | `litemiyu-<pkgver>-1-loong64.pkg.tar.zst` |
 
 Arch 的包的文件名里，预发布版的版本号写成 `2026.11.0rc1` 这样（`<pkgver>`），正式版和 `<版本>` 相同。
 
@@ -50,8 +53,9 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 
 | 这台电脑的情况 | 脚本的做法 |
 |---|---|
-| Arch 系，并且装了 `base-devel` | 从 [AUR](#arch-linuxaur) 下载 `litemiyu-bin` 的打包文件，用 `makepkg -si` 装成系统包。安装进系统那一步会用到 `sudo` |
+| Arch 系（龙芯的除外），并且装了 `base-devel` | 从 [AUR](#arch-linuxaur) 下载 `litemiyu-bin` 的打包文件，用 `makepkg -si` 装成系统包。安装进系统那一步会用到 `sudo` |
 | macOS，并且装了 Homebrew | 运行 `brew install miyu-agent/tap/litemiyu` |
+| 龙芯（新世界的 Linux） | 下载龙芯的发行包，安装到 `~/.local`，同下面的「其他情况」；装了 `base-devel` 的龙芯 Arch 系统也这样装，AUR 上的包没有龙芯的 |
 | Android（在 Termux 里） | 下载 Android 的发行包，安装到 `~/.local`，同下面的「其他情况」，见 [Android（Termux）](#androidtermux) |
 | 其他情况 | 下载[发行包](#下载发行包linuxmacos)，核对校验和，把程序放在 `~/.local/lib/litemiyu`，命令是 `~/.local/bin/litemiyu`。不需要管理员权限 |
 | 用 root 运行（live 环境这类只有 root 的地方，或者 `sudo sh`） | 不管是哪种系统，都下载发行包，把程序放在 `/usr/local/lib/litemiyu`，命令是 `/usr/local/bin/litemiyu`，这台电脑上的所有用户都能使用。脚本不修改任何 shell 的配置文件 |
@@ -79,11 +83,11 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge       # 卸载，�
 
 1. 下载包和校验文件，并校验
 
-    `arch` 在 x86_64 的机器上是 `amd64`，在 aarch64 的机器上是 `arm64`：
+    `arch` 在 x86_64 的机器上是 `amd64`，在 aarch64 的机器上是 `arm64`，在龙芯的机器上是 `loong64`：
 
     ```bash
     version=<版本>
-    arch=amd64   # 或者 arm64
+    arch=amd64   # 或者 arm64、loong64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu_${version}-1_${arch}.deb"
     curl -LO "$base/SHA256SUMS"
@@ -107,11 +111,11 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge       # 卸载，�
 
 1. 下载包和校验文件，并校验
 
-    `arch` 是 `x86_64` 或者 `aarch64`：
+    `arch` 是 `x86_64`、`aarch64` 或者 `loongarch64`：
 
     ```bash
     version=<版本>
-    arch=x86_64   # 或者 aarch64
+    arch=x86_64   # 或者 aarch64、loongarch64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu-${version}-1.${arch}.rpm"
     curl -LO "$base/SHA256SUMS"
@@ -141,7 +145,7 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge       # 卸载，�
     ```bash
     version=<版本>
     pkgver=${version/-rc./rc}
-    arch=x86_64   # 或者 aarch64
+    arch=x86_64   # 或者 aarch64；龙芯的 Arch Linux 移植写 loong64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu-${pkgver}-1-${arch}.pkg.tar.zst"
     curl -LO "$base/SHA256SUMS"
@@ -167,7 +171,7 @@ AUR 上的包名是 [`litemiyu-bin`](https://aur.archlinux.org/packages/litemiyu
 paru -S litemiyu-bin   # 或者 yay -S litemiyu-bin
 ```
 
-这个包安装的是发行包里的那一个程序，不在你的电脑上编译。x86_64 和 aarch64 都可以安装。
+这个包安装的是发行包里的那一个程序，不在你的电脑上编译。x86_64 和 aarch64 都可以安装；龙芯的系统不能用这个包，请用 Arch 的包或者安装脚本。
 
 - 升级：跟着系统更新，例如 `paru -Syu`。
 - 卸载：`sudo pacman -R litemiyu-bin`。
@@ -233,7 +237,7 @@ npm install -g --allow-scripts=@miyu-agent/litemiyu @miyu-agent/litemiyu
 
     ```bash
     version=<版本>
-    platform=linux-x86_64   # 或者 linux-aarch64、macos-aarch64
+    platform=linux-x86_64   # 或者 linux-aarch64、linux-loongarch64、macos-aarch64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu-$version-$platform.tar.gz"
     curl -LO "$base/SHA256SUMS"

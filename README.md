@@ -75,6 +75,7 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 | macOS（Apple 芯片）、装了 Homebrew 的 Linux | `brew install miyu-agent/tap/litemiyu` |
 | 已经装了 Node.js 的 Linux、macOS | `npm install -g litemiyu` |
 | Debian、Ubuntu、Fedora、RHEL、openSUSE | 到[发行版页面](https://github.com/miyu-agent/litemiyu/releases/latest)下载 deb 或 rpm 包 |
+| 龙芯（新世界的 Linux） | 运行上面的安装脚本，或者到[发行版页面](https://github.com/miyu-agent/litemiyu/releases/latest)下载 loongarch64 的压缩包或者 deb、rpm 包 |
 | Android（Termux） | 在 Termux 里运行上面的安装脚本 |
 | 其他 Linux、macOS | 到[发行版页面](https://github.com/miyu-agent/litemiyu/releases/latest)下载压缩包，解压后把 `litemiyu` 放进 `PATH` |
 

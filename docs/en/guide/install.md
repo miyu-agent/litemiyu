@@ -8,21 +8,24 @@ This page covers installing, upgrading and uninstalling LiteMiyu. If you just wa
 
 ## Choose a method
 
-All of LiteMiyu is one file, `litemiyu`. It ships no other resource files; next to the program, the archive also holds a `tools/` folder with the web tool [`web`](tools.md#the-bundled-tool-web) released together with it, which the program finds by its own location. There are five archives (three in the table below, plus two for [Android](#android-termux)); unpack one into your own directory and it is ready to use, with no administrator rights needed:
+All of LiteMiyu is one file, `litemiyu`. It ships no other resource files; next to the program, the archive also holds a `tools/` folder with the web tool [`web`](tools.md#the-bundled-tool-web) released together with it, which the program finds by its own location. There are six archives (four in the table below, plus two for [Android](#android-termux)); unpack one into your own directory and it is ready to use, with no administrator rights needed:
 
 | System | Archive | Notes |
 |---|---|---|
 | Linux x86_64 | `litemiyu-<version>-linux-x86_64.tar.gz` | Fully static, depends on no shared libraries, runs on any distribution |
 | Linux aarch64 | `litemiyu-<version>-linux-aarch64.tar.gz` | Same as above; for example 64-bit Raspberry Pi 4 and 5, and ARM servers |
+| Linux loongarch64 (Loongson) | `litemiyu-<version>-linux-loongarch64.tar.gz` | Same as above; new-world systems only, and the CPU must have the LSX vector extension (see the note below) |
 | macOS (Apple silicon) | `litemiyu-<version>-macos-aarch64.tar.gz` | Links only against system libraries |
 
-Each of the two Linux builds also comes as three system packages. The program inside a system package is byte for byte the one in the archive. It is installed at `/usr/bin/litemiyu`, the web tool `web` goes to `/usr/share/litemiyu/tools/web`, and the package depends on no other package; installing, upgrading and removing it go through the system's package manager and need administrator rights:
+The Loongson build supports only "new-world" systems, that is, the interface used by the upstream kernel and current distributions (for example Loongnix 25, Debian loong64, Anolis OS 23, openEuler, deepin 23, AOSC OS and the Loongson port of Arch Linux); it runs only on systems where `uname -m` prints `loongarch64`, and not on old-world systems (for example Loongnix 20 and early Loongson editions of UOS). The program uses LSX vector instructions, which every Loongson processor from the 3A5000 on has; small processors without LSX (for example the 2K1000LA) cannot run it. This is judged from the compiler's target description and Loongson's processor documentation, and has not been tested on such a processor.
 
-| System package | For | x86_64 file | aarch64 file |
-|---|---|---|---|
-| deb | Debian, Ubuntu | `litemiyu_<version>-1_amd64.deb` | `litemiyu_<version>-1_arm64.deb` |
-| rpm | Fedora, RHEL, openSUSE | `litemiyu-<version>-1.x86_64.rpm` | `litemiyu-<version>-1.aarch64.rpm` |
-| Arch package | Arch Linux, Arch Linux ARM | `litemiyu-<pkgver>-1-x86_64.pkg.tar.zst` | `litemiyu-<pkgver>-1-aarch64.pkg.tar.zst` |
+Each of the three Linux builds also comes as three system packages. The program inside a system package is byte for byte the one in the archive. It is installed at `/usr/bin/litemiyu`, the web tool `web` goes to `/usr/share/litemiyu/tools/web`, and the package depends on no other package; installing, upgrading and removing it go through the system's package manager and need administrator rights:
+
+| System package | For | x86_64 file | aarch64 file | loongarch64 file |
+|---|---|---|---|---|
+| deb | Debian, Ubuntu, Loongnix, deepin | `litemiyu_<version>-1_amd64.deb` | `litemiyu_<version>-1_arm64.deb` | `litemiyu_<version>-1_loong64.deb` |
+| rpm | Fedora, RHEL, openSUSE, Anolis OS, openEuler | `litemiyu-<version>-1.x86_64.rpm` | `litemiyu-<version>-1.aarch64.rpm` | `litemiyu-<version>-1.loongarch64.rpm` |
+| Arch package | Arch Linux, Arch Linux ARM, the Loongson port of Arch Linux | `litemiyu-<pkgver>-1-x86_64.pkg.tar.zst` | `litemiyu-<pkgver>-1-aarch64.pkg.tar.zst` | `litemiyu-<pkgver>-1-loong64.pkg.tar.zst` |
 
 In the file name of the Arch package, a pre-release version is written like `2026.11.0rc1` (`<pkgver>`); for a stable version it is the same as `<version>`.
 
@@ -50,8 +53,9 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 
 | This computer | What the script does |
 |---|---|
-| Arch-based, with `base-devel` installed | Downloads the packaging files of `litemiyu-bin` from the [AUR](#arch-linux-aur) and installs a system package with `makepkg -si`. The step that installs into the system uses `sudo` |
+| Arch-based (except on Loongson), with `base-devel` installed | Downloads the packaging files of `litemiyu-bin` from the [AUR](#arch-linux-aur) and installs a system package with `makepkg -si`. The step that installs into the system uses `sudo` |
 | macOS with Homebrew | Runs `brew install miyu-agent/tap/litemiyu` |
+| Loongson (new-world Linux) | Downloads the Loongson release package and installs it into `~/.local`, as in "Anything else" below; a Loongson Arch-based system with `base-devel` is installed the same way, because the AUR package has no Loongson build |
 | Android (inside Termux) | Downloads the Android release package and installs it into `~/.local`, as in "Anything else" below; see [Android (Termux)](#android-termux) |
 | Anything else | Downloads the [release package](#download-a-release-package-linux-macos), verifies its checksum, and puts the program in `~/.local/lib/litemiyu` with the command at `~/.local/bin/litemiyu`. No administrator rights are needed |
 | Run as root (a live system where only root exists, or `sudo sh`) | On any system, downloads the release package and puts the program in `/usr/local/lib/litemiyu` with the command at `/usr/local/bin/litemiyu`, for every user of the computer. The script does not edit any shell startup file |
@@ -79,11 +83,11 @@ An installation in `/usr/local` must also be uninstalled as root (replace the fi
 
 1. Download the package and the checksum file, and verify
 
-    `arch` is `amd64` on an x86_64 machine and `arm64` on an aarch64 machine:
+    `arch` is `amd64` on an x86_64 machine, `arm64` on an aarch64 machine and `loong64` on a Loongson machine:
 
     ```bash
     version=<version>
-    arch=amd64   # or arm64
+    arch=amd64   # or arm64, loong64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu_${version}-1_${arch}.deb"
     curl -LO "$base/SHA256SUMS"
@@ -107,11 +111,11 @@ The program is installed at `/usr/bin/litemiyu`, and the licenses under `/usr/sh
 
 1. Download the package and the checksum file, and verify
 
-    `arch` is `x86_64` or `aarch64`:
+    `arch` is `x86_64`, `aarch64` or `loongarch64`:
 
     ```bash
     version=<version>
-    arch=x86_64   # or aarch64
+    arch=x86_64   # or aarch64, loongarch64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu-${version}-1.${arch}.rpm"
     curl -LO "$base/SHA256SUMS"
@@ -141,7 +145,7 @@ The program is installed at `/usr/bin/litemiyu`, and the licenses under `/usr/sh
     ```bash
     version=<version>
     pkgver=${version/-rc./rc}
-    arch=x86_64   # or aarch64
+    arch=x86_64   # or aarch64; loong64 on the Loongson port of Arch Linux
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu-${pkgver}-1-${arch}.pkg.tar.zst"
     curl -LO "$base/SHA256SUMS"
@@ -167,7 +171,7 @@ The package on the AUR is named [`litemiyu-bin`](https://aur.archlinux.org/packa
 paru -S litemiyu-bin   # or: yay -S litemiyu-bin
 ```
 
-The package installs the program from the release package; nothing is compiled on your machine. Both x86_64 and aarch64 are supported.
+The package installs the program from the release package; nothing is compiled on your machine. Both x86_64 and aarch64 are supported; Loongson systems cannot use this package, so use the Arch package or the install script there.
 
 - Upgrade: it follows your system updates, for example `paru -Syu`.
 - Uninstall: `sudo pacman -R litemiyu-bin`.
@@ -233,7 +237,7 @@ npm install -g --allow-scripts=@miyu-agent/litemiyu @miyu-agent/litemiyu
 
     ```bash
     version=<version>
-    platform=linux-x86_64   # or linux-aarch64, macos-aarch64
+    platform=linux-x86_64   # or linux-aarch64, linux-loongarch64, macos-aarch64
     base=https://github.com/miyu-agent/litemiyu/releases/download/v$version
     curl -LO "$base/litemiyu-$version-$platform.tar.gz"
     curl -LO "$base/SHA256SUMS"
