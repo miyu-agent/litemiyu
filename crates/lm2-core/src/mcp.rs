@@ -7,7 +7,8 @@
 //!
 //! - 配置：`[mcp.<名字>]`（[`config`]），开关 `features.mcp-<名字>`（读服务时关着的不要；会话中途关掉的从下一个回合起看不到
 //!   它的工具和说明，再打开又能用）。
-//! - 传输：本机的进程（stdio，`stdio.rs`），网址（Streamable HTTP，`http.rs`）。认时代、握手、列工具、调工具在 `client.rs`。
+//! - 传输：本机的进程（stdio，`stdio.rs`），网址（Streamable HTTP，`http.rs`；POST 被拒了的、配置写明 `transport = "sse"`
+//!   的走旧式的 HTTP+SSE，`sse.rs`）。认时代、握手、列工具、调工具在 `client.rs`。
 //! - 什么时候连：有缓存的照缓存先列上工具，调到时才起；没缓存的开会话时在后台起一次列工具，不挡第一句话，列完的下一个回合
 //!   才有。闲够了 [`IDLE`] 停，断了的下一次调用再起。程序退出时 [`stop_all`] 整组杀掉。
 //! - 交进来的服务（`litemiyu acp` 的编辑器带来的 `mcpServers`，[`editor::read`]）：排在配置里的后面，开关照样管着，和配置里
@@ -36,6 +37,7 @@ pub(crate) mod outlet;
 mod result;
 mod server;
 pub mod spec;
+mod sse;
 mod stdio;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -386,5 +388,9 @@ mod tests_http;
 mod tests_http_cancel;
 #[cfg(test)]
 mod tests_races;
+#[cfg(test)]
+mod tests_sse;
+#[cfg(test)]
+mod tests_sse_fake;
 #[cfg(test)]
 mod tests_stuck;

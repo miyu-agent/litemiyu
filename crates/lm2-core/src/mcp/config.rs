@@ -1,5 +1,5 @@
 //! 配置里的 MCP 服务（照旧程序 `lm-kernel/src/config/mcp.rs`、`mcp/configured.rs`）：一个服务一张 `[mcp.<名字>]`，要么是本机拉起
-//! 的一条命令（`command`，可以带 `env`），要么是一个网址（`url`，可以带 `bearer`、`headers`），另可以写 `timeout_ms`。写错了的
+//! 的一条命令（`command`，可以带 `env`），要么是一个网址（`url`，可以带 `bearer`、`headers`、`transport`），另可以写 `timeout_ms`。写错了的
 //! 那一个不收、记一条问题（[`Problem`]），别的照收。整份不是 TOML 的一个都没有、也不另报（读配置的那一边报）。
 //!
 //! 行号照 [`toml::lines`]：服务的是它的名字头一次出现的那一行（表头 `[mcp.<名字>]`，或者点分键、行内表那一行），不认识的键
@@ -45,8 +45,15 @@ pub enum Reach {
         command: Vec<String>,
         env: Vec<(String, EnvValue)>,
     },
-    /// 一个网址，经 Streamable HTTP 说 MCP：令牌（发成 `Authorization: Bearer <值>`）、别的请求头。
+    /// 一个网址，经 Streamable HTTP 说 MCP：令牌（发成 `Authorization: Bearer <值>`）、别的请求头。POST 被拒了的照规范再试
+    /// 旧式的 HTTP+SSE。
     Url {
+        url: String,
+        bearer: Option<EnvValue>,
+        headers: Vec<(String, EnvValue)>,
+    },
+    /// 一个网址，写明了只会旧式的 HTTP+SSE（`transport = "sse"`，MCP 2024-11-05）：GET 它开事件流。别的同 [`Reach::Url`]。
+    Sse {
         url: String,
         bearer: Option<EnvValue>,
         headers: Vec<(String, EnvValue)>,
@@ -130,7 +137,15 @@ impl fmt::Display for Problem {
 }
 
 /// 一张表里认的键。
-const FIELDS: [&str; 6] = ["command", "env", "url", "bearer", "headers", "timeout_ms"];
+const FIELDS: [&str; 7] = [
+    "command",
+    "env",
+    "url",
+    "bearer",
+    "headers",
+    "transport",
+    "timeout_ms",
+];
 
 /// 配置的字 `text` 里的服务（照写的先后）和写错了的几处。
 #[optimize(size)]
@@ -243,7 +258,7 @@ fn one(name: &str, fields: &[(&[String], &Value)], line: Option<usize>) -> Resul
     let wrong = |key: &str, what: &str| bad(format!("{at}.{key} {what}"));
     let values = "must be a table, each value text or { secret = … } or { env = … }";
     let reach = if !has("url") {
-        for key in ["bearer", "headers"] {
+        for key in ["bearer", "headers", "transport"] {
             if has(key) {
                 return Err(wrong(key, "goes with url, not command"));
             }
@@ -290,10 +305,24 @@ fn one(name: &str, fields: &[(&[String], &Value)], line: Option<usize>) -> Resul
             };
         let headers =
             named(&of("headers"), valid_header).ok_or_else(|| wrong("headers", values))?;
-        Reach::Url {
-            url,
-            bearer,
-            headers,
+        let sse = match of("transport").as_slice() {
+            [] => false,
+            [([], Value::Str(transport))] if transport == "http" || transport == "sse" => {
+                transport == "sse"
+            }
+            _ => return Err(wrong("transport", "must be \"http\" or \"sse\"")),
+        };
+        match sse {
+            true => Reach::Sse {
+                url,
+                bearer,
+                headers,
+            },
+            false => Reach::Url {
+                url,
+                bearer,
+                headers,
+            },
         }
     };
     let timeout_ms = match of("timeout_ms").as_slice() {

@@ -258,7 +258,7 @@ impl Settings {
         let texts = &self.texts.extras;
         let reach = match &server.reach {
             Reach::Command { command, .. } => fill(&texts.command, &[("what", &command.join(" "))]),
-            Reach::Url { url, .. } => fill(&texts.url, &[("what", url)]),
+            Reach::Url { url, .. } | Reach::Sse { url, .. } => fill(&texts.url, &[("what", url)]),
         };
         let tools = match lm2_core::mcp::remembered_tools(&self.service.paths().cache, server) {
             Some(n) => fill(&texts.tools, &[("n", &n.to_string())]),

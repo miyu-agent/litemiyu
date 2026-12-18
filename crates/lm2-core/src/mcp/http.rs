@@ -284,6 +284,16 @@ impl Http {
                 });
             }
             let shown: String = String::from_utf8_lossy(&body).chars().take(200).collect();
+            // 规范的向后兼容：探时代、握手的那一次被 400、404、405 拒了（回应体不是 JSON-RPC 的错）的，交给认时代的一方退回握手、
+            // 再交给起服务的一方试旧式的 HTTP+SSE（`sse.rs`）。
+            if id.is_some()
+                && session.is_none()
+                && matches!(status, 400 | 404 | 405)
+                && matches!(method, "server/discover" | "initialize")
+            {
+                self.note(&format!("HTTP {status}: {}", shown.trim()));
+                return Err(Failed::Refused(status));
+            }
             return self.failed(id, &format!("HTTP {status}: {shown}"));
         }
         let text = String::from_utf8_lossy(&body);

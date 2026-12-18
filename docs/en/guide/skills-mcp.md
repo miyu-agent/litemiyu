@@ -118,12 +118,33 @@ bearer = { secret = "tracker" }
 | `url` | The server's address. Must start with `https://`; an address on this machine may use `http://` |
 | `bearer` | Optional, with `url`: an access token |
 | `headers` | Optional, with `url`: other request headers |
+| `transport` | Optional, with `url`: the transport, `"http"` (the default) or `"sse"`; see "Transports" below |
 | `timeout_ms` | Optional: how long one tool call may take, in milliseconds. Default 600000 (10 minutes), range 1000 to 3600000 |
 
 Write either `command` or `url`, not both. Values in `env`, `bearer` and `headers` can be plain text or a reference, so tokens need not appear in the configuration file:
 
 - `{ env = "VARIABLE" }`: read from an environment variable.
 - `{ secret = "name" }`: read from `~/.config/litemiyu/secrets.toml`, which has one entry per line, written as `name = "value"`.
+
+### Transports
+
+LiteMiyu supports the three transports in the MCP specification:
+
+| Transport | How to configure it | Notes |
+|---|---|---|
+| Standard input and output (stdio) | Write `command` | LiteMiyu starts the program on this machine and talks to it over its standard input and standard output |
+| Streamable HTTP | Write `url` | Current MCP servers usually use this transport. Each request is sent as its own POST |
+| The older HTTP+SSE | Write `url` and also `transport = "sse"` | The transport of protocol version 2024-11-05. The specification no longer recommends it, but some older servers still use it. LiteMiyu first opens an event stream, the server gives an address for messages on that stream, and requests are then sent to that address while the responses come back on the event stream |
+
+For a server with only `url`, LiteMiyu first connects with Streamable HTTP. If the server refuses with 400, 404 or 405 and the response is not an MCP error, LiteMiyu tries again with the older HTTP+SSE as the specification describes, so most older servers work without `transport`. When you know that a server only supports the older transport, writing `transport = "sse"` saves the first attempt:
+
+```toml
+[mcp.legacy]
+url = "https://legacy.example.com/sse"
+transport = "sse"
+```
+
+The address that an older server gives for messages must have the same origin as `url`, that is, the same scheme, host and port. When the address points to another host, LiteMiyu does not connect to the server, so that the token is not sent to another host; the reason is written to the server's error log, `~/.local/state/litemiyu/logs/mcp-<server>.stderr`.
 
 > LiteMiyu only supports MCP servers that authenticate with a key or token, not ones that need a browser login (OAuth). A server's tools and instructions are used; prompts and resources are not supported.
 

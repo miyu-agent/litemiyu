@@ -118,12 +118,33 @@ bearer = { secret = "tracker" }
 | `url` | 服务的地址，必须以 `https://` 开头；本机的地址可以用 `http://` |
 | `bearer` | 可选，和 `url` 一起用：访问令牌 |
 | `headers` | 可选，和 `url` 一起用：其他请求头 |
+| `transport` | 可选，和 `url` 一起用：连接方式，`"http"`（默认）或者 `"sse"`，见下面的「连接方式」 |
 | `timeout_ms` | 可选：一次工具调用最多等多久，单位毫秒，默认 600000（10 分钟），范围 1000 到 3600000 |
 
 `command` 和 `url` 只能写一个。`env`、`bearer`、`headers` 里的值可以直接写文字，也可以写成引用，这样令牌就不用明文写在配置文件里：
 
 - `{ env = "变量名" }`：从环境变量里读取。
 - `{ secret = "名字" }`：从 `~/.config/litemiyu/secrets.toml` 里读取，这个文件里一行一个，写成 `名字 = "值"`。
+
+### 连接方式
+
+LiteMiyu 支持 MCP 规范里的三种连接方式：
+
+| 连接方式 | 配置写法 | 说明 |
+|---|---|---|
+| 标准输入输出（stdio） | 写 `command` | LiteMiyu 在本机启动这个程序，经它的标准输入和标准输出通信 |
+| Streamable HTTP | 写 `url` | 现在的 MCP 服务通常使用这种方式。每个请求单独发一次 POST |
+| 旧式的 HTTP+SSE | 写 `url`，另写 `transport = "sse"` | 协议 2024-11-05 版的方式，规范已经不再推荐，一些较早的服务仍在使用。LiteMiyu 先打开一条事件流，服务在流上给出接收消息的地址，之后请求发到那个地址，回应从事件流上返回 |
+
+只写了 `url` 的服务，LiteMiyu 先按 Streamable HTTP 连接。如果服务以 400、404 或者 405 拒绝，并且回应不是 MCP 的错误信息，LiteMiyu 会按照规范改用旧式的 HTTP+SSE 再试一次，所以多数旧式服务不写 `transport` 也能接上。确定服务只支持旧式时，写上 `transport = "sse"` 可以省去第一次的尝试：
+
+```toml
+[mcp.legacy]
+url = "https://legacy.example.com/sse"
+transport = "sse"
+```
+
+旧式服务给出的接收地址必须和 `url` 同源，也就是协议、主机和端口都相同。地址指向别的主机时，LiteMiyu 不会连接这个服务，以免把令牌发给别的主机；原因记在这个服务的错误日志 `~/.local/state/litemiyu/logs/mcp-<服务名>.stderr` 里。
 
 > LiteMiyu 只支持用密钥或者令牌认证的 MCP 服务，不支持需要在浏览器里登录（OAuth）的服务。MCP 服务提供的工具和说明可以使用，提示词和资源不支持。
 
