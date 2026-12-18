@@ -479,8 +479,7 @@
     "total": "Σ{tokens}(C{percent}%)",
     "failed": "上下文压缩失败",
     "over": "上下文超出窗口",
-    "compact": "压缩",
-    "compacting": "正在压缩上下文"
+    "compact": "压缩"
   },
   "status": {
     "new_title": "新会话",

@@ -62,8 +62,6 @@ texts! {
         pub over: String,
         /// 卡住时跟在后面那个能点的。
         pub compact: String,
-        /// 正在压缩。
-        pub compacting: String,
     }
 }
 

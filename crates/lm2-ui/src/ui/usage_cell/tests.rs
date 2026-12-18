@@ -22,7 +22,6 @@ fn lay_spent(t: &Transcript, total: Usage, spent: Option<&str>, config: &Config)
         total,
         spent: spent.map(str::to_string),
         texts: &config.front.usage_cell,
-        spinner: &config.timeline.spinner,
     };
     text(&pieces(&facts, None))
 }
@@ -89,14 +88,13 @@ fn the_money_spent_follows_the_total_and_goes_first_when_it_does_not_fit() {
         total,
         spent: Some("$0.42".to_string()),
         texts: &config.front.usage_cell,
-        spinner: &config.timeline.spinner,
     };
     let laid = pieces(&facts, None);
     assert_eq!(text(&laid), ["5.6k/1M(0.6%)", "Σ100(C99%)", "$0.42"]);
     // 先丢花费、再丢累计（`footer.rs` 照 `keep` 从小到大丢）；点哪一截都开 `/status`。
     let keeps: Vec<u8> = laid.iter().map(|p| p.keep).collect();
     assert!(keeps[2] < keeps[1] && keeps[1] < keeps[0], "{keeps:?}");
-    assert!(laid.iter().all(|p| p.hit == Some(Hit::Usage) && !p.tight));
+    assert!(laid.iter().all(|p| p.hit == Hit::Usage && !p.tight));
     // 没有数（模型没价格）：不写那一段。
     assert_eq!(
         lay_spent(&t, total, None, &config),
@@ -134,14 +132,13 @@ fn a_failed_compaction_past_the_line_turns_red_with_a_compact_button_until_it_co
         total: used(1),
         spent: None,
         texts: &config.front.usage_cell,
-        spinner: &config.timeline.spinner,
     };
     let laid = pieces(&facts, None);
     assert_eq!(
         text(&laid),
         ["203k/256k(79.3%)", "Σ1(C0%)", "上下文压缩失败", "压缩"]
     );
-    assert_eq!(laid[3].hit, Some(Hit::Compact));
+    assert_eq!(laid[3].hit, Hit::Compact);
     assert!(
         !laid[2].tight && laid[3].tight,
         "红字前面 · 、「压缩」前面一个空格"
@@ -153,14 +150,13 @@ fn a_failed_compaction_past_the_line_turns_red_with_a_compact_button_until_it_co
     );
     assert_eq!(laid[2].spans[0].style.fg, crate::theme::error().fg, "红字");
     assert!(laid[2].keep > laid[1].keep, "红字和「压缩」比累计晚丢");
-    // 压好了：回到平常。
+    // 压好了：回到平常，上下文当场是压完估的数。
     let done = Compaction::Done {
         before: 203_000,
         after: 31_000,
         prepared: false,
     };
     push(&mut t, Push::Compaction(done), &config);
-    t.context = 31_000;
     assert_eq!(lay(&t, used(1), &config), ["31k/256k(12.1%)", "Σ1(C0%)"]);
 }
 
@@ -197,19 +193,61 @@ fn a_paused_compaction_below_the_line_is_not_stuck_and_over_the_window_is() {
 }
 
 #[test]
-fn compacting_shows_a_spinner_after_the_numbers() {
+fn compacting_draws_only_the_numbers() {
+    // 2026-12-18 项目主人：底栏不要转圈和「正在压缩上下文」（正文里压缩那一行照旧）。压着的时候照平常的样子画，也不写卡住。
     let config = Config::builtin().unwrap();
     let mut t = Transcript::default();
     t.context = 203_000;
+    t.limits = Limits {
+        window: Some(128_000),
+        compaction_line: Some(100_000),
+    };
     let progress = Compaction::Progress {
         written: 10,
         expected: None,
         manual: Some(true),
     };
     push(&mut t, Push::Compaction(progress), &config);
-    let laid = lay(&t, used(1), &config);
-    assert_eq!(laid.len(), 3, "{laid:?}");
-    assert_eq!(laid[..2], ["203k", "Σ1(C0%)"]);
-    assert!(laid[2].ends_with(" 正在压缩上下文"), "{laid:?}");
-    assert!(laid[2].starts_with(&config.timeline.spinner[0]));
+    assert!(t.compacting_shown());
+    assert_eq!(
+        lay_spent(&t, used(1), Some("$0.42"), &config),
+        ["203k/128k(158.6%)", "Σ1(C0%)", "$0.42"]
+    );
+}
+
+#[test]
+fn a_finished_compaction_shows_the_compacted_size_at_once() {
+    // 2026-12-18 项目主人：手动 `/compact` 做完，底栏停在压缩以前的数，要等下一句话的回答才变。压完当场照压完估的数写，
+    // 下一次请求说完再照实际的写。在后台提前压好、没停下来等就换上的一样。
+    let config = Config::builtin().unwrap();
+    for prepared in [false, true] {
+        let mut t = Transcript::default();
+        t.limits = Limits {
+            window: Some(200_000),
+            compaction_line: Some(160_000),
+        };
+        push(&mut t, Push::Usage(used(90_000)), &config);
+        assert_eq!(lay(&t, Usage::default(), &config), ["90k/200k(45%)"]);
+        if !prepared {
+            let progress = Compaction::Progress {
+                written: 10,
+                expected: Some(100),
+                manual: Some(true),
+            };
+            push(&mut t, Push::Compaction(progress), &config);
+        }
+        let done = Compaction::Done {
+            before: 90_000,
+            after: 4_200,
+            prepared,
+        };
+        push(&mut t, Push::Compaction(done), &config);
+        assert_eq!(
+            lay(&t, Usage::default(), &config),
+            ["4.2k/200k(2.1%)"],
+            "prepared {prepared}"
+        );
+        push(&mut t, Push::Usage(used(5_000)), &config);
+        assert_eq!(lay(&t, Usage::default(), &config), ["5k/200k(2.5%)"]);
+    }
 }

@@ -59,6 +59,7 @@ mod colors;
 mod colors_memo;
 mod colors_quiet;
 mod commands;
+mod compact_footer;
 mod compaction_failed;
 mod config_like_old;
 mod context_learn;
