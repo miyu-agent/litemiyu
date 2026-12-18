@@ -178,12 +178,24 @@ impl Owner {
         }
         self.conn.switch_preset(to.clone());
         self.ctx.set_preset(to);
+        slow_switch_for_tests();
         push(&self.ctx.deliver, Push::PresetSet(name.clone()));
         self.report(Update::Preset(crate::core::Pinned {
             name: name.clone(),
             state: crate::core::PinState::Same,
         }));
         self.report(Update::PresetSwitched { name, default });
+    }
+}
+
+/// 测试的口子（`LITEMIYU_TEST_PRESET_SWITCH_MS`，`crates/lm2/tests/pty/shellhook/results.rs`）：换好预设以后、交回「换成了」
+/// 以前先等这么久，演慢的机器上换得慢（「换成了」在界面画完一帧以后才到）。没设的什么都不做。
+fn slow_switch_for_tests() {
+    if let Some(ms) = std::env::var("LITEMIYU_TEST_PRESET_SWITCH_MS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
     }
 }
 
