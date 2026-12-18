@@ -42,10 +42,6 @@ pub struct Mcp {
     said: RefCell<Vec<String>>,
 }
 
-/// 编码器的缓存（[`Conn`] 的 `lens`）：会话的编号、每一条编出来多长、每一行是什么（`body/plan.rs`）、晚到的回答 `(seen, 第几行)`、
-/// 每一条里有几个字节的字（估用量照它，`estimate.rs`）。
-pub(super) type Lens = (String, Vec<u32>, Vec<u8>, Vec<(usize, usize)>, Vec<u32>);
-
 mod carry;
 mod learned;
 mod preset;
@@ -105,8 +101,8 @@ pub struct Conn {
     /// 会话自己定的那一档（`/effort`）：`None` 跟着配置。
     pub(super) session_effort: Option<String>,
     /// 日志里每一条编成 OpenAI Chat 的请求以后多长（带前面的逗号；不是消息的记 0），照会话的编号记；日志只追加，算过的不变，每次
-    /// 「先数长度」只编新的几条（第 10 条红线），换模型换新的 `Conn` 重算。后几格见 [`Lens`]（`body/plan.rs` 的 `fill_lens`）。
-    pub(super) lens: std::cell::RefCell<Lens>,
+    /// 「先数长度」只编新的几条（第 10 条红线），换模型换新的 `Conn` 重算。后几格见 `body/plan.rs` 的 `Lens`、`fill_lens`。
+    pub(super) lens: std::cell::RefCell<super::body::Lens>,
     /// `lens` 照哪一次的「不在了的 blob」数的（FL-7，`drivers/gone.rs` 的 `generation`）：变了的整份重数。
     pub(super) lens_gone: std::cell::Cell<u64>,
     /// 提前在后台压好一份（配置 `compaction.prepare`，`prepare.rs`）：开没开、在路上的那一次或者压好了的那一份。

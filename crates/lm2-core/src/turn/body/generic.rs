@@ -73,6 +73,38 @@ impl Body<'_> {
     }
 }
 
+impl Body<'_> {
+    /// 第 `line` 行开回合时补的那几块（[`crate::prompt::opened_record`]），写成 JSON 字符串的原文；读不了的是空的。
+    pub(super) fn opened(&self, line: usize) -> Vec<u8> {
+        super::literal(
+            &super::read(self.session, line)
+                .map(|r| r.context)
+                .unwrap_or_default(),
+        )
+    }
+
+    /// 一行一条的那一块（回答、工具结果、补的结果）读进 `buf`：补的那一条当场写（[`super::plan::missing_line`]）。
+    pub(super) fn load_part(&mut self, part: Part) -> io::Result<()> {
+        match part {
+            Part::Missing(k) => {
+                self.loaded = None;
+                self.buf = super::plan::missing_line(self.conn, k);
+                Ok(())
+            }
+            Part::Model(i) => self.load(i),
+            _ => Ok(()),
+        }
+    }
+
+    /// 补的那一条结果（OpenAI Chat）编出来多长，连前面的逗号（同长度缓存里的）：不在长度缓存里，当场数。
+    pub(super) fn missing_len(&mut self, k: usize) -> io::Result<u64> {
+        let mut c = super::Counter(1);
+        let line = super::plan::missing_line(self.conn, k);
+        crate::record::openai_chat(&line, &self.conn.media(true), &mut c)?;
+        Ok(c.0)
+    }
+}
+
 impl crate::drivers::Items for Body<'_> {
     fn each(
         &mut self,
@@ -154,8 +186,8 @@ impl crate::drivers::Items for Body<'_> {
                         after,
                     })?;
                 }
-                Part::Model(i) => {
-                    self.load(i)?;
+                Part::Model(_) | Part::Missing(_) => {
+                    self.load_part(part)?;
                     each(Item {
                         line: Some(&self.buf),
                         before: None,

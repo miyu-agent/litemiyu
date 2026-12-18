@@ -24,7 +24,7 @@ use super::{Conn, Ends};
 
 mod plan;
 
-pub(super) use plan::{Counter, fill_lens};
+pub(super) use plan::{Counter, Lens, fill_lens};
 use plan::{Part, Planner};
 
 pub(super) struct Body<'a> {
@@ -251,7 +251,7 @@ impl<'a> Body<'a> {
                 }
                 Part::Facts(_) => self.facts.as_ref().map(|f| record::chat::Part::Text(&f.2)),
                 Part::User(_) => lines_at.next().map(|l| record::chat::Part::Said(l)),
-                Part::Model(_) => None,
+                Part::Model(_) | Part::Missing(_) => None,
             })
             .collect();
         record::chat::group(&parts, &media, out)
@@ -286,24 +286,23 @@ impl<'a> Body<'a> {
         let mut called = false;
         let mut pictures = Vec::new();
         while let Some(part) = plan.next() {
-            if let Part::Model(i) = part {
-                called |= plan::is_tool(self.conn, i);
-                self.load(i)?;
+            if part.is_line() {
+                called |= plan::is_result(self.conn, part);
+                self.load_part(part)?;
                 out.write_all(b",")?;
                 record::openai_chat(&self.buf, &self.conn.media(self.counting), out)?;
-                if plan::images_at(self.conn, i) {
+                if let Part::Model(i) = part
+                    && plan::images_at(self.conn, i)
+                {
                     pictures.push(i);
                 }
-                if !plan
-                    .peek()
-                    .is_some_and(|p| matches!(p, Part::Model(j) if plan::is_tool(self.conn, *j)))
-                {
+                if !plan.peek().is_some_and(|p| plan::is_result(self.conn, *p)) {
                     self.moved(&mut pictures, out)?;
                 }
                 continue;
             }
             self.run.push(part);
-            while let Some(&next) = plan.peek().filter(|p| !matches!(p, Part::Model(_))) {
+            while let Some(&next) = plan.peek().filter(|p| !p.is_line()) {
                 plan.next();
                 self.run.push(next);
             }
@@ -339,11 +338,14 @@ impl<'a> Body<'a> {
         let literal = super::estimate::literal;
         for part in plan {
             let words = match part {
-                Part::Model(i) => {
+                Part::Model(_) | Part::Missing(_) => {
                     if let Some(sum) = run.take() {
                         out.push((None, sum));
                     }
-                    out.push((Some(i), u64::from(lens.4[i])));
+                    out.push(match part {
+                        Part::Model(i) => (Some(i), u64::from(lens.4[i])),
+                        _ => (None, literal(&self::literal(plan::NO_RESULT))),
+                    });
                     continue;
                 }
                 Part::User(i) => u64::from(lens.4[i]),
@@ -372,17 +374,6 @@ impl<'a> Body<'a> {
 
 /// 无功能的会话里历史有调用时补在结尾前面的那一截（[`Body::no_tools_but_called`]）。
 const EMPTY_TOOLS: &[u8] = br#","tools":[]"#;
-
-impl Body<'_> {
-    /// 第 `line` 行开回合时补的那几块（[`crate::prompt::opened_record`]），写成 JSON 字符串的原文；读不了的是空的。
-    fn opened(&self, line: usize) -> Vec<u8> {
-        literal(
-            &read(self.session, line)
-                .map(|r| r.context)
-                .unwrap_or_default(),
-        )
-    }
-}
 
 /// 读第 `line` 行的记录；读不了、读不懂的是 `None`。
 fn read(session: &Session, line: usize) -> Option<Record> {
@@ -416,23 +407,30 @@ impl Body<'_> {
         let mut called = false;
         let mut pictures = Vec::new();
         while let Some(part) = plan.next() {
-            if let Part::Model(i) = part {
-                called |= plan::is_tool(self.conn, i);
-            }
+            called |= plan::is_result(self.conn, part);
             let single = match part {
-                Part::Model(i) => Some(i),
-                Part::User(i) if plan.peek().is_none_or(|p| matches!(p, Part::Model(_))) => Some(i),
+                Part::Model(i) => Some(Ok(u64::from(self.conn.lens.borrow().1[i]))),
+                Part::Missing(k) => Some(self.missing_len(k)),
+                Part::User(i) if plan.peek().is_none_or(|p| p.is_line()) => {
+                    Some(Ok(u64::from(self.conn.lens.borrow().1[i])))
+                }
                 _ => None,
             };
-            if let Some(i) = single {
-                total += u64::from(self.conn.lens.borrow().1[i]);
-                if matches!(part, Part::Model(_)) {
-                    if plan::images_at(self.conn, i) {
+            if let Some(len) = single {
+                match len {
+                    Ok(len) => total += len,
+                    Err(e) => {
+                        counted = Err(e);
+                        break;
+                    }
+                }
+                if part.is_line() {
+                    if let Part::Model(i) = part
+                        && plan::images_at(self.conn, i)
+                    {
                         pictures.push(i);
                     }
-                    let more = plan.peek().is_some_and(
-                        |p| matches!(p, Part::Model(j) if plan::is_tool(self.conn, *j)),
-                    );
+                    let more = plan.peek().is_some_and(|p| plan::is_result(self.conn, *p));
                     if !more && !pictures.is_empty() {
                         let mut c = Counter(0);
                         counted = self.moved(&mut pictures, &mut c);
@@ -445,7 +443,7 @@ impl Body<'_> {
                 continue;
             }
             self.run.push(part);
-            while let Some(&next) = plan.peek().filter(|p| !matches!(p, Part::Model(_))) {
+            while let Some(&next) = plan.peek().filter(|p| !p.is_line()) {
                 plan.next();
                 self.run.push(next);
             }
@@ -492,5 +490,7 @@ mod tests_images;
 #[cfg(test)]
 mod tests_inner;
 
+#[cfg(test)]
+mod tests_orphan;
 #[cfg(test)]
 mod tests_undo;

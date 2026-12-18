@@ -13,6 +13,22 @@ use super::Session;
 use crate::record;
 use crate::turn::Conn;
 
+mod gaps;
+use gaps::Calls;
+use gaps::Group;
+pub(super) use gaps::{NO_RESULT, is_result, missing_line};
+
+/// 编码器的缓存（[`Conn`] 的 `lens`）：会话的编号、每一条编出来多长、每一行是什么、晚到的回答 `(seen, 第几行)`、每一条里有几个
+/// 字节的字（估用量照它，`estimate.rs`）、调用和结果的编号（[`Calls`]）。都由 [`fill_lens`] 补。
+pub(in crate::turn) type Lens = (
+    String,
+    Vec<u32>,
+    Vec<u8>,
+    Vec<(usize, usize)>,
+    Vec<u32>,
+    Calls,
+);
+
 /// 只数字节的「写」：先报长度用。
 pub(in crate::turn) struct Counter(pub u64);
 
@@ -38,6 +54,8 @@ pub(super) enum Part {
     Facts(usize),
     /// 开回合时补的那几块（[`crate::prompt::opened_record`]）：记在第几行、排在哪一句前面。
     Opened(usize, usize),
+    /// 没有结果的调用补的那一条（[`missing_line`]）：第几个调用（[`Calls`] 的 `calls`）。
+    Missing(usize),
 }
 
 /// 一行是什么（[`Conn`] 的 `lens` 第三格）：不进请求的标记、你说的话、回答、工具结果、一轮结束（不出字的）、压缩、清空。
@@ -171,9 +189,9 @@ pub(in crate::turn) fn fill_lens<'c>(
     session: &Session,
     seen: usize,
     buf: &mut Vec<u8>,
-) -> io::Result<std::cell::RefMut<'c, crate::turn::conn::Lens>> {
+) -> io::Result<std::cell::RefMut<'c, Lens>> {
     let mut cache = conn.lens.borrow_mut();
-    let (id, lens, kinds, late, words) = &mut *cache;
+    let (id, lens, kinds, late, words, calls) = &mut *cache;
     // 记着的长度数过以后有 blob 不在了、又存进来了（FL-7）：图和那一句说明长短不一样，整份重数。
     let gone = crate::drivers::gone::generation(&conn.blobs);
     let stale = conn.lens_gone.replace(gone) != gone;
@@ -183,6 +201,7 @@ pub(in crate::turn) fn fill_lens<'c>(
         kinds.clear();
         late.clear();
         words.clear();
+        *calls = Default::default();
     }
     for i in lens.len()..seen {
         session.read(i, buf)?;
@@ -222,6 +241,7 @@ pub(in crate::turn) fn fill_lens<'c>(
         if let Some(w) = words.last_mut() {
             *w = c_words;
         }
+        gaps::note_calls(calls, i, base(kind), buf);
         kinds.push(kind);
         lens.push(u32::try_from(c.0).map_err(|_| io::Error::other("一条消息超过 4 GB"))?);
     }
@@ -254,6 +274,8 @@ pub(super) struct Planner<'c> {
     facts: Option<(usize, Option<usize>)>,
     held: VecDeque<Part>,
     ready: VecDeque<Part>,
+    /// 这一条回答的调用和已经到了的结果（[`Group`]）：到下一条回答、排到最后时交出去。
+    group: Option<Group>,
 }
 
 impl<'c> Planner<'c> {
@@ -275,7 +297,15 @@ impl<'c> Planner<'c> {
             facts,
             held: VecDeque::new(),
             ready: VecDeque::new(),
+            group: None,
         }
+    }
+}
+
+impl Part {
+    /// 一行一条的（回答、工具结果、补的结果）：不和人这一边的并。
+    pub(super) fn is_line(self) -> bool {
+        matches!(self, Part::Model(_) | Part::Missing(_))
     }
 }
 
@@ -283,7 +313,7 @@ fn line_of(part: Part) -> usize {
     match part {
         Part::User(i) | Part::Ended(i) | Part::Model(i) | Part::Facts(i) => i,
         Part::Opened(_, before) => before,
-        Part::Lead => 0,
+        Part::Lead | Part::Missing(_) => 0,
         Part::Last => usize::MAX,
     }
 }
@@ -300,6 +330,10 @@ impl Iterator for Planner<'_> {
                 return Some(part);
             }
             let Some(i) = self.lines.next() else {
+                if self.group.is_some() {
+                    self.close();
+                    continue;
+                }
                 if let Some(part) = self.held.pop_front() {
                     return Some(part);
                 }
@@ -315,19 +349,23 @@ impl Iterator for Planner<'_> {
             }
             let cache = self.conn.lens.borrow();
             let (kinds, late) = (&cache.2, &cache.3);
-            match kinds.get(i).copied().map_or(OTHER, base) {
+            let kind = kinds.get(i).copied().map_or(OTHER, base);
+            // 这条回答的请求带上了前几行：晚到的记在 `late` 里，别的就是它自己的行号。
+            let asked = late
+                .binary_search_by_key(&i, |&(_, at)| at)
+                .map_or(i, |k| late[k].0);
+            drop(cache);
+            match kind {
                 USER => self.held.push_back(Part::User(i)),
                 ASSISTANT => {
-                    // 这条回答的请求带上了前几行：晚到的记在 `late` 里，别的就是它自己的行号。
-                    let asked = late
-                        .binary_search_by_key(&i, |&(_, at)| at)
-                        .map_or(i, |k| late[k].0);
+                    self.close();
                     while self.held.front().is_some_and(|&p| line_of(p) < asked) {
                         self.ready.extend(self.held.pop_front());
                     }
                     self.ready.push_back(Part::Model(i));
+                    self.open(i);
                 }
-                TOOL => self.ready.push_back(Part::Model(i)),
+                TOOL => self.result(i),
                 // 开回合时补的那几块：排在这一轮头一句前面，就是还没被哪一次请求带上的头一句（同旧程序挂接点注入的排在触发它的那一句
                 // 前面）；排着的一句都没有的照它的位置排。
                 OPENED => match self.held.iter().position(|p| matches!(p, Part::User(_))) {

@@ -139,6 +139,7 @@ mod opening_shell;
 mod opening_status;
 mod opening_steps;
 mod opening_widths;
+mod orphan_call;
 mod packed;
 mod parity_decode;
 mod paste;

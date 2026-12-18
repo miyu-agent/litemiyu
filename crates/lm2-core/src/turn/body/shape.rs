@@ -22,12 +22,14 @@ impl Body<'_> {
             Part::Model(i) => (4u8, i).hash(h),
             Part::Facts(i) => (5u8, i, &facts).hash(h),
             Part::Opened(i, _) => (6u8, i).hash(h),
+            // 第几个调用：日志只追加，同一个调用补的那一条不变。
+            Part::Missing(k) => (7u8, k).hash(h),
         };
         while let Some(part) = plan.next() {
             let mut h = std::hash::DefaultHasher::new();
             one(&part, &mut h);
-            if !matches!(part, Part::Model(_)) {
-                while let Some(next) = plan.next_if(|p| !matches!(p, Part::Model(_))) {
+            if !part.is_line() {
+                while let Some(next) = plan.next_if(|p| !p.is_line()) {
                     one(&next, &mut h);
                 }
             }
