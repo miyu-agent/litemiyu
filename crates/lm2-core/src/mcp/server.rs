@@ -21,8 +21,12 @@ use super::config::{EnvValue, McpServer, Reach};
 use super::failed::{Failed, Stop};
 use super::http::Http;
 use super::json::J;
+use super::sse::Sse;
 use super::stdio::{Launch, Pipe};
 use crate::setup::Paths;
+
+/// 网址的服务连之前备好的：解析好的网址、要带的请求头、发请求的客户端。
+type Web = (lm2_net::Url, Vec<(String, String)>, lm2_net::Client);
 
 /// 丢下客户端以后等它自己退出多久，没退的杀掉。
 pub(crate) const GRACE: Duration = Duration::from_secs(5);
@@ -73,6 +77,8 @@ pub(crate) struct Server {
     relisting: AtomicU64,
     /// 这一次列到的工具有没收的，已经提示过了（[`super::Servers::untold`]）；再列一次重来。
     pub(crate) told: AtomicBool,
+    /// 只写了 `url` 的服务认出来只会旧式的 HTTP+SSE（新式的 POST 被拒了、旧式的连上了）：这个进程里再起它直接走旧式。
+    old: AtomicBool,
 }
 
 /// 起服务的那一份（同一时刻只有一个）：别人在起的时候等它起完，每 [`super::outlet::TICK`] 看一眼调的一方停没停，停了的不等
@@ -165,6 +171,7 @@ impl Server {
             last: Mutex::new(Instant::now()),
             relisting: AtomicU64::new(0),
             told: AtomicBool::new(false),
+            old: AtomicBool::new(false),
         }
     }
 
@@ -239,22 +246,69 @@ impl Server {
         Ok(client)
     }
 
+    /// 环境变量、请求头里引用的值这一刻取出来；取不到的不要。
+    #[optimize(size)]
+    fn resolve(&self, pairs: &[(String, EnvValue)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .filter_map(|(name, value)| Some((name.clone(), value.resolve(&self.paths)?)))
+            .collect()
+    }
+
+    /// 网址的服务：解析好的网址、要带的请求头、建好的客户端。令牌不明文发到别的机器上：`http://` 只给本机地址。
+    #[optimize(size)]
+    fn web(
+        &self,
+        url: &str,
+        bearer: Option<&EnvValue>,
+        headers: &[(String, EnvValue)],
+    ) -> Result<Web, Failed> {
+        if url.starts_with("http://") && !crate::models::on_this_machine(url) {
+            return Err(Failed::Closed);
+        }
+        let parsed = lm2_net::Url::parse(url).map_err(|_| Failed::Closed)?;
+        let tls = crate::setup::tls().map_err(|_| Failed::Closed)?;
+        let client = lm2_net::Client::new(tls, lm2_net::Proxies::from_env());
+        let mut sent: Vec<(String, String)> = Vec::new();
+        // `bearer` 单独解开、单独冠上 `Bearer `：配置里自己写的请求头照原样发。
+        if let Some(token) = bearer.and_then(|b| b.resolve(&self.paths)) {
+            sent.push(("Authorization".to_owned(), format!("Bearer {token}")));
+        }
+        sent.extend(self.resolve(headers));
+        Ok((parsed, sent, client))
+    }
+
+    /// 旧式 HTTP+SSE 的服务：开事件流、等它给收消息的地址（最多照握手的时限）。事件流另用一个读不限时的客户端。
+    #[optimize(size)]
+    fn old_wire(
+        &self,
+        (url, bearer, headers): (&str, Option<&EnvValue>, &[(String, EnvValue)]),
+        stop: Stop<'_>,
+    ) -> Result<Wire, Failed> {
+        let (parsed, sent, post) = self.web(url, bearer, headers)?;
+        let tls = crate::setup::tls().map_err(|_| Failed::Closed)?;
+        let stream =
+            lm2_net::Client::new(tls, lm2_net::Proxies::from_env()).read_timeout(Duration::ZERO);
+        let opened = Sse::open(
+            (post, stream),
+            parsed,
+            sent,
+            self.log.clone(),
+            (self.waits.answer, stop),
+        )?;
+        Ok(Wire::Sse(Box::new(opened)))
+    }
+
     /// 起一次：拉起进程或者接上网址、认时代、列工具。没成的收掉起了的那一头。
     #[optimize(size)]
     fn start(&self, stop: Stop<'_>) -> Result<(Client, u64), Failed> {
-        let resolve = |pairs: &[(String, EnvValue)]| -> Vec<(String, String)> {
-            pairs
-                .iter()
-                .filter_map(|(name, value)| Some((name.clone(), value.resolve(&self.paths)?)))
-                .collect()
-        };
         let wire = match &self.config.reach {
             Reach::Command { command, env } => {
                 let (program, args) = command.split_first().ok_or(Failed::Closed)?;
                 let launch = Launch {
                     program: program.clone(),
                     args: args.to_vec(),
-                    env: resolve(env),
+                    env: self.resolve(env),
                 };
                 Wire::Pipe(Pipe::spawn(&launch, &self.dir, &self.log).map_err(|_| Failed::Closed)?)
             }
@@ -262,27 +316,42 @@ impl Server {
                 url,
                 bearer,
                 headers,
-            } => {
-                // 令牌不明文发到别的机器上：`http://` 只给本机地址。
-                let local = crate::models::on_this_machine(url);
-                if url.starts_with("http://") && !local {
-                    return Err(Failed::Closed);
-                }
-                let parsed = lm2_net::Url::parse(url).map_err(|_| Failed::Closed)?;
-                let tls = crate::setup::tls().map_err(|_| Failed::Closed)?;
-                let client = lm2_net::Client::new(tls, lm2_net::Proxies::from_env());
-                let mut sent: Vec<(String, String)> = Vec::new();
-                // `bearer` 单独解开、单独冠上 `Bearer `：配置里自己写的请求头照原样发。
-                if let Some(token) = bearer.as_ref().and_then(|b| b.resolve(&self.paths)) {
-                    sent.push(("Authorization".to_owned(), format!("Bearer {token}")));
-                }
-                sent.extend(resolve(headers));
+            } if !self.old.load(Ordering::SeqCst) => {
+                let (parsed, sent, client) = self.web(url, bearer.as_ref(), headers)?;
                 Wire::Http(Box::new(Http::new(client, parsed, sent, self.log.clone())))
             }
+            Reach::Url {
+                url,
+                bearer,
+                headers,
+            }
+            | Reach::Sse {
+                url,
+                bearer,
+                headers,
+            } => self.old_wire((url, bearer.as_ref(), headers), stop)?,
         };
         let known = self.listing().era;
         let hello = ("litemiyu".to_owned(), crate::prompt::VERSION.to_owned());
-        let client = match Client::connect(wire, hello, known.as_ref(), self.waits, stop) {
+        let mut connected = Client::connect(wire, hello.clone(), known.as_ref(), self.waits, stop);
+        // 规范的向后兼容：新式的 POST 被 400、404、405 拒了的，GET 同一个网址等 `endpoint`，等到了就是旧式的 HTTP+SSE。
+        if let (
+            Err(Failed::Refused(_)),
+            Reach::Url {
+                url,
+                bearer,
+                headers,
+            },
+        ) = (&connected, &self.config.reach)
+        {
+            connected = self
+                .old_wire((url, bearer.as_ref(), headers), stop)
+                .and_then(|wire| Client::connect(wire, hello, known.as_ref(), self.waits, stop));
+            if connected.is_ok() {
+                self.old.store(true, Ordering::SeqCst);
+            }
+        }
+        let client = match connected {
             Ok(client) => client,
             Err(why) => {
                 // 探的时候服务退出了的（旧时代的服务有的收到不认识的请求就退出）：下次照旧时代起它。

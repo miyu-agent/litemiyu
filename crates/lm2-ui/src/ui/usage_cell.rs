@@ -4,8 +4,8 @@
 //! 的 [`Piece::keep`]，先省花费、再省累计）。花费照 Miyu 旧版接在累计后面（2026-10-07 项目主人定：只写算得出的那部分），
 //! 连同子代理（`Talk::spent`）；模型没价格、一笔金额都没有的不画那一段，连段前的分隔一起不画。
 //!
-//! 环以后 Miyu 加的两样留着、排在后面：会话卡住的两种，上下文那一段变红，后面跟红字和一个能点的「压缩」；正在压缩的后面写
-//! 转圈和「正在压缩上下文」。这两样比累计晚丢。
+//! 环以后 Miyu 加的留着、排在后面：会话卡住的两种，上下文那一段变红，后面跟红字和一个能点的「压缩」，比累计晚丢。正在压缩的
+//! 时候照平常的样子画，不写卡住（2026-12-18 项目主人：底栏不要转圈和「正在压缩上下文」，正文里压缩那一行照旧）。
 //!
 //! 只排成几截（[`Piece`]），挑哪几截放得下、画在哪由 `footer.rs` 办。
 
@@ -33,12 +33,12 @@ pub enum Hit {
 pub struct Piece {
     pub keep: u8,
     pub tight: bool,
-    pub hit: Option<Hit>,
+    pub hit: Hit,
     pub spans: Vec<Span<'static>>,
 }
 
 impl Piece {
-    fn new(keep: u8, tight: bool, hit: Option<Hit>, spans: Vec<Span<'static>>) -> Self {
+    fn new(keep: u8, tight: bool, hit: Hit, spans: Vec<Span<'static>>) -> Self {
         Self {
             keep,
             tight,
@@ -57,13 +57,11 @@ pub struct Facts<'a> {
     /// 花了多少，写好的（`$0.42 + ¥1.30`）；没有数的是 `None`。
     pub spent: Option<String>,
     pub texts: &'a UsageCellTexts,
-    /// 转圈的几帧（同运行状态行）。
-    pub spinner: &'a [String],
 }
 
 /// 上下文那一段（照先后排在最前，最后才丢）。
 pub(crate) const CONTEXT: u8 = 6;
-/// 卡住、正在压缩时排在后面的那几截：比累计晚丢。
+/// 卡住时排在后面的那几截：比累计晚丢。
 pub(crate) const STATE: u8 = 5;
 /// 累计那一段。
 pub(crate) const TOTAL: u8 = 3;
@@ -71,7 +69,7 @@ pub(crate) const TOTAL: u8 = 3;
 pub(crate) const SPENT: u8 = 2;
 
 /// 用量那一格排成的几截；什么都还没有（上下文、累计都是 0）的是空的。`hovered` 是指针停在哪一截上（加粗，「压缩」另加
-/// 下划线）。正在压缩的转圈照这一帧的钟（`live.rs`）。
+/// 下划线）。
 pub fn pieces(facts: &Facts, hovered: Option<Hit>) -> Vec<Piece> {
     let (t, texts) = (facts.t, facts.texts);
     let bold = |hit: Hit, style: Style| {
@@ -81,8 +79,8 @@ pub fn pieces(facts: &Facts, hovered: Option<Hit>) -> Vec<Piece> {
             style
         }
     };
-    let compacting = t.compacting_shown();
-    let stuck = (!compacting).then(|| t.stuck()).flatten();
+    // 正在压缩的不算卡住。
+    let stuck = (!t.compacting_shown()).then(|| t.stuck()).flatten();
     let mut out = Vec::new();
     // 卡住的：上下文那一段变红。
     let context_style = match stuck {
@@ -91,22 +89,17 @@ pub fn pieces(facts: &Facts, hovered: Option<Hit>) -> Vec<Piece> {
     };
     if let Some(context) = context_text(t.context, t.limits.window, texts) {
         let span = Span::styled(context, bold(Hit::Usage, context_style));
-        out.push(Piece::new(CONTEXT, false, Some(Hit::Usage), vec![span]));
+        out.push(Piece::new(CONTEXT, false, Hit::Usage, vec![span]));
     }
     if let Some(total) = total_text(&facts.total, texts) {
         let span = Span::styled(total, bold(Hit::Usage, theme::dim()));
-        out.push(Piece::new(TOTAL, false, Some(Hit::Usage), vec![span]));
+        out.push(Piece::new(TOTAL, false, Hit::Usage, vec![span]));
     }
     if let Some(spent) = &facts.spent {
         let span = Span::styled(spent.clone(), bold(Hit::Usage, theme::dim()));
-        out.push(Piece::new(SPENT, false, Some(Hit::Usage), vec![span]));
+        out.push(Piece::new(SPENT, false, Hit::Usage, vec![span]));
     }
-    if compacting {
-        let spin = super::live::spin(facts.spinner, theme::dim(), |_| {
-            format!(" {}", texts.compacting)
-        });
-        out.push(Piece::new(STATE, false, None, vec![spin]));
-    } else if let Some(stuck) = stuck {
+    if let Some(stuck) = stuck {
         let words = match stuck {
             Stuck::Failed => &texts.failed,
             Stuck::Over => &texts.over,
@@ -121,13 +114,13 @@ pub fn pieces(facts: &Facts, hovered: Option<Hit>) -> Vec<Piece> {
         out.push(Piece::new(
             STATE,
             false,
-            Some(Hit::Usage),
+            Hit::Usage,
             vec![Span::styled(words.clone(), red)],
         ));
         out.push(Piece::new(
             STATE,
             true,
-            Some(Hit::Compact),
+            Hit::Compact,
             vec![Span::styled(texts.compact.clone(), button)],
         ));
     }

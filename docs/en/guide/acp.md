@@ -67,7 +67,7 @@ Providers, skills, MCP servers, presets and other settings are still managed in 
 
 When a thread starts, the editor can hand the MCP servers in its own configuration to LiteMiyu (in Zed, `context_servers` in the settings). LiteMiyu connects to them and the AI can call their tools. You do not need to repeat them in LiteMiyu's configuration.
 
-- Two transports are supported: starting a command (stdio) and an HTTP URL. Servers that use the SSE transport are not supported.
+- Two transports are supported: starting a command (stdio) and an HTTP URL. Servers that the editor marks as SSE (`"type": "sse"`) are not supported; for a server handed over as an HTTP URL that actually only supports the older HTTP+SSE, LiteMiyu switches to the older transport as the specification describes (see [Skills and MCP](skills-mcp.md#transports)).
 - The AI calls these servers' tools with the command `"$LITEMIYU_BIN" tool <server>.<tool>`, just like the servers in LiteMiyu's configuration; see [Skills and MCP](skills-mcp.md#mcp). The server name is derived from the name in the editor: letters become lowercase, and every character that is not a letter or a digit becomes `-`. For example, `My Tools` becomes `my-tools`.
 - If a server from the editor has the same name as one in LiteMiyu's configuration, the one in LiteMiyu's configuration is used.
 - Presets and switches apply to these servers as well. For example, a server is not used when the session's preset does not allow it.

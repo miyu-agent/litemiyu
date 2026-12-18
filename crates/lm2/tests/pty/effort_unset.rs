@@ -43,10 +43,16 @@ fn body_of(bodies: &[Vec<u8>], text: &str) -> String {
 }
 
 /// 开 `/effort`，等它列出几档，挪到第 `n` 行（第 0 行「默认」）。
+///
+/// 列出来了看框的标题：模型列表载完以前标题只写「思考程度」、框里写「正在加载模型…」，载完了标题带上模型的名字。不能等
+/// `high` 这个字：底栏本来就写着「m1 fake · high」，一开框就算等到了，慢的机器上按键、断言都落在载完以前。
 fn open_at(session: &Session, n: usize) {
     session.type_text("/effort");
     session.press_enter();
-    session.wait_for("high", "列出几档");
+    session.wait_until("列出几档", |s| {
+        let screen = s.screen();
+        screen.contains("─ 思考程度 · ") || screen.contains("─ Thinking effort · ")
+    });
     for _ in 0..4 {
         session.press(UP);
     }

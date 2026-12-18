@@ -51,14 +51,21 @@ impl Transcript {
             // 有进度条的先走满、停一下再换（`climb`）；没有条的当场换。
             // 提前在后台开始压：正文不写（提示由 App 弹，「正文」第 9 条）。
             Compaction::Started => {}
-            // 提前在后台压好、没停下来等就换上了：正文不写（同上）。
-            Compaction::Done { prepared: true, .. } if self.compacting.is_none() => {
+            // 提前在后台压好、没停下来等就换上了：正文不写（同上）。上下文当场换成压完估的数（底栏、侧边栏、`/status`
+            // 照它写），下一次请求说完再照实际的写；原来停在压缩以前的数，手动 `/compact` 要等下一句话的回答才变。
+            Compaction::Done {
+                prepared: true,
+                after,
+                ..
+            } if self.compacting.is_none() => {
                 self.manual_compaction = false;
                 self.compaction_trouble = false;
+                self.context = after;
             }
             Compaction::Done { before, after, .. } => {
                 self.manual_compaction = false;
                 self.compaction_trouble = false;
+                self.context = after;
                 let text = words
                     .done
                     .replace("{before}", &meter::short(before))

@@ -13,6 +13,7 @@ use super::failed::{Failed, Stop};
 use super::http::Http;
 use super::json::J;
 use super::limits::Taken;
+use super::sse::Sse;
 use super::stdio::Pipe;
 
 /// 新时代我们说的版本，挑的时候从新往旧排。
@@ -64,6 +65,7 @@ impl Default for Waits {
 pub(crate) enum Wire {
     Pipe(Pipe),
     Http(Box<Http>),
+    Sse(Box<Sse>),
 }
 
 impl Wire {
@@ -79,6 +81,7 @@ impl Wire {
         match self {
             Wire::Pipe(pipe) => pipe.ask(method, params, wait, stop, cancel),
             Wire::Http(http) => http.ask(method, params, wait, stop, cancel),
+            Wire::Sse(sse) => sse.ask(method, params, wait, stop, cancel),
         }
     }
 
@@ -87,6 +90,7 @@ impl Wire {
         match self {
             Wire::Pipe(pipe) => pipe.tell(method, params),
             Wire::Http(http) => http.tell(method, params),
+            Wire::Sse(sse) => sse.tell(method, params),
         }
     }
 
@@ -95,6 +99,7 @@ impl Wire {
         match self {
             Wire::Pipe(pipe) => pipe.is_open(),
             Wire::Http(http) => http.is_open(),
+            Wire::Sse(sse) => sse.is_open(),
         }
     }
 
@@ -103,14 +108,17 @@ impl Wire {
         match self {
             Wire::Pipe(pipe) => pipe.changes(),
             Wire::Http(http) => http.changes(),
+            Wire::Sse(sse) => sse.changes(),
         }
     }
 
-    /// 停：进程的关标准输入、等 `grace`、整组杀掉；网址的没有要收的。
+    /// 停：进程的关标准输入、等 `grace`、整组杀掉；旧式网址的关掉事件流；新式网址的没有要收的。
     #[optimize(size)]
     pub(crate) fn finish(&self, grace: Duration) {
-        if let Wire::Pipe(pipe) = self {
-            pipe.finish(grace);
+        match self {
+            Wire::Pipe(pipe) => pipe.finish(grace),
+            Wire::Sse(sse) => sse.finish(),
+            Wire::Http(_) => {}
         }
     }
 }
@@ -144,6 +152,11 @@ impl Client {
             instructions: None,
             tokens: std::sync::atomic::AtomicU64::new(1),
         };
+        // 旧式 HTTP+SSE 的服务只有旧时代（2024-11-05），直接握手。
+        if matches!(client.wire, Wire::Sse(_)) {
+            client.shake(stop)?;
+            return Ok(client);
+        }
         let legacy_first = matches!(known, Some(Era::Legacy(_)));
         if !legacy_first || client.shake(stop).is_err() {
             client.discover(stop)?;
@@ -298,7 +311,10 @@ impl Client {
                 Err(Failed::Rpc { code, .. }) if !MODERN_ERRORS.contains(&code) => {
                     return self.shake(stop);
                 }
-                Err(Failed::TimedOut | Failed::Malformed(_)) => return self.shake(stop),
+                // 网址的服务被拒了（规范：探时代的那一次回 400 而回应体不是新式的错的，退回 `initialize`）。
+                Err(Failed::TimedOut | Failed::Malformed(_) | Failed::Refused(_)) => {
+                    return self.shake(stop);
+                }
                 Err(other) => return Err(other),
             };
             let Some(common) = MODERN

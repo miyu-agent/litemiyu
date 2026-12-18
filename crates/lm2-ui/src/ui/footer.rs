@@ -42,13 +42,12 @@ pub fn draw(frame: &mut Frame, area: Rect, seen: &Seen, screen: &Screen) -> Hits
             .replace("{count}", &count.to_string())
     });
     let button_w = button.as_ref().map_or(0, |b| b.width() + GAP);
-    // 用量那一格（`usage_cell.rs`）：上下文、累计；卡住的红字加「压缩」，正在压的转圈。
+    // 用量那一格（`usage_cell.rs`）：上下文、累计、花费；卡住的红字加「压缩」。
     let facts = usage_cell::Facts {
         t: &seen.talk.transcript,
         total: seen.talk.usage_total(),
         spent: seen.spent(),
         texts: &seen.config.front.usage_cell,
-        spinner: &seen.config.timeline.spinner,
     };
     let cells: Vec<Part> = usage_cell::pieces(&facts, hovered(screen))
         .into_iter()
@@ -253,7 +252,7 @@ impl From<usage_cell::Piece> for Part {
         Self {
             keep: p.keep,
             tight: p.tight,
-            hit: p.hit,
+            hit: Some(p.hit),
             spans: p.spans,
         }
     }

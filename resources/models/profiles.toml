@@ -49,3 +49,10 @@ headers = { "x-opencode-session" = "ses_{session_digest}" }
 [providers.opencode]
 headers = { "User-Agent" = "opencode/2.0.21", "x-opencode-client" = "cli", "x-opencode-project" = "global", "x-opencode-session" = "ses_{session_digest}" }
 placeholder_tools = ["read", "shell"]
+
+# Command Code 的 Provider API：驱动、地址照目录（https://api.commandcode.ai/provider/v1，Claude 的几个模型走 anthropic，别的走
+# openai-chat）。每段对话要带一个不变的会话编号 `CommandCode-Session-Id`（可打印的 ASCII，至多 256 个字）；2026-12-23 00:00 UTC
+# 起不带的回 400 `session_id_required`（官方文档 https://commandcode.ai/docs/provider）。**没有 key 实测过**（2026-12-18）：照官方
+# 文档和别的客户端的做法写的，值同 opencode 那两家用会话编号的摘要。头只发给这一家。
+[providers.commandcode]
+headers = { "CommandCode-Session-Id" = "ses_{session_digest}" }

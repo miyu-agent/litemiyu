@@ -1,7 +1,7 @@
 //! shell 里斜杠命令办完留下的那一行只写结果（SH-6，2026-12-07 项目主人：「切换会话的时候只需要提示已切换会话：<会话 title> 就可以了，
 //! 其他命令也是同理」）；换了思考程度的也留一行（原来什么都不说）。
 
-use super::{nothing, say, terminal};
+use super::{nothing, say, say_with, terminal};
 use crate::cli::{Home, serve, stream};
 use crate::replies::says;
 
@@ -142,5 +142,45 @@ fn switching_presets_leaves_only_the_result() {
         !said.lines(120).join("\n").contains("预设已换成"),
         "下一句也不补印那一行：{:?}",
         said.shown
+    );
+}
+
+#[test]
+fn a_slow_preset_switch_still_says_it_became_the_default() {
+    // 慢的机器上「换成了」在界面画完一帧以后才到（收工前的栅栏才把它收进来），设默认是收到它以后才交给引擎写的：原来没等写完
+    // 就收工，结果那一句成了不带「设为默认」的。用测试的口子让换预设慢一点，在快的机器上也是这个先后。
+    let server = serve(vec![stream(says(&["第一句的回答"]))]);
+    let home = Home::new(Some(&server.base_url));
+    let token = terminal("preset-slow");
+    // 两次都带着口子：第二次接上的若是第一次留下的那个进程，也是慢的。
+    let slow: &[(&str, &str)] = &[("LITEMIYU_TEST_PRESET_SWITCH_MS", "400")];
+    let said = say_with(
+        &home,
+        &home.work,
+        (40, 120),
+        ("头一句话", &token, None),
+        (&[], slow),
+        nothing,
+    );
+    assert_eq!(said.code, Some(0), "{:?}", said.shown);
+    let said = say_with(
+        &home,
+        &home.work,
+        (40, 120),
+        ("/preset bare", &token, None),
+        (&[], slow),
+        nothing,
+    );
+    assert_eq!(said.code, Some(0), "{:?}", said.shown);
+    let lines = said.lines(120);
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.trim() == "已切换预设并设为默认：无功能"),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.join("\n").contains("已切换并设为默认"),
+        "提示不另印：{lines:#?}"
     );
 }

@@ -100,11 +100,39 @@ pub fn enable_raw_mode() -> io::Result<()> {
 /// 当场改终端的模式；被信号打断的再改一遍（2026-11-27 帮手五十五在 Mac 上量到：后台的 litemiyu 改模式时被停住，`fg` 回来以后
 /// 这一下交回 `EINTR`，原来当成出错、整个程序退出，`bg` 再 `fg` 就没了；Linux 上内核自己重来，见不到）。
 fn set_now(tty: BorrowedFd<'_>, modes: &Termios) -> io::Result<()> {
+    let modes = as_given(modes);
     loop {
-        match rustix::termios::tcsetattr(tty, OptionalActions::Now, modes) {
+        match rustix::termios::tcsetattr(tty, OptionalActions::Now, &modes) {
             Err(rustix::io::Errno::INTR) => {}
             done => return done.map_err(io::Error::from),
         }
+    }
+}
+
+/// 交给 `tcsetattr` 的那一份，让终端的模式照读到的原样写回去。
+///
+/// rustix 在 Linux 上走 libc 那一套的平台（它没有直接发系统调用那一套的，比如 LoongArch）上，`tcsetattr` 总照输入速度把
+/// `c_cflag` 里输入波特率那几位（`CIBAUD`）明写出来。内核给的那几位常是 0（输入速度同输出），照原样写回就该还是 0；不改的话
+/// `stty -g` 看到的 `c_cflag` 多了那几位（例如 `bf` 成了 `f00bf`），终端没有原样还回去。输入速度记成 0 时它写的正是 0。
+/// 只在那几位本来就是 0 时这样办（`set_input_speed(0)` 清掉那几位以后什么都没变）；别的平台上 rustix 照原样发，这里不碰。
+pub(crate) fn as_given(modes: &Termios) -> std::borrow::Cow<'_, Termios> {
+    let libc_backend = cfg!(all(
+        target_os = "linux",
+        not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "arm",
+            target_arch = "aarch64",
+            target_arch = "riscv64"
+        ))
+    ));
+    let mut given = modes.clone();
+    match libc_backend
+        && given.set_input_speed(0).is_ok()
+        && given.control_modes == modes.control_modes
+    {
+        true => std::borrow::Cow::Owned(given),
+        false => std::borrow::Cow::Borrowed(modes),
     }
 }
 

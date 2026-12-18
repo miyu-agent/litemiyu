@@ -70,6 +70,11 @@ impl App {
         });
     }
 
+    /// 还有交给引擎、还没写完的默认（shell 集成收工以前等它们写完，`shellhook/run/step.rs` 的 `settled`）。
+    pub fn defaults_waiting_inline(&self) -> bool {
+        !self.boxes.defaults.waiting.is_empty()
+    }
+
     /// 引擎写完了一件默认。
     pub(super) fn default_written(&mut self, written: Result<(), String>) {
         let waiting = self.boxes.defaults.waiting.pop_front();

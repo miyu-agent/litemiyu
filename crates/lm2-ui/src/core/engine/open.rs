@@ -337,6 +337,10 @@ fn read_out(
     }
     if read.is_ok() {
         replay.finish(close, &mut batch);
+        // 撤掉了的那一轮的用量补发时也收了：上下文那一格照还算数的几行再定一次（`context.rs`）。
+        if let Some(used) = super::context::now(log, upto) {
+            batch.push(Push::Context(used));
+        }
     }
     hand(deliver, wrap, &mut batch, &mut waiting);
     read.map(|()| (replay.tally.take(), upto))

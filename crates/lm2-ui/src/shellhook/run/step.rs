@@ -287,6 +287,9 @@ impl Run {
     }
 
     /// 了结了没有：界面那一份状态说了结了，再过一道栅栏（引擎把交给它的都办完了，接着开的一轮不会还在路上）还是这样。
+    ///
+    /// 栅栏里收进来的消息可能又交给引擎一件记默认（`/preset 名字` 换成了以后接着设默认，`defaults.rs`）：它排在这道栅栏后面，
+    /// 还没写完。这时不算了结，再过一道栅栏等它写完，结果那一句照写完的说；不然说成哪一句看机器快慢。
     #[optimize(size)]
     pub(super) fn settled(&mut self) -> bool {
         if !self.app.settled_inline(self.wait_jobs) {
@@ -298,6 +301,7 @@ impl Run {
         self.app.settled_inline(self.wait_jobs)
             && self.app.panel_inline().is_none()
             && !self.app.opening_inline()
+            && !self.app.defaults_waiting_inline()
     }
 
     /// 过一道栅栏：等引擎把交给它的都办完，它这期间交来的都办掉。交回等到了没有（引擎不在了、太久的、等的时候前台不在了、

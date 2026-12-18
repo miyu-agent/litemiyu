@@ -34,6 +34,9 @@ pub enum Failed {
     NoCommonVersion(Vec<String>),
     /// 新时代的服务要客户端补信息再问一次：不支持。
     InputRequired,
+    /// 网址的服务还没握上手就把 POST 拒了（`400`、`404`、`405`，回应体不是 JSON-RPC 的错）：照规范的向后兼容，可能是只会旧式
+    /// HTTP+SSE 的服务（`sse.rs`），起服务的一方再那样试一次。
+    Refused(u16),
 }
 
 impl fmt::Display for Failed {
@@ -51,6 +54,9 @@ impl fmt::Display for Failed {
                 offered.join(", ")
             ),
             Failed::InputRequired => write!(f, "the MCP server asked for more input"),
+            Failed::Refused(status) => {
+                write!(f, "the MCP server refused the POST with HTTP {status}")
+            }
         }
     }
 }

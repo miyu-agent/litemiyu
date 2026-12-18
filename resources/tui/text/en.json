@@ -479,8 +479,7 @@
     "total": "Σ{tokens}(C{percent}%)",
     "failed": "Context compaction failed",
     "over": "Context exceeds the window",
-    "compact": "Compact",
-    "compacting": "Compacting context"
+    "compact": "Compact"
   },
   "status": {
     "new_title": "New session",

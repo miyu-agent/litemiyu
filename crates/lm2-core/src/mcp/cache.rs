@@ -52,6 +52,11 @@ fn key(server: &McpServer) -> (Vec<String>, Vec<String>) {
             url,
             bearer,
             headers,
+        }
+        | Reach::Sse {
+            url,
+            bearer,
+            headers,
         } => (
             vec![url.clone()],
             bearer
@@ -95,6 +100,15 @@ pub(crate) fn masked(server: &McpServer) -> McpServer {
             bearer,
             headers,
         } => Reach::Url {
+            url: hidden(std::slice::from_ref(url)),
+            bearer: bearer.as_ref().map(|_| EnvValue::Text(String::new())),
+            headers: names(headers),
+        },
+        Reach::Sse {
+            url,
+            bearer,
+            headers,
+        } => Reach::Sse {
             url: hidden(std::slice::from_ref(url)),
             bearer: bearer.as_ref().map(|_| EnvValue::Text(String::new())),
             headers: names(headers),
