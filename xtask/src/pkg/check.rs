@@ -184,7 +184,7 @@ pub(super) fn pacman_metadata(info: &str, unpacked: &Unpacked) -> Vec<String> {
     for (key, wanted) in [
         ("pkgname", NAME.to_owned()),
         ("pkgver", package_version(Format::Pacman, &unpacked.version)),
-        ("arch", unpacked.arch.linux().to_owned()),
+        ("arch", unpacked.arch.pacman().to_owned()),
     ] {
         if found.get(key) != Some(&wanted) {
             problems.push(format!(

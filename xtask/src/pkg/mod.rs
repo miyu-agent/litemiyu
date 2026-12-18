@@ -2,8 +2,9 @@
 //! 那一份（一字不差）；没有运行时依赖（程序是 musl 全静态的单文件，`cargo xtask dist-check` 查着）。
 //!
 //! `cargo xtask pkg <压缩包> --format deb|rpm|pacman [--out <目录>]`：
-//! 1. 压缩包的名字是 `litemiyu-<版本>-linux-<架构>.tar.gz`（架构 `x86_64`、`aarch64`），里面只有同名的一层目录、三个文件和
+//! 1. 压缩包的名字是 `litemiyu-<版本>-linux-<架构>.tar.gz`（架构 `x86_64`、`aarch64`、`loongarch64`），里面只有同名的一层目录、三个文件和
 //!    工具 `tools/web`（同 `dist-check`）；版本只认 `年.月.序号` 和 `年.月.序号-rc.N`。不跑程序，所以哪个架构的包都能在这台机器上打。
+//!    包里写的架构各家不同（[`Arch`]）：龙芯 deb 写 `loong64`、rpm 写 `loongarch64`、pacman 写 `loong64`。
 //! 2. 照各家的规矩摆文件（[`layout`]）：都有 `/usr/bin/litemiyu`，和随程序装的工具 `/usr/share/litemiyu/tools/web`
 //!    （CT-10：程序照 `/usr/bin` 旁边的 `../share/litemiyu/tools` 认它，原样放、0755）；许可证 rpm、pacman 放 `/usr/share/licenses/litemiyu/`
 //!    （同 AUR 的 PKGBUILD），deb 照 Debian 的习惯放 `/usr/share/doc/litemiyu/copyright`（说明加 `LICENSE` 原文）、
@@ -102,19 +103,21 @@ impl Format {
     }
 }
 
-/// 两个 Linux 架构。
+/// 三个 Linux 架构。龙芯只管新世界（上游内核和新版发行版的那一套接口）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arch {
     X86_64,
     Aarch64,
+    Loongarch64,
 }
 
 impl Arch {
-    /// rpm、pacman 和压缩包名里的写法。
+    /// rpm 和压缩包名里的写法（同 `uname -m`）。
     fn linux(self) -> &'static str {
         match self {
             Self::X86_64 => "x86_64",
             Self::Aarch64 => "aarch64",
+            Self::Loongarch64 => "loongarch64",
         }
     }
 
@@ -123,6 +126,15 @@ impl Arch {
         match self {
             Self::X86_64 => "amd64",
             Self::Aarch64 => "arm64",
+            Self::Loongarch64 => "loong64",
+        }
+    }
+
+    /// pacman 的写法（`CARCH`）：龙芯的 Arch 发行版写 `loong64`，别的同 [`Self::linux`]。
+    fn pacman(self) -> &'static str {
+        match self {
+            Self::Loongarch64 => "loong64",
+            _ => self.linux(),
         }
     }
 
@@ -130,7 +142,8 @@ impl Arch {
     fn of(self, format: Format) -> &'static str {
         match format {
             Format::Deb => self.deb(),
-            Format::Rpm | Format::Pacman => self.linux(),
+            Format::Rpm => self.linux(),
+            Format::Pacman => self.pacman(),
         }
     }
 }
@@ -174,14 +187,14 @@ fn file_name(format: Format, version: &str, arch: Arch) -> String {
         Format::Pacman => format!(
             "{NAME}-{}-{RELEASE}-{}.pkg.tar.zst",
             packaging::pkgver(version),
-            arch.linux()
+            arch.pacman()
         ),
     }
 }
 
 /// 从压缩包名 `litemiyu-<版本>-linux-<架构>.tar.gz` 取版本和架构。
 fn archive_name(file: &str) -> Result<(String, Arch), String> {
-    let wrong = || format!("{file} 不是 litemiyu-<版本>-linux-<x86_64|aarch64>.tar.gz");
+    let wrong = || format!("{file} 不是 litemiyu-<版本>-linux-<x86_64|aarch64|loongarch64>.tar.gz");
     let (version, arch) = file
         .strip_prefix("litemiyu-")
         .and_then(|rest| rest.strip_suffix(".tar.gz"))
@@ -190,6 +203,7 @@ fn archive_name(file: &str) -> Result<(String, Arch), String> {
     let arch = match arch {
         "x86_64" => Arch::X86_64,
         "aarch64" => Arch::Aarch64,
+        "loongarch64" => Arch::Loongarch64,
         _ => return Err(wrong()),
     };
     release_version(version)?;

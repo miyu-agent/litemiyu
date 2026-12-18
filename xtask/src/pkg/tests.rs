@@ -18,7 +18,7 @@ fn prerelease_versions_use_each_formats_own_spelling() {
 /// 文件名里没有 `~`（GitHub 的 Release 会把它换成 `.`）：deb、rpm 照发版标签的写法，pacman 照 pkgver。
 #[test]
 fn file_names_follow_each_formats_custom_without_a_tilde() {
-    let names: Vec<String> = [Arch::X86_64, Arch::Aarch64]
+    let names: Vec<String> = [Arch::X86_64, Arch::Aarch64, Arch::Loongarch64]
         .iter()
         .flat_map(|arch| {
             [Format::Deb, Format::Rpm, Format::Pacman].map(|format| file_name(format, RC, *arch))
@@ -33,6 +33,9 @@ fn file_names_follow_each_formats_custom_without_a_tilde() {
             "litemiyu_2026.11.0-rc.1-1_arm64.deb",
             "litemiyu-2026.11.0-rc.1-1.aarch64.rpm",
             "litemiyu-2026.11.0rc1-1-aarch64.pkg.tar.zst",
+            "litemiyu_2026.11.0-rc.1-1_loong64.deb",
+            "litemiyu-2026.11.0-rc.1-1.loongarch64.rpm",
+            "litemiyu-2026.11.0rc1-1-loong64.pkg.tar.zst",
         ]
     );
     assert!(names.iter().all(|name| !name.contains('~')));
@@ -72,6 +75,10 @@ fn the_archive_name_gives_version_and_architecture() {
     assert_eq!(
         archive_name("litemiyu-2026.11.0-linux-aarch64.tar.gz").unwrap(),
         ("2026.11.0".to_owned(), Arch::Aarch64)
+    );
+    assert_eq!(
+        archive_name("litemiyu-2026.11.0-linux-loongarch64.tar.gz").unwrap(),
+        ("2026.11.0".to_owned(), Arch::Loongarch64)
     );
     for bad in [
         "litemiyu-2026.11.0-macos-aarch64.tar.gz",

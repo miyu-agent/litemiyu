@@ -319,7 +319,7 @@ pub(super) fn pkginfo(
          arch = {}\n\
          license = {spdx}\n",
         package_version(Format::Pacman, version),
-        arch.linux()
+        arch.pacman()
     )
 }
 

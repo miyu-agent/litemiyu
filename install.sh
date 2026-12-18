@@ -539,7 +539,8 @@ detect_target() {
       case "$arch" in
         x86_64|amd64) TARGET=linux-x86_64 ;;
         aarch64|arm64) TARGET=linux-aarch64 ;;
-        *) refuse_source "Linux 上暂时只有 x86_64 和 aarch64 的包，这台机器是 $arch" "only x86_64 and aarch64 builds exist for Linux, this machine is $arch" ;;
+        loongarch64) TARGET=linux-loongarch64 ;;
+        *) refuse_source "Linux 上只有 x86_64、aarch64、loongarch64 的包，本机是 $arch" "only x86_64, aarch64 and loongarch64 builds exist for Linux, this machine is $arch" ;;
       esac
       name=$(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | head -n 1 | tr -d '"' || true)
       OS_DESC="${name:-Linux} $arch" ;;
@@ -565,9 +566,9 @@ refuse_source() {
 }
 
 # 这台机器走哪种装法：aur、brew、local。root 一律 local（装到 /usr/local）：makepkg、brew 都不许用 root 运行。
-# Android 一律 local：pacman 版的 Termux 也有 pacman，AUR 上的包是给 Arch 的。
+# Android 一律 local：pacman 版的 Termux 也有 pacman，AUR 上的包是给 Arch 的。龙芯一律 local：AUR 上的包只有 x86_64 和 aarch64 的。
 route() {
-  if [ "$AS_ROOT" = 1 ] || on_android; then
+  if [ "$AS_ROOT" = 1 ] || on_android || [ "$(uname -m)" = loongarch64 ]; then
     echo local
   elif command -v pacman >/dev/null 2>&1 && command -v makepkg >/dev/null 2>&1 && command -v fakeroot >/dev/null 2>&1; then
     echo aur

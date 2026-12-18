@@ -287,6 +287,7 @@ release "$F/web" "$V_OLD" 1 macos-aarch64
 release "$F/web" "$V_NEW" 1
 release "$F/web" "$V_NEW" 1 android-aarch64
 release "$F/web" "$V_NEW" 1 android-x86_64
+release "$F/web" "$V_NEW" 1 linux-loongarch64
 release "$F/web-bad" "$V_NEW" 0
 release "$F/web" "$V_SK1" 1 linux-x86_64 one
 release "$F/web" "$V_SK2" 1 linux-x86_64 two
@@ -1083,8 +1084,18 @@ run_suite() {
   echo riscv64 >"$C/state/arch"
   inst
   rc_is 1
-  end_is "$NO 没有安装：Linux 上暂时只有 x86_64 和 aarch64 的包，这台机器是 riscv64"
+  end_is "$NO 没有安装：Linux 上只有 x86_64、aarch64、loongarch64 的包，本机是 riscv64"
   has "  可以按照 https://github.com/miyu-agent/litemiyu 的说明从源码编译。"
+
+  # ---- 龙芯（新世界）：下载 linux-loongarch64 的包，装到 ~/.local；有 pacman、makepkg 的（龙芯的 Arch 发行版）也不走 AUR ----
+  new_case loongarch64 arch
+  echo loongarch64 >"$C/state/arch"
+  inst
+  rc_is 0
+  end_is "$OK 安装成功：LiteMiyu $V_NEW"
+  has "  方式    下载发行包，安装到 ~/.local"
+  grep -Eq "^  $OK 下载 litemiyu-$V_NEW-linux-loongarch64\.tar\.gz（[0-9.]+ (B|kB|MB)）$" "$C/out" || no "下载的不是龙芯的包"
+  link_is "$C/home/.local/lib/litemiyu/current" "releases/litemiyu-$V_NEW-linux-loongarch64"
 
   # ---- Android（Termux 里）：下载 Android 的包，装到 ~/.local；缺的程序用 pkg 装；pacman 版的 Termux 也不走 AUR；
   # 在 Termux 里装过 Linux 的包的，同一版也换成 Android 的 ----
