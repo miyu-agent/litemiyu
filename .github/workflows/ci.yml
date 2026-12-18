@@ -5,6 +5,7 @@
 # - aarch64：aarch64 musl 全静态，在原生 arm64 的机器上编、查全静态、跑起来、冒烟、跑全仓测试；
 # - macos：aarch64-apple-darwin 上 clippy、全仓测试、编 release、跑起来、冒烟、闲着不转、`ask` 一句。
 # 三个发行目标各有一个任务真编、真跑；排函数、打包、查包在 release.yml。
+# Linux 的三项用 Ubuntu 26.04 的机器（ubuntu-26.04、ubuntu-26.04-arm），和 release.yml 发版的机器是同一种。
 #
 # CI 机器上没有用户的 systemd 会话、只有 4 个核：门禁和排函数的脚本平常给 cargo 套的 systemd-run、taskset 那一层用
 # LM2_NO_CAP=1 关掉。测试线程数压到 2：CI 机器比开发机慢好几倍，带「几秒内等到」这类限时的测试会被别的测试挤到超时
@@ -35,7 +36,7 @@ env:
 jobs:
   check:
     timeout-minutes: 45
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: 装上 rust-toolchain.toml 钉住的工具链
@@ -57,7 +58,7 @@ jobs:
   # 这里照平常的 `cargo build` 编（cc + GNU ld），只查编得过、全静态、跑得起；排函数（rust-lld）、打包在 release.yml。
   musl:
     timeout-minutes: 45
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: 装上 rust-toolchain.toml 钉住的工具链和 musl 的目标
@@ -89,7 +90,7 @@ jobs:
   # 和 musl 的头文件，见 tools/cross.py）。要装的同 x86_64：rust 的目标、musl-tools（arm64 的 Ubuntu 上给 `musl-gcc`）。
   aarch64:
     timeout-minutes: 60
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7
       - name: 装上 rust-toolchain.toml 钉住的工具链和 musl 的目标

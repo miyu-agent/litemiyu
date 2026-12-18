@@ -4,12 +4,14 @@
 # 加构建出处证明，建一个**草稿** Release 把这些传上去。发不发由项目主人看过草稿以后自己点，这里不发布。
 #
 # 五份：
-# - linux-x86_64：x86_64-unknown-linux-musl，ubuntu-24.04；
-# - linux-aarch64：aarch64-unknown-linux-musl，ubuntu-24.04-arm（原生 arm64，不交叉）；
+# - linux-x86_64：x86_64-unknown-linux-musl，ubuntu-26.04；
+# - linux-aarch64：aarch64-unknown-linux-musl，ubuntu-26.04-arm（原生 arm64，不交叉）；
 # - macos-aarch64：aarch64-apple-darwin，macos-15（arm64）；
-# - android-aarch64、android-x86_64：aarch64-linux-android、x86_64-linux-android，ubuntu-24.04 上用 NDK 交叉编（Termux 里用，
+# - android-aarch64、android-x86_64：aarch64-linux-android、x86_64-linux-android，ubuntu-26.04 上用 NDK 交叉编（Termux 里用，
 #   照 bionic 编；2026-12-07 TX-1 加的，这两份在 GitHub 上还没有跑过）。不排函数、不出系统包、不出迁移工具；查包只看文件
 #   （`xtask/src/dist/android.rs`），程序在这台机器上跑不起来。
+# Ubuntu 的机器从 2026-12 起用 26.04（原来是 24.04），和 ci.yml 的 Linux 三项是同一种机器；写的是钉死的版本，不用 `ubuntu-latest`，
+# GitHub 换默认镜像时这里不跟着变。
 # Linux 两份是全静态的单文件（不是位置无关的），排过函数、丢了展开表、去了符号（tools/order.py：在 qemu 的用户态模拟器里照剧本跑
 # 一遍记下先后，再在 gdb 里原生地补两步，链接器照它排；aarch64 那一份在原生 arm64 的机器上排，第一次就在这里排）。排函数的轨迹是
 # 空的，`dist` 报错停下，不出一份没排过的。链接器是工具链自带的 rust-lld（`-fuse-ld=lld`，order.py 找工具链里的 gcc-ld/ld.lld），不另装。
@@ -55,19 +57,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          - os: ubuntu-26.04
             target: x86_64-unknown-linux-musl
             platform: linux-x86_64
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-26.04-arm
             target: aarch64-unknown-linux-musl
             platform: linux-aarch64
           - os: macos-15
             target: aarch64-apple-darwin
             platform: macos-aarch64
-          - os: ubuntu-24.04
+          - os: ubuntu-26.04
             target: aarch64-linux-android
             platform: android-aarch64
-          - os: ubuntu-24.04
+          - os: ubuntu-26.04
             target: x86_64-linux-android
             platform: android-x86_64
     runs-on: ${{ matrix.os }}
@@ -251,7 +253,7 @@ jobs:
   # Release 会把 `~` 换成 `.`），pacman 的照 pkgver 写（`-rc.` 换成 `rc`，同 AUR）。
   sums:
     needs: dist
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -312,7 +314,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: sums
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
