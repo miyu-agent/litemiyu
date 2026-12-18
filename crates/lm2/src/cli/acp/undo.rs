@@ -160,7 +160,8 @@ impl Owner {
             ("undid", undid),
         ]);
         self.ctx.rpc.result(request, result);
-        // 撤掉的几轮不再算：照日志从头重记这个会话的账（同重新载入），变了的报一条 `usage_update`。
+        // 照日志从头重记这个会话的账（同重新载入）：撤掉的几轮不再算进轮的明细、上下文，花掉的钱和 token 照样算（撤回不退钱，
+        // 同终端底栏和核心的账），变了的报一条 `usage_update`。
         self.recount();
     }
 

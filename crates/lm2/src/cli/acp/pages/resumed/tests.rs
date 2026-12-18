@@ -22,6 +22,7 @@ use crate::cli::ask::steps::Human;
 use crate::cli::words::Words;
 
 mod inner;
+mod spent;
 mod times;
 
 const MODEL: &str = "fake/m1";

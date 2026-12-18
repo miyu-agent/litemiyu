@@ -160,7 +160,14 @@ impl Replayer {
         book: Option<&RefCell<Book>>,
     ) {
         for i in self.next..upto {
-            if log.skipped(i) || log.read(i, &mut self.buf).is_err() {
+            if log.read(i, &mut self.buf).is_err() {
+                continue;
+            }
+            // 撤回跳过的行不报，花掉的照样记进用量明细的账（撤回不退钱，[`Book::skipped`]）。
+            if log.skipped(i) {
+                if let (Some(book), Ok(rec)) = (book, Record::parse(&self.buf, true)) {
+                    book.borrow_mut().skipped(&rec);
+                }
                 continue;
             }
             // 只记账时工具的结果不读输出（日志里最大的那几行）：账、认标题都不看它（`lean.rs`、`jobs.rs` 的 `Scan`）。
