@@ -1,6 +1,6 @@
 # 平常的门禁（2026-11-27 从旧版搬来，照单进程的新主干改）：
 # - check：Linux x86_64（glibc）上跑本机的门禁 tools/gate.py（格式、clippy、全仓测试、每个文件的行数和禁用的写法、依赖的白名单、
-#   resources/ 的指纹、依赖的许可证、第三方许可证清单是不是最新的）。推 main、开或更新 PR 都跑；
+#   resources/ 的指纹、依赖的许可证、第三方许可证清单是不是最新的、不该公开的字和断掉的链接）。推 main、开或更新 PR 都跑；
 # - musl：x86_64 musl 全静态（发行的那一种）编得出、全静态、跑得起，全仓测试在 musl 上跑一遍；
 # - aarch64：aarch64 musl 全静态，在原生 arm64 的机器上编、查全静态、跑起来、冒烟、跑全仓测试；
 # - macos：aarch64-apple-darwin 上 clippy、全仓测试、编 release、跑起来、冒烟、闲着不转、`ask` 一句。
