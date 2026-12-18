@@ -33,7 +33,7 @@ use rustix::termios::{
 };
 
 use super::wire::{Hello, ToFront, ToWorker};
-use crate::term::terminal::{POP_KEYBOARD, PUSH_KEYBOARD};
+use crate::term::terminal::{POP_KEYBOARD, PUSH_KEYBOARD, as_given};
 
 /// 前台这一条命令带的选项（脚本给的，命令行那一边读好交来）。
 #[derive(Debug, Default, Clone)]
@@ -384,7 +384,7 @@ impl Raw {
             .insert(OutputModes::OPOST | OutputModes::ONLCR);
         raw.special_codes[SpecialCodeIndex::VMIN] = 1;
         raw.special_codes[SpecialCodeIndex::VTIME] = 0;
-        tcsetattr(tty, OptionalActions::Now, &raw)?;
+        tcsetattr(tty, OptionalActions::Now, &as_given(&raw))?;
         // 打开 kitty 键盘协议的头一档（同全屏的 `PUSH_KEYBOARD`）：认得的终端把 `Ctrl+Enter` 报成带修饰键的回车，答话时按它
         // 打断这一轮、排着的马上发（SH-7，`run/frame.rs`）。不认得的终端照规矩不理这一句，`Ctrl+Enter` 还是回车（插话）。还原
         // 终端的每一条路上都关掉（下面的 `Drop`、出错的钩子）：开着它的话 shell 收到的 `Esc`、`Ctrl+` 字母会变成另一种写法。
@@ -399,7 +399,7 @@ impl Raw {
             let before = std::panic::take_hook();
             std::panic::set_hook(Box::new(move |info| {
                 drop((&tty).write_all(POP_KEYBOARD.as_bytes()));
-                let _restored = tcsetattr(&tty, OptionalActions::Now, &saved);
+                let _restored = tcsetattr(&tty, OptionalActions::Now, &as_given(&saved));
                 before(info);
             }));
         }
@@ -412,7 +412,7 @@ impl Drop for Raw {
     fn drop(&mut self) {
         // 用 `Now`，不清终端的输入缓冲：办完以后敲的字留给 shell（坑 P8）。先关掉 kitty 键盘协议（`Raw::enter` 开的）。
         drop((&self.tty).write_all(POP_KEYBOARD.as_bytes()));
-        let _restored = tcsetattr(&self.tty, OptionalActions::Now, &self.saved);
+        let _restored = tcsetattr(&self.tty, OptionalActions::Now, &as_given(&self.saved));
     }
 }
 
