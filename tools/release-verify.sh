@@ -11,8 +11,8 @@
 #   debian:trixie、ubuntu:24.04、fedora:latest、archlinux:latest（本机没有的会去拉）。容器不开特权、不联网，用完删掉。
 # 下载的文件放在 target/release-verify/<标签>/，已经在的先删掉里面的旧文件再下（--from 的拷进来）。
 #
-# 工作区里有迁移工具（crates/lm2-migrate）的，另要它的三个压缩包（litemiyu-migrate-<版本>-<平台>.tar.gz），一共十三个文件、
-# SHA256SUMS 十二行；这个 crate 删掉以后回到十个文件、九行。
+# 要的文件：六个压缩包、Linux 三个架构各一个 deb、rpm、pacman 的包和 SHA256SUMS，一共十六个文件、SHA256SUMS 十五行；工作区里
+# 有迁移工具（crates/lm2-migrate）的另要它的四个压缩包（litemiyu-migrate-<版本>-<平台>.tar.gz），一共二十个文件、十九行。
 set -euo pipefail
 
 die() { echo "release-verify: 不过：$*" >&2; exit 1; }
@@ -47,15 +47,19 @@ wanted=$({ printf '%s\n' \
   "litemiyu-${version}-android-aarch64.tar.gz" \
   "litemiyu-${version}-android-x86_64.tar.gz" \
   "litemiyu-${pkgver}-1-aarch64.pkg.tar.zst" \
+  "litemiyu-${pkgver}-1-loong64.pkg.tar.zst" \
   "litemiyu-${pkgver}-1-x86_64.pkg.tar.zst" \
   "litemiyu-${version}-1.aarch64.rpm" \
+  "litemiyu-${version}-1.loongarch64.rpm" \
   "litemiyu-${version}-1.x86_64.rpm" \
   "litemiyu-${version}-linux-aarch64.tar.gz" \
+  "litemiyu-${version}-linux-loongarch64.tar.gz" \
   "litemiyu-${version}-linux-x86_64.tar.gz" \
   "litemiyu-${version}-macos-aarch64.tar.gz" \
   "litemiyu_${version}-1_amd64.deb" \
-  "litemiyu_${version}-1_arm64.deb"; if [ -f crates/lm2-migrate/Cargo.toml ]; then
-    for platform in linux-aarch64 linux-x86_64 macos-aarch64; do echo "litemiyu-migrate-${version}-${platform}.tar.gz"; done
+  "litemiyu_${version}-1_arm64.deb" \
+  "litemiyu_${version}-1_loong64.deb"; if [ -f crates/lm2-migrate/Cargo.toml ]; then
+    for platform in linux-aarch64 linux-loongarch64 linux-x86_64 macos-aarch64; do echo "litemiyu-migrate-${version}-${platform}.tar.gz"; done
   fi; } | LC_ALL=C sort)
 count=$(wc -l <<< "${wanted}")
 
@@ -108,19 +112,19 @@ else
   echo "这台机器不是 Linux x86_64，没有跑程序"
 fi
 
-# CT-10：随程序装的工具 web 随主程序的五个压缩包发，在程序旁边（tools/web，程序照自己的位置认它）：
-# 每个压缩包里都有、能执行，五份一字不差。
+# CT-10：随程序装的工具 web 随主程序的六个压缩包发，在程序旁边（tools/web，程序照自己的位置认它）：
+# 每个压缩包里都有、能执行，六份一字不差。
 echo "── 四之二、压缩包里随程序装的工具 web"
 sums=""
-for platform in android-aarch64 android-x86_64 linux-aarch64 linux-x86_64 macos-aarch64; do
+for platform in android-aarch64 android-x86_64 linux-aarch64 linux-loongarch64 linux-x86_64 macos-aarch64; do
   n="litemiyu-${version}-${platform}"
   mode=$(tar -tvzf "${dir}/${n}.tar.gz" "${n}/tools/web" | cut -c1-10) || die "${n}.tar.gz 里没有 tools/web"
   [ "${mode}" = "-rwxr-xr-x" ] || die "${n}.tar.gz 里的 tools/web 权限是 ${mode}，应该是 -rwxr-xr-x"
   s=$(tar -xzOf "${dir}/${n}.tar.gz" "${n}/tools/web" | sha256sum | cut -d' ' -f1) || die "${n}.tar.gz 里没有 tools/web"
   sums="${sums}${s}"$'\n'
 done
-[ "$(printf '%s' "${sums}" | sort -u | wc -l)" = 1 ] || die "五个压缩包里的 tools/web 不一样"
-echo "tools/web：五个压缩包里都有、能执行，一样"
+[ "$(printf '%s' "${sums}" | sort -u | wc -l)" = 1 ] || die "六个压缩包里的 tools/web 不一样"
+echo "tools/web：六个压缩包里都有、能执行，一样"
 
 if [ "${install}" = "--install" ]; then
   echo "── 五、在容器里真装三种系统包（x86_64）"

@@ -48,6 +48,9 @@ files = {
     "deb_x": f"litemiyu_{version}-1_amd64.deb", "deb_a": f"litemiyu_{version}-1_arm64.deb",
     "rpm_x": f"litemiyu-{version}-1.x86_64.rpm", "rpm_a": f"litemiyu-{version}-1.aarch64.rpm",
     "pkg_x": f"litemiyu-{pkgver}-1-x86_64.pkg.tar.zst", "pkg_a": f"litemiyu-{pkgver}-1-aarch64.pkg.tar.zst",
+    "deb_l": f"litemiyu_{version}-1_loong64.deb", "rpm_l": f"litemiyu-{version}-1.loongarch64.rpm",
+    "pkg_l": f"litemiyu-{pkgver}-1-loong64.pkg.tar.zst", "tar_l": f"litemiyu-{version}-linux-loongarch64.tar.gz",
+    "mig_l": f"litemiyu-migrate-{version}-linux-loongarch64.tar.gz",
     "tar_x": f"litemiyu-{version}-linux-x86_64.tar.gz", "tar_a": f"litemiyu-{version}-linux-aarch64.tar.gz",
     "mac": f"litemiyu-{version}-macos-aarch64.tar.gz",
     "and_x": f"litemiyu-{version}-android-x86_64.tar.gz", "and_a": f"litemiyu-{version}-android-aarch64.tar.gz",
@@ -61,18 +64,18 @@ migrate_zh = migrate_en = ""
 if migrate:
     migrate_zh = f"""迁移工具 `litemiyu-migrate`（只在这一次发布上提供）：
 
-| 系统 | x86_64 | aarch64 |
-|---|---|---|
-| Linux | {link("tar.gz", f["mig_x"])} | {link("tar.gz", f["mig_a"])} |
-| macOS（Apple 芯片） | — | {link("tar.gz", f["mig_mac"])} |
+| 系统 | x86_64 | aarch64 | loongarch64 |
+|---|---|---|---|
+| Linux | {link("tar.gz", f["mig_x"])} | {link("tar.gz", f["mig_a"])} | {link("tar.gz", f["mig_l"])} |
+| macOS（Apple 芯片） | — | {link("tar.gz", f["mig_mac"])} | — |
 
 """
     migrate_en = f"""The migration tool `litemiyu-migrate` (provided with this release only):
 
-| System | x86_64 | aarch64 |
-|---|---|---|
-| Linux | {link("tar.gz", f["mig_x"])} | {link("tar.gz", f["mig_a"])} |
-| macOS (Apple silicon) | — | {link("tar.gz", f["mig_mac"])} |
+| System | x86_64 | aarch64 | loongarch64 |
+|---|---|---|---|
+| Linux | {link("tar.gz", f["mig_x"])} | {link("tar.gz", f["mig_a"])} | {link("tar.gz", f["mig_l"])} |
+| macOS (Apple silicon) | — | {link("tar.gz", f["mig_mac"])} | — |
 
 """
 zh = f"""LiteMiyu {version}（{kind}）。{intro}
@@ -91,14 +94,14 @@ LiteMiyu 是一个终端 Agent Harness：整个软件是一个静态程序，没
 
 也可以下载文件来安装，点表里的链接直接下载。
 
-| 系统 | x86_64 | aarch64 | 下载以后 |
-|---|---|---|---|
-| Debian、Ubuntu | {link("deb", f["deb_x"])} | {link("deb", f["deb_a"])} | `sudo apt install ./下载的文件` |
-| Fedora、RHEL、openSUSE | {link("rpm", f["rpm_x"])} | {link("rpm", f["rpm_a"])} | `sudo dnf install ./下载的文件` |
-| Arch Linux | {link("pkg.tar.zst", f["pkg_x"])} | {link("pkg.tar.zst", f["pkg_a"])} | `sudo pacman -U 下载的文件` |
-| 其他 Linux | {link("tar.gz", f["tar_x"])} | {link("tar.gz", f["tar_a"])} | 解压，把里面的 `litemiyu` 放进 `PATH` |
-| macOS（Apple 芯片） | — | {link("tar.gz", f["mac"])} | 解压，把里面的 `litemiyu` 放进 `PATH` |
-| Android（Termux） | {link("tar.gz", f["and_x"])} | {link("tar.gz", f["and_a"])} | 在 Termux 里运行安装脚本，或者解压，把里面的 `litemiyu` 放进 `PATH` |
+| 系统 | x86_64 | aarch64 | loongarch64 | 下载以后 |
+|---|---|---|---|---|
+| Debian、Ubuntu | {link("deb", f["deb_x"])} | {link("deb", f["deb_a"])} | {link("deb", f["deb_l"])} | `sudo apt install ./下载的文件` |
+| Fedora、RHEL、openSUSE | {link("rpm", f["rpm_x"])} | {link("rpm", f["rpm_a"])} | {link("rpm", f["rpm_l"])} | `sudo dnf install ./下载的文件` |
+| Arch Linux | {link("pkg.tar.zst", f["pkg_x"])} | {link("pkg.tar.zst", f["pkg_a"])} | {link("pkg.tar.zst", f["pkg_l"])} | `sudo pacman -U 下载的文件` |
+| 其他 Linux | {link("tar.gz", f["tar_x"])} | {link("tar.gz", f["tar_a"])} | {link("tar.gz", f["tar_l"])} | 解压，把里面的 `litemiyu` 放进 `PATH` |
+| macOS（Apple 芯片） | — | {link("tar.gz", f["mac"])} | — | 解压，把里面的 `litemiyu` 放进 `PATH` |
+| Android（Termux） | {link("tar.gz", f["and_x"])} | {link("tar.gz", f["and_a"])} | — | 在 Termux 里运行安装脚本，或者解压，把里面的 `litemiyu` 放进 `PATH` |
 
 {migrate_zh}装好以后运行 `litemiyu`，第一次会进入引导。接下来请看[快速上手](https://github.com/miyu-agent/litemiyu/blob/main/docs/zh/guide/quickstart.md)；每种装法的完整步骤、升级和卸载在[安装文档](https://github.com/miyu-agent/litemiyu/blob/main/docs/zh/guide/install.md)里。
 
@@ -159,14 +162,14 @@ LiteMiyu is a terminal agent harness: the whole thing is one static program with
 
 Or download a file and install it; the links in the table download directly.
 
-| System | x86_64 | aarch64 | Then |
-|---|---|---|---|
-| Debian, Ubuntu | {link("deb", f["deb_x"])} | {link("deb", f["deb_a"])} | `sudo apt install ./the-file` |
-| Fedora, RHEL, openSUSE | {link("rpm", f["rpm_x"])} | {link("rpm", f["rpm_a"])} | `sudo dnf install ./the-file` |
-| Arch Linux | {link("pkg.tar.zst", f["pkg_x"])} | {link("pkg.tar.zst", f["pkg_a"])} | `sudo pacman -U the-file` |
-| Other Linux | {link("tar.gz", f["tar_x"])} | {link("tar.gz", f["tar_a"])} | Unpack and put `litemiyu` on your `PATH` |
-| macOS (Apple silicon) | — | {link("tar.gz", f["mac"])} | Unpack and put `litemiyu` on your `PATH` |
-| Android (Termux) | {link("tar.gz", f["and_x"])} | {link("tar.gz", f["and_a"])} | Run the install script in Termux, or unpack and put `litemiyu` on your `PATH` |
+| System | x86_64 | aarch64 | loongarch64 | Then |
+|---|---|---|---|---|
+| Debian, Ubuntu | {link("deb", f["deb_x"])} | {link("deb", f["deb_a"])} | {link("deb", f["deb_l"])} | `sudo apt install ./the-file` |
+| Fedora, RHEL, openSUSE | {link("rpm", f["rpm_x"])} | {link("rpm", f["rpm_a"])} | {link("rpm", f["rpm_l"])} | `sudo dnf install ./the-file` |
+| Arch Linux | {link("pkg.tar.zst", f["pkg_x"])} | {link("pkg.tar.zst", f["pkg_a"])} | {link("pkg.tar.zst", f["pkg_l"])} | `sudo pacman -U the-file` |
+| Other Linux | {link("tar.gz", f["tar_x"])} | {link("tar.gz", f["tar_a"])} | {link("tar.gz", f["tar_l"])} | Unpack and put `litemiyu` on your `PATH` |
+| macOS (Apple silicon) | — | {link("tar.gz", f["mac"])} | — | Unpack and put `litemiyu` on your `PATH` |
+| Android (Termux) | {link("tar.gz", f["and_x"])} | {link("tar.gz", f["and_a"])} | — | Run the install script in Termux, or unpack and put `litemiyu` on your `PATH` |
 
 {migrate_en}Run `litemiyu`; the first start walks you through setup. See the [Quick start](https://github.com/miyu-agent/litemiyu/blob/main/docs/en/guide/quickstart.md) and [Install](https://github.com/miyu-agent/litemiyu/blob/main/docs/en/guide/install.md).
 
