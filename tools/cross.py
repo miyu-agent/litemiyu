@@ -6,8 +6,9 @@
     python3 -I tools/cross.py test <目标> [cargo test 的参数…]   在 qemu 的用户态模拟器里跑测试
     python3 -I tools/cross.py env <目标>                印出编这个目标用的环境变量（自己敲 cargo 时用）
 
-目标是 [`TARGETS`] 里的五个：`aarch64-unknown-linux-musl`、`armv7-unknown-linux-musleabihf`、
-`riscv64gc-unknown-linux-musl` 三个是正式的；`x86_64-unknown-linux-musl` 只为照同一套编法比文件大小（发的照旧由
+目标是 [`TARGETS`] 里的六个：`aarch64-unknown-linux-musl`、`armv7-unknown-linux-musleabihf`、
+`riscv64gc-unknown-linux-musl` 三个是正式的；`loongarch64-unknown-linux-musl`（龙芯，只管新世界：上游内核和新版发行版的那一套
+接口）在试；`x86_64-unknown-linux-musl` 只为照同一套编法比文件大小（发的照旧由
 `tools/order.py` 编）；`mipsel-unknown-linux-musl`（老路由器）只是试过：rustup 没有现成的标准库和
 musl 的 C 库（标准库跟着重编，C 库用 `libc` 从 musl 源码编），而且 mips32 没有 64 位的原子操作，现在的源码在 `lm2-core` 等处用
 `AtomicU64`，`build` 编到那里就停（2026-11-26 帮手三十一记的，要不要改等项目主人定）；mips 上 rustix 另要一个编译参数
@@ -20,7 +21,7 @@ musl 的 C 库（标准库跟着重编，C 库用 `libc` 从 musl 源码编）�
   `/usr/include` 里 glibc 的。
 - 链接照 `tools/order.py`：链接器驱动用 clang（带 `--target=…`），链接器是工具链自带的 rust-lld（`-fuse-ld=lld`，`-B` 指工具链
   里 `gcc-ld` 那一层包装）。musl 的启动文件、`libc.a`、`libunwind.a` 用 rustup 给这个目标装的那一份（`self-contained`）。
-- riscv64、mipsel 这两个目标默认是动态链接（目标说明里没有 `crt-static-default`），一律加 `-C target-feature=+crt-static`，
+- riscv64、loongarch64、mipsel 这三个目标默认是动态链接（目标说明里没有 `crt-static-default`），一律加 `-C target-feature=+crt-static`，
   同另外两个一样是全静态的单文件。
 
 **`build` 的编法**照 `tools/order.py` 的 `rustflags`、`build`：标准库跟着重编（`order.BUILD_STD`：`std,panic_abort`、
@@ -81,6 +82,7 @@ TARGETS = {
     "aarch64-unknown-linux-musl": ("qemu-aarch64", "aarch64-unknown-linux-musl", "aarch64", True, ""),
     "armv7-unknown-linux-musleabihf": ("qemu-arm", "armv7-unknown-linux-musleabihf", "arm", True, ""),
     "riscv64gc-unknown-linux-musl": ("qemu-riscv64", "riscv64-unknown-linux-musl", "riscv64", True, ""),
+    "loongarch64-unknown-linux-musl": ("qemu-loongarch64", "loongarch64-unknown-linux-musl", "loongarch64", True, ""),
     "mipsel-unknown-linux-musl": ("qemu-mipsel", "mipsel-unknown-linux-musl", "mips", False, " -march=mips32r2 -msoft-float"),
 }
 
@@ -99,6 +101,7 @@ ELF = {
     "aarch64-unknown-linux-musl": (2, 0xB7),
     "armv7-unknown-linux-musleabihf": (1, 0x28),
     "riscv64gc-unknown-linux-musl": (2, 0xF3),
+    "loongarch64-unknown-linux-musl": (2, 0x102),
     "mipsel-unknown-linux-musl": (1, 0x08),
 }
 BINFMT = "/proc/sys/fs/binfmt_misc"
