@@ -25,7 +25,7 @@ pub mod start;
 mod whole;
 pub use answers::{Stream, served_by, served_by_streams};
 pub use look::contains;
-pub use start::path_seen_by_commands;
+pub use start::{color_reply, path_seen_by_commands};
 
 /// 等一样东西最多多久。
 const WAIT: Duration = Duration::from_secs(30);
@@ -165,6 +165,9 @@ pub struct Options {
     /// 每次看到问终端是什么（DA1，`ESC [ 0 c`）都照一个普通的终端回（2026-11-28 帮手八十二）：fish 4 起来时问、等回话才往下走，
     /// 跑真的 fish 的测试（`shellhook_edit.rs`）要它。
     pub da1: bool,
+    /// 终端每一次被问颜色（问到底色那一句）都照这里现在放着的回话回（[`color_reply`]；`None` 的不回颜色），再回 DA1：
+    /// 演一个配色会变的终端（`recolor.rs`），测试中途换掉里面的回话。
+    pub scheme: Option<Arc<Mutex<Option<Vec<u8>>>>>,
     /// 置上的时候读屏的线程先不读伪终端（2026-11-28 帮手九十，`terminal_end.rs`）：演一个读得慢的终端，程序那头写不进去。
     pub hold: Option<Arc<std::sync::atomic::AtomicBool>>,
 }

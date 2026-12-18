@@ -24,6 +24,20 @@ pub const QUERY: &str = concat!(
     "\x1b[c",
 );
 
+/// 问终端的颜色：写出 [`QUERY`]（进全屏时，`run.rs`；终端的配色可能变了时再问，`app/recolor.rs`）。问句最后那一句 DA1 的
+/// 回话先记在读终端的那一份上，不当按键（TH-1）。
+///
+/// # Errors
+///
+/// 读不了终端、写不进终端。
+pub fn ask() -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = crate::term::out::Patient::new(std::io::stdout());
+    crate::term::event::owe_attributes()?;
+    out.write_all(QUERY.as_bytes())?;
+    out.flush()
+}
+
 /// 回话的开头（`ESC ]` 后面那一截）：调色板（后面跟序号）、字色、底色。
 const HEADS: [&str; 3] = ["4;", "10;", "11;"];
 
@@ -264,6 +278,39 @@ mod tests {
         assert_eq!(catch.flush(), keys("\x1b]1"));
         let (passed, _) = run(&mut catch, "a");
         assert_eq!(passed, keys("a"), "平常的键直接过");
+    }
+
+    /// 重问时（`app/recolor.rs`）回话前后夹着焦点事件、人按的键：颜色照样认出来，夹着的照先后交出去。
+    #[test]
+    fn replies_mixed_with_focus_events_and_keys_are_still_read() {
+        let mut catch = Catch::default();
+        let mut passed = Vec::new();
+        let mut colors = Vec::new();
+        for event in [Event::FocusGained]
+            .into_iter()
+            .chain(keys("\x1b]4;1;rgb:f7/76/8e\x1b\\"))
+            .chain([Event::FocusLost, Event::FocusGained])
+            .chain(keys("中"))
+            .chain(keys("\x1b]10;rgb:c0/ca/f5\x07a\x1b]11;rgb:1a/1b/26\x07"))
+        {
+            match catch.feed(event) {
+                Caught::Pass(events) => passed.extend(events),
+                Caught::Hold => {}
+                Caught::Color(which, rgb) => colors.push((which, rgb)),
+            }
+        }
+        assert_eq!(
+            colors,
+            vec![
+                (Which::Palette(1), (0xf7, 0x76, 0x8e)),
+                (Which::Fg, (0xc0, 0xca, 0xf5)),
+                (Which::Bg, (0x1a, 0x1b, 0x26)),
+            ]
+        );
+        let mut want = vec![Event::FocusGained, Event::FocusLost, Event::FocusGained];
+        want.extend(keys("中a"));
+        assert_eq!(passed, want, "夹着的照先后交出去，回话一个键都不漏");
+        assert!(!catch.holding());
     }
 
     #[test]

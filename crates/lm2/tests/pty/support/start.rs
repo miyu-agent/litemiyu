@@ -275,11 +275,13 @@ impl Session {
         });
         let da1 = options.da1;
         let attributes = options.attributes;
+        let scheme = options.scheme.clone();
         std::thread::spawn(move || {
             let mut buffer = [0u8; 8192];
             let mut asked = false;
             let mut asked_keyboard = false;
             let mut da1_answered = 0;
+            let mut schemes_answered = 0;
             let mut whole = Whole::default();
             loop {
                 while hold
@@ -319,6 +321,18 @@ impl Session {
                     }
                     writer.flush().expect("写得进伪终端");
                 }
+                // 配色会变的终端（[`Options::scheme`]）：每问一次颜色照那时放着的回一次，再回问句最后那一句 DA1。
+                if let Some(scheme) = scheme.as_ref() {
+                    let asked = kept.windows(6).filter(|w| *w == b"\x1b]11;?").count();
+                    while schemes_answered < asked {
+                        schemes_answered += 1;
+                        let reply = scheme.lock().expect("锁得上").clone().unwrap_or_default();
+                        let mut writer = answerer.lock().expect("锁得上");
+                        writer.write_all(&reply).expect("写得进伪终端");
+                        writer.write_all(b"\x1b[?62;22c").expect("写得进伪终端");
+                        writer.flush().expect("写得进伪终端");
+                    }
+                }
                 // 问终端是什么（DA1）的每一次都回（[`Options::da1`]）：问句可能断在两次读之间，照到现在一共问了几次数，没回够的补上。
                 let asked_da1 = match da1 {
                     true => kept.windows(4).filter(|w| *w == b"\x1b[0c").count(),
@@ -354,6 +368,20 @@ impl Session {
             _scratch: scratch,
         }
     }
+}
+
+/// 终端回问颜色的话（[`Options::scheme`]）：16 色（有的话，在前）、字色、底色，`rgb:` 后面那一截。
+pub fn color_reply(fg: &str, bg: &str, sixteen: Option<[&str; 16]>) -> Vec<u8> {
+    let palette: String = sixteen
+        .iter()
+        .flat_map(|colors| {
+            colors
+                .iter()
+                .enumerate()
+                .map(|(n, spec)| format!("\x1b]4;{n};rgb:{spec}\x1b\\"))
+        })
+        .collect();
+    format!("{palette}\x1b]10;rgb:{fg}\x1b\\\x1b]11;rgb:{bg}\x07").into_bytes()
 }
 
 /// 测试程序自己能开的文件数抬到至少 1024（Linux 默认的软上限）。每条测试留下伪终端的主控端（`spawn_in` 末尾特地留着）、

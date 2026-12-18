@@ -66,6 +66,7 @@ impl App {
             suspend: false,
             edit: None,
             rescue: None,
+            recolor: super::recolor::Recolor::default(),
         }
     }
 }

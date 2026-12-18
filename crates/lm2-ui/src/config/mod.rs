@@ -415,6 +415,15 @@ pub fn why_table(code: &str) -> Result<crate::human::why::Table, String> {
 }
 
 impl Config {
+    /// 界面上的字里只取一格（`/color` 那一行，`app/recolor.rs` 的 `colors_*` 四句，放在原文的最后）：用到时才读这一句，不放进
+    /// [`Texts`]，平常读 [`Texts`] 时不碰它们的字节（2026-12-18 量过：放进 [`Texts`] 时说一句以后只读数据多 8 kB）。读不到的交回格名。
+    pub fn text_one(&self, key: &str) -> String {
+        localize::text(&self.language)
+            .and_then(|parts| parts.value(key))
+            .and_then(|value| read::Read::read(value, key))
+            .unwrap_or_else(|_: String| key.to_owned())
+    }
+
     /// 代码着色的表：拿到手还没读，排到带语言的代码块那一刻才读用到的那一种（[`Languages::find`]；
     /// `docs/00-设计.md` 第七节「守红线要做的」第 1 条：启动只做画第一屏要的事）。
     pub const fn languages(&self) -> &Languages {

@@ -354,6 +354,7 @@ impl App {
             Run::Preset => self.open_presets_named(words),
             Run::Compact => self.compact(words),
             Run::Icons => self.next_icons(),
+            Run::Color => self.recolor_command(),
             Run::Quit => self.quit = true,
             Run::Help => self.open_help(),
             Run::Status => self.open_status(),

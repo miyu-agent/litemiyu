@@ -31,6 +31,7 @@ LiteMiyu has 24 commands:
 | [`/status`](#status) | Show this session's status |
 | [`/copy`](#copy) | Copy the last reply |
 | [`/icons`](#icons) | Switch icons |
+| [`/color`](#color) | Read the terminal's colors again |
 | [`/config`](#config) (`/settings`) | Open the settings screen |
 | [`/help`](#help) | See keys and commands |
 | [`/exit`](#exit) (`/quit`) | Exit |
@@ -231,6 +232,12 @@ Opens the help panel: all commands in the upper half, all keys in the lower half
 ### /icons
 
 Switches between Nerd Font icons and plain characters, one step each time you run it.
+
+### /color
+
+Reads the terminal's colors again. The interface of LiteMiyu follows the colors of the terminal: it reads the terminal's 16 colors, foreground and background once at startup, and reads them again automatically when the terminal window regains focus and when you press a key after not typing for 5 seconds or more. If the terminal changed its colors (for example along with the wallpaper) and the interface did not follow, run `/color` to read them again by hand. When the reading finishes, a line in the conversation states the result: the colors changed, they are the same as before, or the terminal did not report its colors.
+
+This command is only useful in the full-screen interface. Inside tmux, focus changes reach LiteMiyu only with `focus-events on` set in tmux; without it, the automatic reading happens only when you press a key after a pause.
 
 ### /config
 

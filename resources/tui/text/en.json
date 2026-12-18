@@ -790,5 +790,9 @@
       "",
       "Example: LITEMIYU_RESCUE_API_KEY=sk-… litemiyu --rescue \\\n        --base-url https://api.deepseek.com/v1 --model deepseek-chat"
     ]
-  }
+  },
+  "colors_changed": "Terminal colors read again: the color scheme changed and the interface now follows it",
+  "colors_same": "Terminal colors read again: same as the colors in use",
+  "colors_silent": "The terminal did not report its colors; the built-in colors stay in use",
+  "colors_unasked": "Terminal colors are not read here; use /color in the full-screen interface"
 }

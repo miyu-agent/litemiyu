@@ -22,6 +22,11 @@ pub const DISABLE_BRACKETED_PASTE: &str = "\x1b[?2004l";
 pub const ENABLE_MOUSE_CAPTURE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h";
 /// 不再报鼠标（`DisableMouseCapture`）：倒着关。
 pub const DISABLE_MOUSE_CAPTURE: &str = "\x1b[?1006l\x1b[?1015l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
+/// 终端窗口得到、失去焦点时报一声（`?1004`，xterm 的 focus tracking）：重新得到焦点时重问终端的颜色（`app/recolor.rs`）。
+/// 跟着鼠标一起开关（`terminal.rs`）：交还终端的时候关掉，不让终端把 `ESC [ I`、`ESC [ O` 送给别的程序。
+pub const ENABLE_FOCUS_CHANGE: &str = "\x1b[?1004h";
+/// 不再报焦点。
+pub const DISABLE_FOCUS_CHANGE: &str = "\x1b[?1004l";
 /// 打开 kitty 键盘协议、只要分得出转义码那一档（`PushKeyboardEnhancementFlags(DISAMBIGUATE_ESCAPE_CODES)`）。
 pub const PUSH_KEYBOARD: &str = "\x1b[>1u";
 /// 关掉一档（`PopKeyboardEnhancementFlags`）。

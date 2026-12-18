@@ -188,6 +188,14 @@
       "run": "status"
     },
     {
+      "name": "color",
+      "summary": {
+        "zh": "重新读取终端的配色",
+        "en": "Read the terminal's colors again"
+      },
+      "run": "color"
+    },
+    {
       "name": "copy",
       "summary": {
         "zh": "复制上一轮的回答",

@@ -1,4 +1,4 @@
-//! 进出全屏：原始模式、备用屏、粘贴括起来、鼠标；终端认得 kitty 键盘协议的另打开它（Shift+Enter 才分得出来，同 miyu-tui
+//! 进出全屏：原始模式、备用屏、粘贴括起来、鼠标、焦点报告（`?1004`，跟着鼠标一起开关）；终端认得 kitty 键盘协议的另打开它（Shift+Enter 才分得出来，同 miyu-tui
 //! `main.rs`）。出去的时候（正常退、出错、崩了）都要把终端还回原样。
 
 use std::io::{self, Write};
@@ -6,9 +6,9 @@ use std::panic::PanicHookInfo;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use crate::term::terminal::{
-    self, CLEAR_ALL, DISABLE_BRACKETED_PASTE, DISABLE_MOUSE_CAPTURE, ENABLE_BRACKETED_PASTE,
-    ENABLE_MOUSE_CAPTURE, ENTER_ALTERNATE_SCREEN, HIDE_CURSOR, LEAVE_ALTERNATE_SCREEN,
-    POP_KEYBOARD, PUSH_KEYBOARD, SHOW_CURSOR, execute,
+    self, CLEAR_ALL, DISABLE_BRACKETED_PASTE, DISABLE_FOCUS_CHANGE, DISABLE_MOUSE_CAPTURE,
+    ENABLE_BRACKETED_PASTE, ENABLE_FOCUS_CHANGE, ENABLE_MOUSE_CAPTURE, ENTER_ALTERNATE_SCREEN,
+    HIDE_CURSOR, LEAVE_ALTERNATE_SCREEN, POP_KEYBOARD, PUSH_KEYBOARD, SHOW_CURSOR, execute,
 };
 
 /// kitty 键盘协议开着（[`keyboard_on`]）：退出、挂起、让出终端时照它关，回来再开。崩的时候 panic 钩子里也照它关。
@@ -62,6 +62,7 @@ impl Fullscreen {
                 ENTER_ALTERNATE_SCREEN,
                 ENABLE_BRACKETED_PASTE,
                 ENABLE_MOUSE_CAPTURE,
+                ENABLE_FOCUS_CHANGE,
             ],
         )?;
         let report = std::panic::take_hook();
@@ -121,6 +122,7 @@ pub fn retake() {
                     ENTER_ALTERNATE_SCREEN,
                     ENABLE_BRACKETED_PASTE,
                     ENABLE_MOUSE_CAPTURE,
+                    ENABLE_FOCUS_CHANGE,
                 ],
             )
         })
@@ -160,6 +162,7 @@ pub fn regained() {
                     ENTER_ALTERNATE_SCREEN,
                     ENABLE_BRACKETED_PASTE,
                     ENABLE_MOUSE_CAPTURE,
+                    ENABLE_FOCUS_CHANGE,
                     CLEAR_ALL,
                 ],
             )
@@ -206,6 +209,7 @@ pub fn suspend() -> io::Result<()> {
             ENTER_ALTERNATE_SCREEN,
             ENABLE_BRACKETED_PASTE,
             ENABLE_MOUSE_CAPTURE,
+            ENABLE_FOCUS_CHANGE,
             CLEAR_ALL,
         ],
     )?;
@@ -269,7 +273,12 @@ pub fn edit(
     pop_keyboard(&mut out).map_err(resumed)?;
     execute(
         &mut out,
-        &[DISABLE_MOUSE_CAPTURE, DISABLE_BRACKETED_PASTE, HIDE_CURSOR],
+        &[
+            DISABLE_FOCUS_CHANGE,
+            DISABLE_MOUSE_CAPTURE,
+            DISABLE_BRACKETED_PASTE,
+            HIDE_CURSOR,
+        ],
     )
     .map_err(resumed)?;
     terminal::disable_raw_mode().map_err(resumed)?;
@@ -300,6 +309,7 @@ pub fn edit(
             ENTER_ALTERNATE_SCREEN,
             ENABLE_BRACKETED_PASTE,
             ENABLE_MOUSE_CAPTURE,
+            ENABLE_FOCUS_CHANGE,
             CLEAR_ALL,
         ],
     )
@@ -366,6 +376,7 @@ fn leaving_bytes() -> Vec<u8> {
     }
     drop(pop_keyboard(&mut bytes));
     for command in [
+        DISABLE_FOCUS_CHANGE,
         DISABLE_MOUSE_CAPTURE,
         DISABLE_BRACKETED_PASTE,
         LEAVE_ALTERNATE_SCREEN,
@@ -436,6 +447,7 @@ fn restore() {
     if let Err(error) = execute(
         &mut out,
         &[
+            DISABLE_FOCUS_CHANGE,
             DISABLE_MOUSE_CAPTURE,
             DISABLE_BRACKETED_PASTE,
             LEAVE_ALTERNATE_SCREEN,

@@ -115,12 +115,7 @@ pub fn run(start: Start) -> io::Result<ExitCode> {
         None => Fullscreen::enter()?,
     };
     if inside.is_none() {
-        use std::io::Write;
-        let mut out = crate::term::out::Patient::new(io::stdout());
-        // 问句最后跟着一句 DA1：它的回话先记在读终端的那一份上，不当按键（TH-1）。
-        crate::term::event::owe_attributes()?;
-        out.write_all(theme::QUERY.as_bytes())?;
-        out.flush()?;
+        theme::ask()?;
     }
     let (width, height) = crate::term::terminal::size()?;
     let mut screen = Screen::new(io::stdout(), width, height);
@@ -155,6 +150,10 @@ pub fn run(start: Start) -> io::Result<ExitCode> {
     core.language(config.language.code());
     core.first_preset(start.preset.clone());
     let mut app = App::new(config, core);
+    // 问过了颜色的，终端的配色变了时再问（`app/recolor.rs`）。
+    if inside.is_none() {
+        app.colors_asked();
+    }
     // 一格几个像素：拖滚动条按像素报鼠标时换回格子用（`pixel_mouse.rs`）。
     app.screen.pixel.cell = pixel_mouse::cell();
     // 输入历史记在状态目录（`docs/00-设计.md` 第六节）；只记下路径，翻历史时才读。应急模式不记，只在这一次里翻得到。
@@ -439,6 +438,10 @@ fn turn(
             dirty |= deliver(app, screen, message)?.0;
         }
         app.tick();
+        // 终端的配色可能变了（`app/recolor.rs`）：再问一次。设置页的子进程开着时终端归它，不问。
+        if app.embedding.is_none() && app.colors_wanted() {
+            theme::ask()?;
+        }
         // 设置页的子进程退出了（CF-1）：接回终端、整帧重画。
         if inside::back(app, screen, keys)? {
             dirty = true;
@@ -485,7 +488,9 @@ fn deliver(
     let changed = !app.quiet(&message);
     dispatch(app, screen, message)?;
     let now = std::mem::take(&mut app.screen.draw_now);
-    Ok((changed || now, now))
+    // 终端答的颜色真的换了（`app/colors.rs`）：要重画，照平常的节拍。
+    let recolored = app.recolor.take_repaint();
+    Ok((changed || now || recolored, now))
 }
 
 /// 下一次醒来在这么久以内的，整屏的缓冲留到下一帧（运行状态行的用时一秒一跳）。

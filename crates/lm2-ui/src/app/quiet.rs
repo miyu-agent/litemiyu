@@ -21,8 +21,14 @@ use crate::incoming::Incoming;
 impl App {
     /// 这一条办完以后屏幕上什么都不会变：不用为它画一帧。
     pub fn quiet(&self, message: &Incoming) -> bool {
-        let Incoming::Core(update) = message else {
-            return false;
+        let update = match message {
+            Incoming::Core(update) => update,
+            // 终端回的颜色：换了的当场画（`colors.rs` 置 `draw_now`），答的一样的不画；焦点来去本身不改屏幕（`recolor.rs`）。
+            Incoming::Color(..)
+            | Incoming::Terminal(Ok(
+                crate::term::event::Event::FocusGained | crate::term::event::Event::FocusLost,
+            )) => return true,
+            _ => return false,
         };
         match update {
             Update::Child {

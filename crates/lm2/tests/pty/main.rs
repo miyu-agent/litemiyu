@@ -157,6 +157,7 @@ mod queue_sent;
 mod quit_signals;
 mod read_image;
 mod recent;
+mod recolor;
 mod reconfigure;
 mod redo;
 mod redo_images;

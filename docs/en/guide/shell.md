@@ -137,7 +137,7 @@ Commands beginning with `/` are typed at the prompt as well, just as in the inpu
 | `/config` | Opens the full-screen settings screen; closing it returns you to the shell |
 | `/tui` | Opens this terminal's session in the full-screen interface; quitting returns you to the shell. This command exists only in the shell. In bash and zsh, `Ctrl+Z` in the full-screen interface suspends it and gives you the prompt back; `fg` returns to it |
 | `/files`, `/jump` | Need the full-screen interface; you are told to open it with `/tui` first |
-| `/exit`, `/quit`, `/icons` | Only useful in the full-screen interface; in the shell they do nothing and say so |
+| `/exit`, `/quit`, `/icons`, `/color` | Only useful in the full-screen interface; in the shell they do nothing and say so |
 
 - `/model`, `/sessions`, `/preset`, `/help` and `/new` also work in a terminal where you have not said anything yet. The other commands need this terminal to have a session.
 - After you choose a session with `/sessions`, what you say next in this terminal goes into that session.

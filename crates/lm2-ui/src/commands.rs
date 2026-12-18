@@ -82,6 +82,8 @@ pub enum Run {
     Copy,
     /// 换下一套图标（蓝图「图标」）。
     Icons,
+    /// 重新读取终端的配色（`app/recolor.rs`）：终端换了配色、界面没跟上时用。
+    Color,
     /// 退出程序。
     Quit,
     /// 帮助：输入框上面开一个框，列命令和按键（蓝图「帮助 `/help`」）。
@@ -122,7 +124,7 @@ impl FromJson for Spec {
 }
 
 /// 清单里的写法（原来的 `rename_all = "snake_case"`）。
-const RUNS: [(&str, Run); 24] = [
+const RUNS: [(&str, Run); 25] = [
     ("revert", Run::Revert),
     ("unrevert", Run::Unrevert),
     ("redo", Run::Redo),
@@ -141,6 +143,7 @@ const RUNS: [(&str, Run); 24] = [
     ("clear", Run::Clear),
     ("copy", Run::Copy),
     ("icons", Run::Icons),
+    ("color", Run::Color),
     ("quit", Run::Quit),
     ("help", Run::Help),
     ("status", Run::Status),

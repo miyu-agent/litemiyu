@@ -790,5 +790,9 @@
       "",
       "例如：LITEMIYU_RESCUE_API_KEY=sk-… litemiyu --rescue \\\n        --base-url https://api.deepseek.com/v1 --model deepseek-chat"
     ]
-  }
+  },
+  "colors_changed": "已重新读取终端的配色：配色已改变，界面已随之更新",
+  "colors_same": "已重新读取终端的配色：与当前使用的配色相同",
+  "colors_silent": "终端没有回报它的配色，界面继续使用内置的配色",
+  "colors_unasked": "这里不读取终端的配色，请在全屏界面中使用 /color"
 }

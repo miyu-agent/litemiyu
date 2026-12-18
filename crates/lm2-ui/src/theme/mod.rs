@@ -33,7 +33,7 @@ pub use held::hold_generation;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{PoisonError, RwLock};
 
-pub use answer::{Catch, Caught, QUERY, Which};
+pub use answer::{Catch, Caught, Which, ask};
 pub use depth::Depth;
 pub use ground::{Choice, Mode, claim, float, panel};
 pub use seen::Rgb;

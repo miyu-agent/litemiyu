@@ -36,6 +36,7 @@ mod paste;
 mod peers;
 pub(crate) mod presets;
 mod quiet;
+mod recolor;
 mod redo;
 mod rename;
 mod rescue;
@@ -156,6 +157,8 @@ pub struct App {
     pub edit: Option<crate::editor::Edit>,
     /// 应急模式（`rescue.rs`，设计第五节第 16 条）：不是的没有。
     pub rescue: Option<Box<rescue::Rescue>>,
+    /// 终端的配色变了以后重问颜色的账（`recolor.rs`）。
+    pub recolor: recolor::Recolor,
 }
 
 impl App {
@@ -172,6 +175,7 @@ impl App {
 
     /// 处理一个终端事件。`/jump` 回车以后在等（只留几屏时）：按键、粘贴先攒着，等完了照先后补办（`jump.rs` 的 `hold`）。
     pub fn handle(&mut self, event: Event) {
+        self.recolor_on(&event);
         if let Some(event) = self.hold(event) {
             self.handle_now(event);
         }

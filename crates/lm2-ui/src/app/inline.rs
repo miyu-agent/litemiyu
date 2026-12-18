@@ -220,7 +220,7 @@ impl App {
             return None;
         };
         match spec.run {
-            Run::Quit | Run::Icons => Some(Slash::FullscreenOnly),
+            Run::Quit | Run::Icons | Run::Color => Some(Slash::FullscreenOnly),
             Run::Config | Run::Files | Run::Jump => Some(Slash::Fullscreen),
             Run::Loop => Some(Slash::Loop),
             Run::New => Some(Slash::New),
