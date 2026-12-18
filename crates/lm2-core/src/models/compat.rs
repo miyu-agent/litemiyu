@@ -384,6 +384,15 @@ mod tests {
             )]
         );
         assert!(go.placeholders.is_empty());
+        let cc = super::of(&doc, "commandcode", crate::drivers::Driver::Chat, None);
+        assert_eq!(
+            cc.headers,
+            [(
+                "CommandCode-Session-Id".to_owned(),
+                "ses_{session_digest}".to_owned()
+            )]
+        );
+        assert!(cc.placeholders.is_empty());
         assert!(
             super::of(&doc, "deepseek", crate::drivers::Driver::Chat, None)
                 .headers
