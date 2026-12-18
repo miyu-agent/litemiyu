@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>LiteMiyu</title>
+<style>
+  :root { --bg: #fff; --fg: #1d1d1f; --dim: #6e6e73; --line: #d2d2d7; --user: #e8f0fe; --card: #fafafa; --err: #c62828; --ok: #2e7d32; --run: #1565c0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --fg: #f2f2f7; --dim: #98989d; --line: #3a3a3c; --user: #233554; --card: #2c2c2e; --err: #ff6b6b; --ok: #81c784; --run: #64b5f6; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+  body { display: flex; flex-direction: column; height: 100dvh; font: 15px/1.5 system-ui, sans-serif; }
+  header, footer { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-color: var(--line); border-style: solid; border-width: 0; }
+  header { border-bottom-width: 1px; flex-wrap: wrap; }
+  footer { border-top-width: 1px; align-items: flex-end; }
+  #status { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--run); border-color: var(--run); color: #fff; }
+  button.picked { outline: 2px solid var(--run); }
+  #log { flex: 1; overflow-y: auto; padding: 12px; }
+  #log > div { margin: 6px 0; overflow-wrap: anywhere; }
+  .user { white-space: pre-wrap; background: var(--user); border-radius: 10px; padding: 6px 10px; margin-left: 15% !important; }
+  .agent { white-space: pre-wrap; }
+  .thought { color: var(--dim); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .thought.open { white-space: pre-wrap; }
+  .tool { font: 13px/1.4 ui-monospace, monospace; color: var(--dim); }
+  .tool .st-completed { color: var(--ok); } .tool .st-failed { color: var(--err); } .tool .st-in_progress, .tool .st-pending { color: var(--run); }
+  .note { color: var(--dim); font-size: 13px; }
+  .note.err { color: var(--err); }
+  .ask { border: 1px solid var(--run); border-radius: 10px; padding: 10px; background: var(--card); }
+  .ask .q { font-weight: 600; margin-bottom: 6px; white-space: pre-wrap; }
+  .ask .field { margin: 8px 0; }
+  .ask .field > div:first-child { color: var(--dim); font-size: 13px; }
+  .ask .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .ask input[type=text] { width: 100%; font-size: 16px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  .ask .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .ask pre { white-space: pre-wrap; font-size: 12px; }
+  #list { border-bottom: 1px solid var(--line); max-height: 45vh; overflow-y: auto; padding: 6px 12px; }
+  #list button { display: block; width: 100%; text-align: left; margin: 4px 0; }
+  #list small { display: block; color: var(--dim); font-size: 12px; }
+  #input { flex: 1; resize: none; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); max-height: 40vh; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <span id="status">正在连接…</span>
+  <button id="reconnect" hidden>重连</button>
+  <button id="sessions">旧会话</button>
+  <button id="new">新会话</button>
+</header>
+<div id="list" hidden></div>
+<main id="log"></main>
+<footer>
+  <textarea id="input" rows="2" placeholder="说点什么"></textarea>
+  <button id="send" class="primary">发送</button>
+  <button id="cancel" hidden>打断</button>
+</footer>
+<script>
+"use strict";
+// 转接程序发网页时把这里换成它的工作目录。
+const CWD = "__LITEMIYU_WEB_CWD__";
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+const $ = (id) => document.getElementById(id);
+const log = $("log"), input = $("input");
+
+let ws = null;            // 当前的连接
+let nextId = 1;           // 我们发的请求的编号
+const pending = new Map(); // 编号 → 等回答的 {resolve, reject}
+let sessionId = null, sessionCwd = CWD, modelName = "";
+let busy = false;         // 有一句在答
+let current = null;       // 正在往里接字的那一块 {kind, el}
+const tools = new Map();  // toolCallId → 那一行
+const asks = new Map();   // 核心问我们的请求编号 → 表单卡片
+
+// ---------- JSON-RPC ----------
+function send(obj) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error("没有连上");
+  ws.send(JSON.stringify(obj));
+}
+function call(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    try { send({ jsonrpc: "2.0", id, method, params }); } catch (e) { return reject(e); }
+    pending.set(id, { resolve, reject, method });
+  });
+}
+function notify(method, params) { send({ jsonrpc: "2.0", method, params }); }
+function reply(id, result) { try { send({ jsonrpc: "2.0", id, result }); } catch (e) { note("回答没发出去：" + e.message, true); } }
+
+function onLine(text) {
+  let msg;
+  try { msg = JSON.parse(text); } catch (e) { return note("收到一行读不懂的：" + text.slice(0, 200), true); }
+  if (typeof msg.method === "string" && msg.id !== undefined && msg.id !== null) return onRequest(msg.id, msg.method, msg.params || {});
+  if (typeof msg.method === "string") return onNotify(msg.method, msg.params || {});
+  const waiting = pending.get(msg.id);
+  if (!waiting) return;
+  pending.delete(msg.id);
+  if (msg.error) {
+    const e = new Error(msg.error.message || "出错了");
+    e.rpc = msg.error;
+    waiting.reject(e);
+  } else waiting.resolve(msg.result || {});
+}
+
+// ---------- 连接 ----------
+function connect(after) {
+  $("reconnect").hidden = true;
+  setStatus("正在连接…");
+  const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/acp?token=" + encodeURIComponent(TOKEN);
+  const sock = new WebSocket(url);
+  ws = sock;
+  sock.onmessage = (ev) => onLine(ev.data);
+  sock.onopen = async () => {
+    try {
+      await call("initialize", {
+        protocolVersion: 1,
+        clientCapabilities: { elicitation: { form: {} } },
+        clientInfo: { name: "litemiyu-web", version: "0.0.1" },
+      });
+      await (after ? after() : newSession());
+    } catch (e) { note("出错：" + e.message, true); }
+  };
+  sock.onclose = (ev) => {
+    if (ws !== sock) return;
+    ws = null;
+    for (const [, w] of pending) w.reject(new Error("连接断了"));
+    pending.clear();
+    for (const [, card] of asks) disableCard(card, "连接断了，这一问没有回答");
+    asks.clear();
+    setBusy(false);
+    setStatus("连接断了");
+    $("reconnect").hidden = false;
+    note("连接断了" + (ev.code && ev.code !== 1006 ? "（" + ev.code + (ev.reason ? " " + ev.reason : "") + "）" : "") + "。点上面的「重连」再连上" + (sessionId ? "，会接着打开刚才的会话。" : "。"), true);
+  };
+}
+
+function reconnect() {
+  connect(async () => {
+    if (!sessionId) return newSession();
+    try { await loadSession(sessionId, sessionCwd); }
+    catch (e) { note("刚才的会话没打开：" + e.message + "。可以点「旧会话」再选它，或者点「新会话」。", true); }
+  });
+}
+
+// ---------- 会话 ----------
+async function closeCurrent() {
+  if (!sessionId) return;
+  const id = sessionId;
+  sessionId = null;
+  try { await call("session/close", { sessionId: id }); } catch (e) { /* 关不了也不要紧 */ }
+}
+
+function clearLog() { log.textContent = ""; current = null; tools.clear(); }
+
+function opened(result, how) {
+  const model = (result.configOptions || []).find((o) => o.id === "model");
+  const picked = model && (model.options || []).find((o) => o.value === model.currentValue);
+  modelName = picked ? picked.name : (model ? model.currentValue : "");
+  setStatus("已连上 · " + how + " …" + sessionId.slice(-6) + (modelName ? " · " + modelName : ""));
+}
+
+async function newSession() {
+  if (busy) return note("还在答，先打断再开新会话。", true);
+  await closeCurrent();
+  clearLog();
+  const r = await call("session/new", { cwd: CWD, mcpServers: [] });
+  sessionId = r.sessionId;
+  sessionCwd = CWD;
+  opened(r, "新会话");
+}
+
+async function loadSession(id, cwd) {
+  if (sessionId && sessionId !== id) await closeCurrent();
+  clearLog();
+  sessionId = id;
+  sessionCwd = cwd;
+  try {
+    const r = await call("session/load", { sessionId: id, cwd, mcpServers: [] });
+    current = null;
+    opened(r, "旧会话");
+  } catch (e) { sessionId = null; setStatus("已连上 · 没有打开的会话"); throw e; }
+}
+
+async function showList() {
+  const box = $("list");
+  if (!box.hidden) { box.hidden = true; return; }
+  let r;
+  try { r = await call("session/list", {}); } catch (e) { return note("列不出会话：" + e.message, true); }
+  box.textContent = "";
+  const close = document.createElement("button");
+  close.textContent = "收起";
+  close.onclick = () => { box.hidden = true; };
+  box.append(close);
+  const list = r.sessions || [];
+  if (!list.length) box.append(Object.assign(document.createElement("div"), { className: "note", textContent: "还没有会话。" }));
+  for (const s of list) {
+    const b = document.createElement("button");
+    b.textContent = s.title || "（没有标题）";
+    const small = document.createElement("small");
+    small.textContent = (s.updatedAt ? new Date(s.updatedAt).toLocaleString() : "") + " · " + s.cwd + (s.sessionId === sessionId ? " · 当前" : "");
+    b.append(small);
+    b.onclick = async () => {
+      if (busy) return note("还在答，先打断再换会话。", true);
+      box.hidden = true;
+      try { await loadSession(s.sessionId, s.cwd); } catch (e) { note("打不开：" + e.message, true); }
+    };
+    box.append(b);
+  }
+  box.hidden = false;
+}
+
+// ---------- 说话 ----------
+async function sendPrompt() {
+  const text = input.value.trim();
+  if (!text || busy) return;
+  if (!sessionId) return note("还没有打开会话。", true);
+  input.value = "";
+  current = null;
+  block("user", text);
+  current = null;
+  setBusy(true);
+  try {
+    const r = await call("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+    const why = { cancelled: "已打断", max_tokens: "回答到了长度上限", max_turn_requests: "到了这一轮的请求次数上限", refusal: "模型拒绝回答" }[r.stopReason];
+    if (r.stopReason && r.stopReason !== "end_turn") note("这一轮停了：" + (why || r.stopReason));
+  } catch (e) {
+    note("出错：" + e.message, true);
+  } finally {
+    setBusy(false);
+    current = null;
+  }
+}
+
+function cancelTurn() {
+  if (!sessionId) return;
+  try { notify("session/cancel", { sessionId }); note("已请求打断……"); } catch (e) { note(e.message, true); }
+}
+
+// ---------- 核心发来的 ----------
+function onNotify(method, p) {
+  if (method === "session/update") {
+    if (p.sessionId !== sessionId) return;
+    return onUpdate(p.update || {});
+  }
+  if (method === "$/cancel_request") {
+    const card = asks.get(p.requestId);
+    if (card) { disableCard(card, "核心撤回了这一问"); asks.delete(p.requestId); }
+  }
+}
+
+function textOf(c) {
+  if (!c) return "";
+  if (c.type === "text") return c.text || "";
+  if (c.type === "image") return "［图片］";
+  if (c.type === "resource_link") return "［" + (c.name || c.uri) + "］";
+  return "";
+}
+
+function onUpdate(u) {
+  switch (u.sessionUpdate) {
+    case "user_message_chunk": return append("user", textOf(u.content));
+    case "agent_message_chunk": return append("agent", textOf(u.content));
+    case "agent_thought_chunk": return append("thought", textOf(u.content));
+    case "tool_call":
+    case "tool_call_update": return toolLine(u);
+    case "notice": return note("提示：" + (u.title || JSON.stringify(u)));
+  }
+}
+
+const STATUS = { pending: "等着", in_progress: "进行中", completed: "完成", failed: "失败" };
+function toolLine(u) {
+  let el = tools.get(u.toolCallId);
+  if (!el) {
+    el = block("tool", "");
+    el.innerHTML = "工具 · <span class=t></span> · <span class=s></span>";
+    tools.set(u.toolCallId, el);
+  }
+  current = null;
+  if (u.title) el.querySelector(".t").textContent = u.title;
+  if (u.status) {
+    const s = el.querySelector(".s");
+    s.textContent = STATUS[u.status] || u.status;
+    s.className = "s st-" + u.status;
+  }
+}
+
+function onRequest(id, method, p) {
+  if (method === "elicitation/create") return ask(id, p);
+  try { send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }); } catch (e) { /* 断了 */ }
+}
+
+// 模型问人：表单是一层平的对象，第 N 道题是 qN（单选：带 enum 的字符串；多选：元素带 enum 的数组；没有选项：字符串），
+// 有选项的题另有 qN_other 给人自己写。只有一道单选题时，点一个选项就答。
+function ask(id, p) {
+  current = null;
+  const card = block("ask", "");
+  asks.set(id, card);
+  const q = document.createElement("div");
+  q.className = "q";
+  q.textContent = p.message || "";
+  card.append(q);
+  const props = p.requestedSchema && p.requestedSchema.properties;
+  const answer = (result, said) => {
+    if (!asks.has(id)) return;
+    asks.delete(id);
+    reply(id, result);
+    disableCard(card, said);
+  };
+  if (p.mode !== "form" || !props) {
+    // 读不懂的问法：照原文显示，回一个拒绝。
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(p, null, 2);
+    card.append(pre);
+    return answer({ action: "decline" }, "这一问网页读不懂，已回「拒绝」");
+  }
+  const fields = Object.entries(props);
+  const choices = {}; // 单选：键 → 选的；多选：键 → Set
+  const texts = {};   // 键 → 输入框
+  const singles = fields.filter(([, f]) => f.type === "string" && Array.isArray(f.enum));
+  const quick = singles.length === 1 && fields.every(([k, f]) => (f.type === "string" && Array.isArray(f.enum)) || k.endsWith("_other"));
+  const content = () => {
+    const out = {};
+    for (const [k, v] of Object.entries(choices)) {
+      if (v instanceof Set) { if (v.size) out[k] = [...v]; } else if (v !== undefined) out[k] = v;
+    }
+    for (const [k, el] of Object.entries(texts)) if (el.value.trim()) out[k] = el.value;
+    return out;
+  };
+  const summary = (c) => Object.values(c).map((v) => Array.isArray(v) ? v.join("、") : v).join("；");
+  for (const [key, f] of fields) {
+    const box = document.createElement("div");
+    box.className = "field";
+    const label = document.createElement("div");
+    label.textContent = (f.title || key) + (f.description && f.description !== p.message && f.description !== f.title ? "：" + f.description : "");
+    box.append(label);
+    const opts = document.createElement("div");
+    opts.className = "opts";
+    if (f.type === "string" && Array.isArray(f.enum)) {
+      for (const v of f.enum) {
+        const b = document.createElement("button");
+        b.textContent = v;
+        b.onclick = () => {
+          choices[key] = v;
+          opts.querySelectorAll("button").forEach((x) => x.classList.toggle("picked", x === b));
+          if (quick) { const c = content(); answer({ action: "accept", content: c }, "已回答：" + summary(c)); }
+        };
+        opts.append(b);
+      }
+      box.append(opts);
+    } else if (f.type === "array" && f.items && Array.isArray(f.items.enum)) {
+      choices[key] = new Set();
+      for (const v of f.items.enum) {
+        const b = document.createElement("button");
+        b.textContent = v;
+        b.onclick = () => {
+          const set = choices[key];
+          set.has(v) ? set.delete(v) : set.add(v);
+          b.classList.toggle("picked", set.has(v));
+        };
+        opts.append(b);
+      }
+      box.append(opts);
+    } else {
+      const t = document.createElement("input");
+      t.type = "text";
+      t.placeholder = key.endsWith("_other") ? "也可以自己写" : "写你的回答";
+      texts[key] = t;
+      box.append(t);
+    }
+    card.append(box);
+  }
+  const row = document.createElement("div");
+  row.className = "row";
+  const button = (text, fn, cls) => { const b = document.createElement("button"); b.textContent = text; if (cls) b.className = cls; b.onclick = fn; row.append(b); };
+  if (!quick || Object.keys(texts).length) button("提交", () => { const c = content(); answer({ action: "accept", content: c }, "已回答：" + (summary(c) || "（空）")); }, "primary");
+  button("跳过这一问", () => answer({ action: "decline" }, "跳过了这一问"));
+  button("停下这一轮", () => answer({ action: "cancel" }, "停下了这一轮"));
+  card.append(row);
+}
+
+function disableCard(card, said) {
+  card.querySelectorAll("button, input").forEach((x) => { x.disabled = true; });
+  const n = document.createElement("div");
+  n.className = "note";
+  n.textContent = said;
+  card.append(n);
+}
+
+// ---------- 显示 ----------
+function nearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 80; }
+function block(kind, text) {
+  const stick = nearBottom();
+  const el = document.createElement("div");
+  el.className = kind;
+  el.textContent = text;
+  if (kind === "thought") el.onclick = () => el.classList.toggle("open");
+  log.append(el);
+  current = { kind, el };
+  if (stick) log.scrollTop = log.scrollHeight;
+  return el;
+}
+function append(kind, text) {
+  if (!text) return;
+  if (current && current.kind === kind) {
+    const stick = nearBottom();
+    current.el.textContent += text;
+    if (stick) log.scrollTop = log.scrollHeight;
+  } else block(kind, (kind === "thought" ? "思考：" : "") + text);
+}
+function note(text, err) { block("note" + (err ? " err" : ""), text); current = null; }
+function setStatus(text) { $("status").textContent = text; }
+function setBusy(b) { busy = b; $("send").hidden = b; $("cancel").hidden = !b; }
+
+$("send").onclick = sendPrompt;
+$("cancel").onclick = cancelTurn;
+$("reconnect").onclick = reconnect;
+$("new").onclick = () => newSession().catch((e) => note("开不了新会话：" + e.message, true));
+$("sessions").onclick = showList;
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
+});
+if (!TOKEN) note("链接里没有 token=…，请用 litemiyu-web 印出来的完整链接打开。", true);
+connect();
+</script>
+</body>
+</html>

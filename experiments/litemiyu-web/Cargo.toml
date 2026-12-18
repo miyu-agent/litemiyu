@@ -1,0 +1,19 @@
+[package]
+name = "litemiyu-web"
+version = "0.0.1"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "在局域网上把浏览器的 WebSocket 接到 `litemiyu acp` 的转接程序（验证用）"
+
+# 不依赖任何第三方包：HTTP 的请求头、WebSocket 的握手（SHA-1、Base64）和分帧都在 src/ 里自己写。
+
+# 不在 LiteMiyu 的工作区里：自己是一个单独的工作区，`cargo build` 要在这个目录里跑。
+[workspace]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+panic = "abort"
+strip = true

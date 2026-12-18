@@ -3,7 +3,7 @@
 
     python3 -I tools/gate.py            全部
     python3 -I tools/gate.py --quick    只查不用编译的几样（行数、禁用的宏、resources 的指纹、冷的模块按大小编、安装脚本、
-                                        工具 web）
+                                        工具 web、不该公开的字）
 
 查的东西：
 1. 格式：`cargo fmt --all --check`。
@@ -33,6 +33,9 @@
 12. 工具 `web` 的 sh 脚本（2026-12-07 帮手一百五十三，WS-1 起是技能 `web` 的两个脚本；CT-10 起合成一件工具 `assets/tools/web`，
    不编进程序、随安装放在程序旁边的 `tools/`）：`tools/web-tool-test.sh` 用假的 curl 照录下来的回答，在找得到的每一种 sh 里
    把搜索、读网页、换下一家、都不通、特殊的字、参数不对、说明、子命令的分发走一遍（不联网，几秒；`--quick` 也跑）。
+13. 不该公开的字：这个仓库就是公开的开发仓库，`tools/public-check.py` 查 git 管着的全部文件（私网地址、真名字的家目录、
+   邮箱、秘密、像 key 的字，有私有的名字清单时连同清单里的名字），再核对 README、`docs/` 顶层文档的相对链接和工作流里写的
+   仓库路径都在（不联网，几秒；`--quick` 也跑）。推送前的钩子 `tools/hooks/pre-push` 另外逐个提交查新加的行和提交说明。
 
 端到端测试（`crates/lm2/tests/pty`）在忙的机器上偶尔有一两条整套跑时红、单跑绿（2026-11-27 帮手四十六）。两个开关帮合并的人分辨，
 默认都不开，不开时和原来一样：
@@ -289,6 +292,17 @@ def check_web_tool():
     return [line for line in lines if not line.startswith("  过 ")] or [f"tools/web-tool-test.sh 退出码 {out.returncode}"]
 
 
+def check_public():
+    """第 13 条：不该公开的字和断掉的链接（`tools/public-check.py`，查工作区里 git 管着的文件）：不联网，几秒。"""
+    out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "public-check.py")], cwd=ROOT,
+                         capture_output=True, text=True, errors="replace")
+    lines = out.stdout.splitlines() + out.stderr.splitlines()
+    if out.returncode == 0:
+        print("  " + (lines[-1] if lines else "不该公开的字：过"))
+        return []
+    return [line for line in lines if not line.startswith("── ")] or [f"tools/public-check.py 退出码 {out.returncode}"]
+
+
 def pending():
     out = []
     with open(os.path.join(ROOT, "tools", "pending.txt")) as f:
@@ -379,7 +393,7 @@ def main():
     failed = []
     for name, problems in (("行数和禁用的宏", check_files()), ("给模型看的字", check_resources(args.bless_resources)),
                            ("冷的模块按大小编", check_cold(args.mark_cold)), ("安装脚本", check_install()),
-                           ("工具 web", check_web_tool())):
+                           ("工具 web", check_web_tool()), ("不该公开的字", check_public())):
         for p in problems:
             print(f"  {p}")
         if problems:

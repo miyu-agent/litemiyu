@@ -1,0 +1,34 @@
+#!/bin/sh
+# 推送前的钩子：推上去的提交里不许有不该公开的字（这个仓库就是公开的开发仓库）。
+#
+# 装法（在仓库里跑一次）：
+#   git config core.hooksPath tools/hooks
+# 还要有私有的名字清单（内网机器、内部的会话这类名字，清单本身不进仓库）：放在 <git 公共目录>/info/public-deny
+# （`git rev-parse --git-common-dir` 印出公共目录），或者用环境变量 LITEMIYU_DENY_FILE 指着它。格式见
+# tools/public-check.py 的开头。没有这份清单时钩子拒绝推送。
+#
+# 推的每一条引用：删除引用的跳过；别的先逐个提交查提交说明和新加的行（远端还没有这条分支时，查远端已有的提交以外的全部提交，
+# 否则查远端提交到本地提交之间的），再查本地提交的整棵树。有一项不过就拒绝这次推送。
+set -u
+
+remote=$1
+failed=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "$local_sha" ] || continue
+  # 删除引用：本地提交全零（sha256 的仓库零更长，所以只看是不是全是 0）。
+  case $local_sha in *[!0]*) ;; *) continue ;; esac
+  case $remote_sha in
+    *[!0]*) set -- "$remote_sha..$local_sha" ;;
+    *) set -- "$local_sha" --not "--remotes=$remote" ;;
+  esac
+  echo "pre-push: 查 $local_ref → $remote_ref" >&2
+  python3 -I tools/public-check.py --require-deny --commits "$@" >&2 || failed=1
+  python3 -I tools/public-check.py --require-deny --rev "$local_sha" >&2 || failed=1
+done
+
+if [ "$failed" != 0 ]; then
+  echo "pre-push: 有不该公开的字、断掉的链接或者缺私有的名字清单，拒绝推送（详情见上面）" >&2
+  exit 1
+fi
+exit 0
