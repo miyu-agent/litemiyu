@@ -189,6 +189,7 @@ fn reading_the_terminal_fails_at_once() {
     fails_at_once("sh -c 'read x </dev/tty'", "/dev/tty");
 }
 
+/// 不断言报错里有 `/dev/tty`：两种 stty 实现的措辞不同（GNU coreutils 报 `stty: /dev/tty: No such device or address`，uutils 报 `stty: No such device or address`），只断言两者共有的 `stty: `。
 #[test]
 fn changing_the_terminal_modes_fails_at_once() {
     let flag = if cfg!(target_os = "linux") {
@@ -196,7 +197,7 @@ fn changing_the_terminal_modes_fails_at_once() {
     } else {
         "-f"
     };
-    fails_at_once(&format!("stty {flag} /dev/tty sane"), "/dev/tty");
+    fails_at_once(&format!("stty {flag} /dev/tty sane"), "stty: ");
 }
 
 /// 命令打出自己的进程号、进程组、`ps` 的状态（带 `s` 的是会话的头，Linux 的 procps 和 macOS 的 `ps` 都这么写）、控制终端、
