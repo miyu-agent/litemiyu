@@ -2,7 +2,7 @@
 //! 里编进了的第三方包，每个的版权和许可证原文，随发行包、系统包发（MIT、BSD、Apache 都要求分发时附上）。
 //!
 //! 三种清单：
-//! - 仓库里的这一份（[`PATH`]）是五个发行目标（[`licenses::PLATFORMS`]）的并集，源码仓库照它；`cargo xtask notices` 写它，
+//! - 仓库里的这一份（[`PATH`]）是六个发行目标（[`licenses::PLATFORMS`]）的并集，源码仓库照它；`cargo xtask notices` 写它，
 //!   `cargo xtask notices --check`（门禁 `tools/gate.py` 第 8 条）查它是最新的。
 //! - 发行包里的那一份只算那一个目标（[`render_for`]）：macOS 的包里不列只在 Linux 用的库（`linux-raw-sys`、musl）。
 //!   `cargo xtask dist` 现写进包里，`dist-check` 重算一遍对。
@@ -32,12 +32,12 @@ const STANDARD: [(&str, &str); 3] = [
 ];
 
 /// 编进程序的第三方数据：写在段前的说明、原文在仓库里的位置、哪些目标带它、只有主程序带的（迁移工具没有界面）。tokyonight 两套
-/// 配色照 Miyu 终端带的那一份写成常量（`crates/lm2-ui/src/theme/builtin.rs`），每个目标的主程序都带。musl：Linux 的两份全静态的
+/// 配色照 Miyu 终端带的那一份写成常量（`crates/lm2-ui/src/theme/builtin.rs`），每个目标的主程序都带。musl：Linux 的三份全静态的
 /// （`*-unknown-linux-musl`）把 Rust 工具链自带的 musl 的 C 库和分配器链进程序，MIT 要求附上版权（原文照旧版仓库的那一份）。
 /// macOS 的那一份链的是系统的 libSystem，不带它。
 pub(crate) const DATA: [Data; 2] = [
     Data {
-        label: "musl libc (statically linked into the Linux builds, x86_64-unknown-linux-musl and aarch64-unknown-linux-musl: the C library and its allocator, from the Rust toolchain's self-contained musl)",
+        label: "musl libc (statically linked into the Linux builds, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl and loongarch64-unknown-linux-musl: the C library and its allocator, from the Rust toolchain's self-contained musl)",
         path: "resources/licenses/musl-COPYRIGHT",
         carried: |target| target.ends_with("-musl"),
         main_only: false,
@@ -120,7 +120,7 @@ pub fn check(root: &Path, cargo: &str) -> Vec<String> {
     }
 }
 
-/// 仓库里的那一份：五个发行目标的并集（[`render_for`]）。
+/// 仓库里的那一份：六个发行目标的并集（[`render_for`]）。
 ///
 /// # Errors
 ///

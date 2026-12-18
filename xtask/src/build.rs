@@ -2,19 +2,28 @@
 //! macOS 上的程序只有位置无关的一种，`tools/order.py` 只管 Linux）。
 //!
 //! `--target <三元组>` 不写的，默认是这台机器对应的发行目标（[`release_target`]：Linux x86_64 → `x86_64-unknown-linux-musl`，
-//! Linux aarch64 → `aarch64-unknown-linux-musl`，macOS aarch64 → `aarch64-apple-darwin`）。Android 的两份（Termux 里用，照 bionic 编，
-//! 2026-12-07 TX-1）在 Linux x86_64 的机器上用 NDK 交叉编，要写 `--target`。
+//! Linux aarch64 → `aarch64-unknown-linux-musl`，Linux loongarch64 → `loongarch64-unknown-linux-musl`，macOS aarch64 →
+//! `aarch64-apple-darwin`）。Android 的两份（Termux 里用，照 bionic 编，2026-12-07 TX-1）在 Linux x86_64 的机器上用 NDK 交叉编，
+//! 龙芯的（只管新世界）在 Linux x86_64 的机器上交叉编、照仓库里录好的清单排函数（[`LISTED`]），都要写 `--target`。
 
 use std::path::{Path, PathBuf};
 
-/// 发行的五份：三元组、压缩包名里写的平台。Android 的两份排在后面（[`Build::is_android`]）。
-pub const RELEASES: [(&str, &str); 5] = [
+/// 发行的六份：三元组、压缩包名里写的平台。下标有别处照着取，新加的接在最后。
+pub const RELEASES: [(&str, &str); 6] = [
     ("x86_64-unknown-linux-musl", "linux-x86_64"),
     ("aarch64-unknown-linux-musl", "linux-aarch64"),
     ("aarch64-apple-darwin", "macos-aarch64"),
     ("aarch64-linux-android", "android-aarch64"),
     ("x86_64-linux-android", "android-x86_64"),
+    ("loongarch64-unknown-linux-musl", "linux-loongarch64"),
 ];
+
+/// 照仓库里录好的清单排函数的 Linux 目标：三元组、清单（`tools/order.py --listed`）。发版的机器里没有这个架构的，在 Linux x86_64
+/// 上交叉编；清单是在这个架构的机器上（真内核）录的，录法见 `bench/loongarch64_order.py`。
+pub const LISTED: [(&str, &str); 1] = [(
+    "loongarch64-unknown-linux-musl",
+    "bench/loongarch64-order.txt",
+)];
 
 /// 这台机器（编 xtask 的那一种）对应的发行目标；不出发行包的（macOS x86_64、BSD……）没有。
 pub fn release_target() -> Option<&'static str> {
@@ -27,6 +36,7 @@ fn host_release(os: &str, arch: &str) -> Option<&'static str> {
         ("linux", "x86_64") => Some(RELEASES[0].0),
         ("linux", "aarch64") => Some(RELEASES[1].0),
         ("macos", "aarch64") => Some(RELEASES[2].0),
+        ("linux", "loongarch64") => Some(RELEASES[5].0),
         _ => None,
     }
 }
@@ -86,12 +96,20 @@ impl Build {
         self.target == "aarch64-apple-darwin"
     }
 
-    /// 三元组的第一段：`x86_64`、`aarch64`。
+    /// 照仓库里录好的清单排函数的（[`LISTED`]）：清单在仓库里的路径。
+    pub fn listed(&self) -> Option<&'static str> {
+        LISTED
+            .iter()
+            .find(|(target, _)| *target == self.target)
+            .map(|(_, path)| *path)
+    }
+
+    /// 三元组的第一段：`x86_64`、`aarch64`、`loongarch64`。
     pub fn arch(&self) -> &str {
         self.target.split('-').next().unwrap_or_default()
     }
 
-    /// 压缩包名里写的平台（`linux-x86_64`、`linux-aarch64`、`macos-aarch64`）。
+    /// 压缩包名里写的平台（`linux-x86_64`、`linux-aarch64`、`linux-loongarch64`、`macos-aarch64`……）。
     pub fn platform(&self) -> &'static str {
         RELEASES
             .iter()
@@ -128,6 +146,10 @@ mod tests {
             host_release("macos", "aarch64"),
             Some("aarch64-apple-darwin")
         );
+        assert_eq!(
+            host_release("linux", "loongarch64"),
+            Some("loongarch64-unknown-linux-musl")
+        );
         assert_eq!(host_release("macos", "x86_64"), None);
         assert_eq!(host_release("freebsd", "x86_64"), None);
         if let Some(host) = release_target() {
@@ -155,6 +177,12 @@ mod tests {
             assert_eq!(android.platform(), platform);
         }
         assert_eq!(arm.platform(), "linux-aarch64");
+        assert_eq!(arm.listed(), None);
+        let (loong, _) =
+            Build::take(&strings(&["--target", "loongarch64-unknown-linux-musl"])).unwrap();
+        assert!(loong.is_linux() && !loong.is_android() && loong.arch() == "loongarch64");
+        assert_eq!(loong.platform(), "linux-loongarch64");
+        assert_eq!(loong.listed(), Some("bench/loongarch64-order.txt"));
         assert_eq!(
             arm.ordered_dir(Path::new("/r")),
             Path::new("/r/target/ordered/aarch64-unknown-linux-musl")

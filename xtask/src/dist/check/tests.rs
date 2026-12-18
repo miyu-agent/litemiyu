@@ -111,3 +111,14 @@ fn contains_finds_a_path_anywhere() {
     assert!(contains(b"abc/home/x/def", b"/home/x"));
     assert!(!contains(b"abc", b"/home/x"));
 }
+
+/// 交叉编的包多了放错架构的可能：每个发行目标的架构都认得出该是哪个机器号（`readelf -h` 的写法），别的不认。
+#[test]
+fn each_release_architecture_has_its_machine() {
+    for (target, _) in crate::build::RELEASES {
+        let arch = target.split('-').next().unwrap_or_default();
+        assert!(super::machine_of(arch).is_some(), "{target}");
+    }
+    assert_eq!(super::machine_of("loongarch64"), Some("LoongArch"));
+    assert_eq!(super::machine_of("riscv64gc"), None);
+}

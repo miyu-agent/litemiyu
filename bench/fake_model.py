@@ -37,7 +37,10 @@ _SEEDER = []
 
 
 def _seeder():
-    """编 `catalog_seed`（`crates/lm2-core/examples/catalog_seed.rs`，这个进程里只编一次），交回程序的路径。"""
+    """编 `catalog_seed`（`crates/lm2-core/examples/catalog_seed.rs`，这个进程里只编一次），交回程序的路径。没有 cargo 的机器上
+    （在龙芯的机器上录排函数的清单，`bench/loongarch64_order.py`）照环境变量 `LM2_CATALOG_SEED` 用事先交叉编好的那一份。"""
+    if not _SEEDER and os.environ.get("LM2_CATALOG_SEED"):
+        _SEEDER.append(os.environ["LM2_CATALOG_SEED"])
     if not _SEEDER:
         out = subprocess.run(
             ["cargo", "build", "-q", "--example", "catalog_seed", "-p", "lm2-core", "--message-format=json"],
@@ -63,9 +66,11 @@ def _seed(root, text):
 ANSWER = ["好的，", "这是本机假服务器的回答。"]
 
 # 说这句话的（排函数录「起一个后台命令、等它回报」那一段用，`tools/order.py` 第 ⑨ 段）：回一次工具调用，让程序把一条命令放到
-# 后台跑；别的请求（连同工具的结果、命令结束的通知）照旧回 [`ANSWER`]。
+# 后台跑；别的请求（连同工具的结果、命令结束的通知）照旧回 [`ANSWER`]。命令要在「开始了」那一轮说完以后才结束，回报才是另起
+# 一轮叫醒她；先结束的话回报并进那一轮的下一次请求，一共只有两次。挂着 gdb 录的机器上那一轮要几十秒（`bench/loongarch64_order.py`
+# 实测过），所以睡几秒照环境变量 `LM2_BACKGROUND_SECONDS` 盖，默认 3。
 BACKGROUND = "放到后台跑一下"
-BACKGROUND_COMMAND = "sleep 3; echo done"
+BACKGROUND_COMMAND = f"sleep {int(os.environ.get('LM2_BACKGROUND_SECONDS', '3'))}; echo done"
 
 # 说这句话的（排函数录「派一个子代理、等它报回来」那一段用，`tools/order.py` 第 ⑧ 段）：主会话回一次放到后台的 `shell` 调用，
 # 跑 [`SUBAGENT_RUN`]（`litemiyu tool agent`，交代的事是 [`SUBAGENT_TASK`]；CT-3 起子代理只经命令派，2026-12-14 CT-3d）；子会话

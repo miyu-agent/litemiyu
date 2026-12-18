@@ -10,13 +10,14 @@ use std::process::Command;
 use crate::Workspace;
 use crate::json::Value;
 
-/// 发布的平台：五份发行目标（[`crate::build::RELEASES`]，连 Android 的两份）。
-pub const PLATFORMS: [&str; 5] = [
+/// 发布的平台：六份发行目标（[`crate::build::RELEASES`]，连 Android 的两份）。
+pub const PLATFORMS: [&str; 6] = [
     crate::build::RELEASES[0].0,
     crate::build::RELEASES[1].0,
     crate::build::RELEASES[2].0,
     crate::build::RELEASES[3].0,
     crate::build::RELEASES[4].0,
+    crate::build::RELEASES[5].0,
 ];
 
 /// 能和 AGPL-3.0（`-only`、`-or-later` 都一样）合在一起发的许可证。

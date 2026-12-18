@@ -7,6 +7,8 @@
 //!   （`readelf -l` 没有 `INTERP`）。
 //! - macOS：`otool -L` 列的库只许是 [`MACOS_LIBRARIES`] 里那几个系统自带的。
 //! - Android：只看文件（`dist/android.rs` 的 `problems`）。编的机器上没有 Android 的动态链接器，`--help`、`--version` 不跑，留给 Termux。
+//! - Linux、Android：ELF 头里的机器号（`readelf -h` 的 `Machine:`）和目标的架构对得上（[`machine_of`]）：交叉编的包多了放错架构的可能。
+//!   交叉编的 Linux 程序（龙芯）在 qemu 的用户态模拟器里跑 `--help`、`--version`（`qemu-<架构>`，[`command`]）。
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -175,8 +177,11 @@ fn program_problems(
     } else {
         problems.extend(elf_problems(program, name));
     }
+    if !build.is_macos() {
+        problems.extend(machine_problem(program, build, name));
+    }
     if !build.is_android() {
-        problems.extend(run_problems(program, scratch, version, name));
+        problems.extend(run_problems(build, program, scratch, version, name));
     }
     if let Ok(bytes) = fs::read(program) {
         let mut local = vec![root().display().to_string()];
@@ -194,15 +199,67 @@ fn program_problems(
     problems
 }
 
+/// `readelf -h` 的 `Machine:` 该印的（GNU binutils 的写法），照三元组的第一段；不认识的架构是 `None`。
+pub fn machine_of(arch: &str) -> Option<&'static str> {
+    match arch {
+        "x86_64" => Some("Advanced Micro Devices X86-64"),
+        "aarch64" => Some("AArch64"),
+        "loongarch64" => Some("LoongArch"),
+        _ => None,
+    }
+}
+
+/// ELF 头里的机器号和目标的架构对不上的，交回一句。
+fn machine_problem(program: &Path, build: &Build, name: &str) -> Option<String> {
+    let Some(wanted) = machine_of(build.arch()) else {
+        return Some(format!("{name}：不认识 {} 的机器号", build.arch()));
+    };
+    match tool("readelf", &["-hW", &program.display().to_string()]) {
+        Ok(header) => {
+            let machine = header
+                .lines()
+                .find_map(|line| line.trim_start().strip_prefix("Machine:"))
+                .map_or("", str::trim);
+            if machine == wanted {
+                println!("{name} 的机器号：{machine}");
+                None
+            } else {
+                Some(format!(
+                    "{name} 的机器号是「{machine}」，{} 该是「{wanted}」",
+                    build.target
+                ))
+            }
+        }
+        Err(e) => Some(e),
+    }
+}
+
+/// 起程序的命令：这台机器的架构就直接起，别的架构（交叉编的龙芯）经 qemu 的用户态模拟器 `qemu-<架构>` 起。
+fn command(build: &Build, program: &Path) -> Command {
+    if build.arch() == std::env::consts::ARCH {
+        Command::new(program)
+    } else {
+        let mut command = Command::new(format!("qemu-{}", build.arch()));
+        command.arg(program);
+        command
+    }
+}
+
 /// 跑程序查：`--help` 印得出来，`--version` 印的是 `version`。
-fn run_problems(program: &Path, scratch: &Path, version: &str, name: &str) -> Vec<String> {
+fn run_problems(
+    build: &Build,
+    program: &Path,
+    scratch: &Path,
+    version: &str,
+    name: &str,
+) -> Vec<String> {
     let mut problems = Vec::new();
     // 照 `--help` 跑一遍：家目录、XDG 的几处都指到解开的那个目录里，不碰编的人的数据。
     let home = scratch.join("home");
     let ran = fs::create_dir_all(&home)
         .map_err(|e| e.to_string())
         .and_then(|()| {
-            Command::new(program)
+            command(build, program)
                 .arg("--help")
                 .env_clear()
                 .env("HOME", &home)
@@ -225,7 +282,7 @@ fn run_problems(program: &Path, scratch: &Path, version: &str, name: &str) -> Ve
         Err(e) => problems.push(format!("{name} --help 起不来：{e}")),
     }
     // `--version`：可能在家目录都不存在的环境里跑（打包的实测），这里也照那样跑。
-    let ran = Command::new(program)
+    let ran = command(build, program)
         .arg("--version")
         .env_clear()
         .env("HOME", scratch.join("nohome"))

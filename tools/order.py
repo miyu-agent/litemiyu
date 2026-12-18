@@ -17,6 +17,7 @@
     python3 -I tools/order.py --unordered lm2-migrate   照同样的发版参数编这个 crate 的程序，不录轨迹、不排函数（迁移工具用）
     python3 -I tools/order.py --jobs 1         录轨迹的各段、量只读数据的各组一件接一件（默认同时 4 件，见下面「几段同时录」）
     python3 -I tools/order.py --reuse <order.txt>   不录，拿以前录的清单直接链一遍（见下面「借用清单」）
+    python3 -I tools/order.py --target loongarch64-unknown-linux-musl --listed bench/loongarch64-order.txt   照仓库里的清单排（见下面「别的架构」）
     python3 -I tools/order.py --no-split       不照轨迹拆冷块（第 3c 步），只为对照量
     python3 -I tools/order.py --no-selfcheck   排完不做自检（第 7 步，同环境变量 LM2_ORDER_SELFCHECK=0；本机手排时省几分钟）
     python3 -I tools/order.py --no-layout      不照真实场景的位图重排先后（第 3e 步，同环境变量 LM2_ORDER_LAYOUT=0）
@@ -190,9 +191,13 @@ binutils 的 `nm`、`readelf`、`strip`（交叉时 `strip` 换成 `llvm-strip`�
 - 在别的架构上交叉（例如在 x86_64 上编 aarch64 的）：C 和链接照 `tools/cross.py` 的编法（本机的 clang、`cross.py headers` 装的
   musl 头文件），去符号用 `llvm-strip`。第 4 步（只读数据）要在 gdb 里原生地跑程序，交叉时跳过并说一声；第 3b 步改在模拟器里跑
   同一段剧本（`sweep.emulated`：模拟器翻译过的地址代替断点，2026-11-28 帮手七十一），补得到「拟真剧本几十轮才走到的路」，补不到
-  「真的 ARM 芯片才挑的实现」。这样排出来的比原生机器上排的差，不拿来发，只用来在没有 arm64 机器时估拆冷块的效果。几段剧本里程序
+  「真的 ARM 芯片才挑的实现」。这样现录现排的比原生机器上排的差，不拿来发，只用来在没有 arm64 机器时估拆冷块的效果。几段剧本里程序
   要再起自己（工具起的命令经跳板起在新的会话里，跳板就是程序自己），宿主的内核要认得这个架构的程序：脚本自己在一个只属于这一次的
   用户命名空间里重起一遍、挂一份私有的 binfmt_misc（[`private_binfmt`]，同 `tools/cross.py test`，要 Linux 6.7 起，不用 sudo）。
+- 龙芯（`loongarch64-unknown-linux-musl`）发版时在 x86_64 上交叉编，但不现录：清单是在一台 LoongArch 的机器上（真的龙芯内核）
+  照第 2 步的剧本、第 3b 步的本机那一段录好放进仓库的（`bench/loongarch64-order.txt`，解开的名字，录法见
+  `bench/loongarch64_order.py`），`--listed` 照它排：编一遍空清单的、把名字换成这一份的符号、再链一遍，不跑程序、不要模拟器。
+  同一份源码、同一个工具链、同一份清单，出来的程序逐字节一样。拆冷块、走法、位图重排、只读数据这几步龙芯上都没有。
 - 编译、数据目录各在自己的目录：x86_64 照旧是 `target/order/`、`target/ordered/`，别的目标是 `target/order-<三元组>/`、
   `target/ordered/<三元组>/`。
 
@@ -1488,6 +1493,24 @@ def reuse(reused, flags, files, started):
     print(f"{final}：{os.path.getsize(final)} 字节，一共 {time.monotonic() - started:.0f} 秒")
 
 
+def listed(path, flags, files, started):
+    """`--listed`（开头「别的架构」，龙芯）：照空清单编一遍，带符号的那一份拷到 `WORK/listed-base/`（在龙芯的机器上照它录清单），
+    照它的符号表把仓库里的名字清单换成符号，再照 [`reuse`] 链一遍、核对、去符号。清单还没有、是空的：只编带符号的那一份，退出码 1。"""
+    import loongarch64_order  # noqa: PLC0415
+
+    binary = build(flags)
+    base = os.path.join(WORK, "listed-base", BINARY)
+    os.makedirs(os.path.dirname(base), exist_ok=True)
+    shutil.copy2(binary, base)
+    if not os.path.exists(path) or not loongarch64_order.read_lines(path):
+        raise SystemExit(f"{path} 还没有、或者是空的：只编了没排过的带符号的一份 {base}，照 bench/loongarch64_order.py 开头录")
+    order, note = loongarch64_order.translate(base, path, NM)
+    print(f"照清单排：{note}", flush=True)
+    reuse({"order": order, "hot": None, "split": None}, flags, files, started)
+    near, head, size = check(final_path(), order, None)
+    print(f"核对：清单前 {head} 个函数里 {near} 个排在代码段（{size // 1024} kB）的前 1/4", flush=True)
+
+
 def bin_name(crate):
     """`crates/<crate>/Cargo.toml` 里 `[[bin]]` 的 `name`（只认一个程序的 crate）。"""
     manifest = os.path.join(SRC, "crates", crate, "Cargo.toml")
@@ -1780,6 +1803,8 @@ def main():
                         help="排完不做自检（开头第 7 步；同环境变量 LM2_ORDER_SELFCHECK=0），本机手排时省几分钟")
     parser.add_argument("--no-layout", action="store_true",
                         help="不做第 3e 步（照几个真实场景的位图重排清单的先后，`tools/layout.py`；同环境变量 LM2_ORDER_LAYOUT=0）")
+    parser.add_argument("--listed", metavar="NAMES",
+                        help="不录：照仓库里录好的名字清单排（龙芯，`bench/loongarch64_order.py`；开头「别的架构」），编两遍")
     parser.add_argument("--reuse", metavar="ORDER_TXT",
                         help="不录：直接拿这一份以前录的清单（和它旁边的 hot.ld、bbsections.txt）去链接，只编一遍（开头「借用清单」）")
     # 下面几个是 `run_tasks` 起子进程时用的，不是给人用的。
@@ -1795,7 +1820,10 @@ def main():
     if args.no_cap:
         os.environ["LM2_NO_CAP"] = "1"
     configure(args.target, args.out)
-    if CROSS and not args.unordered:
+    if args.listed:
+        # 照清单排的不录轨迹、不跑程序：不要模拟器、私有的 binfmt_misc、gdb，只读数据照默认的排。
+        args.no_rodata, args.native_turns, args.no_walks = True, 0, True
+    if CROSS and not args.unordered and not args.listed:
         private_binfmt()
         if not args.no_rodata:
             print(f"交叉编 {TRIPLE}（这台是 {os.uname().machine}）：第 4 步（只读数据）要在 gdb 里原生地跑程序，跳过；"
@@ -1804,7 +1832,9 @@ def main():
     split = split_ok(args.no_split, args.split)
     needs_gdb = not args.unordered and (not args.no_rodata or (
         (args.native_turns or not args.no_walks) and not args.idle_only and not CROSS))
-    tools = ((QEMU,) if not args.unordered else ()) + ("openssl", NM, "readelf", STRIP) + (("gdb",) if needs_gdb else ())
+    needs_gdb = needs_gdb and not args.listed
+    tools = ((QEMU, "openssl") if not args.unordered and not args.listed else ()) + (NM, "readelf", STRIP)
+    tools += ("gdb",) if needs_gdb else ()
     tools += ("objdump",) if split and not args.unordered and TRIPLE == DEFAULT_TRIPLE else ()
     for tool in tools:
         if shutil.which(tool) is None:
@@ -1861,6 +1891,9 @@ def main():
         print(f"没排过的：{plain()}", flush=True)
     if reused is not None:
         reuse(reused, flags, {"order": order_file, "hot": hot_file, "split": split_file}, started)
+        return
+    if args.listed:
+        listed(args.listed, flags, {"order": order_file, "hot": hot_file, "split": split_file}, started)
         return
 
     selfcheck_on = selfcheck_wanted(args)

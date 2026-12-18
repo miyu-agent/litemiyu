@@ -4,13 +4,15 @@
 //! 1. 版本照 `Cargo.toml` 的 `[workspace.package] version`（[`crate::Workspace`]）；编哪一种照 [`crate::build`]，默认是这台机器对应的
 //!    发行目标。要在那个系统、那个架构的机器上打（查包要跑程序，排函数的第 3b、4 步要原生地跑）。
 //! 2. Linux 的照 `tools/order.py --target <三元组>` 编（排过函数、丢了展开表、去了符号），放在 `target/ordered/<三元组>/`；
-//!    清单是空的（模拟器没录下轨迹）就停下，不出一份没排过的。macOS 的照仓库里录好的清单排（[`macos`]）；清单没有、对不上的，
+//!    清单是空的（模拟器没录下轨迹）就停下，不出一份没排过的。龙芯的（`loongarch64-unknown-linux-musl`）在 Linux x86_64 的机器上
+//!    交叉编，照仓库里在真内核上录好的清单排（`tools/order.py --listed`，[`crate::build::LISTED`]），清单对上的不到一半也停下。
+//!    macOS 的照仓库里录好的清单排（[`macos`]）；清单没有、对不上的，
 //!    发没排过的那一份并说一声，不停下（清单要在 Mac 上照新程序重录，发版手册里写着怎么录）。
 //!    Android 的两份（[`android`]）在 Linux x86_64 的机器上用 NDK 交叉编，不排函数。
 //! 3. 搭 `<out>/litemiyu-<版本>-<平台>/`：`litemiyu`、`LICENSE`、`THIRD-PARTY-LICENSES.txt`（先查仓库里的清单是照现在的依赖图
 //!    生成的；包里放的是只算这个目标的那一份，[`notices::render_for`]），和随程序装的工具 `tools/web`（[`TOOLS`]，CT-10：
 //!    仓库 `assets/tools/web` 的原样，不编进程序；程序照自己的位置在旁边的 `tools/` 找它）。平台是 `linux-x86_64`、`linux-aarch64`、
-//!    `macos-aarch64`、`android-aarch64`、`android-x86_64`。
+//!    `linux-loongarch64`、`macos-aarch64`、`android-aarch64`、`android-x86_64`。
 //! 4. 打成 `litemiyu-<版本>-<平台>.tar.gz`，里面一层同名目录，照名字排、不带属主和时刻（GNU tar，macOS 上是 `gtar`）；印路径、
 //!    SHA-256、大小。
 //! 5. 工作区里有迁移工具（`crates/lm2-migrate`，[`crate::Workspace::migrate`]）的，照同样的发版参数另编它（不排函数：Linux 上
@@ -97,10 +99,15 @@ impl Kind {
     }
 }
 
-/// 这台机器能不能打、查 `build` 那一种：系统、架构都要对得上。Android 的在 Linux x86_64 的机器上交叉编（NDK 只有这种机器的）。
+/// 这台机器能不能打、查 `build` 那一种：系统、架构都要对得上。Android 的在 Linux x86_64 的机器上交叉编（NDK 只有这种机器的）；
+/// 照清单排的（龙芯）在 Linux x86_64 的机器上交叉编，也可以在它自己的机器上编。
 pub fn runs_here(build: &Build) -> Result<(), String> {
+    let x86_64_linux = std::env::consts::OS == "linux" && std::env::consts::ARCH == "x86_64";
+    if build.listed().is_some() && x86_64_linux {
+        return Ok(());
+    }
     if build.is_android() {
-        return if std::env::consts::OS == "linux" && std::env::consts::ARCH == "x86_64" {
+        return if x86_64_linux {
             Ok(())
         } else {
             Err(format!(
@@ -262,9 +269,12 @@ fn order_py(build: &Build, root: &Path, extra: &[&str]) -> Result<(), String> {
 }
 
 /// Linux 的主程序：`tools/order.py` 排过函数、丢了展开表、去了符号，交回它的路径。清单是空的（模拟器没录下轨迹）就停下：
-/// 链出来的是没排过的那一份，空闲占用高一截，不出。
+/// 链出来的是没排过的那一份，空闲占用高一截，不出。照仓库里的清单排的（[`Build::listed`]）不录轨迹，`--listed <清单>`。
 fn ordered(build: &Build, root: &Path) -> Result<PathBuf, String> {
-    order_py(build, root, &[])?;
+    match build.listed() {
+        Some(listed) => order_py(build, root, &["--listed", listed])?,
+        None => order_py(build, root, &[])?,
+    }
     let work = if build.target == crate::build::RELEASES[0].0 {
         root.join("target/order")
     } else {
