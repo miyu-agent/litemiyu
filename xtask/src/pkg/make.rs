@@ -279,6 +279,9 @@ pub(super) fn rpm(unpacked: &Unpacked, work: &Path, package: &Path) -> Result<()
             .args(["--define", &define("clamp_mtime_to_source_date_epoch", "1")])
             .args(["--define", &define("_binary_payload", "w9.xzdio")])
             .args(["--define", &define("_binary_filedigest_algorithm", "8")])
+            // rpm 6（Ubuntu 26.04 带的 6.0.1）默认打第 6 版格式的包（`_rpmformat` 是 6）：旧发行版的 rpm 4 装不了，bsdtar 也认不出
+            // （`pkg-check` 当场报 Unrecognized archive format）。照旧打第 4 版的；rpm 4 不认这个宏，定义了也没有影响。
+            .args(["--define", &define("_rpmformat", "4")])
             .arg(&spec)
             .env("SOURCE_DATE_EPOCH", unpacked.epoch.to_string())
             .env("LC_ALL", "C"),
