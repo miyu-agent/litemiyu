@@ -31,6 +31,13 @@ struct Plan {
 }
 
 impl Owner {
+    /// 撤回、恢复、重做以后上下文那一格当场换成撤回点、恢复点的数（不等下一句话的回答报用量）。
+    fn context_now(&self) {
+        if let Some(used) = super::super::context::now(self.session.log(), usize::MAX) {
+            push(&self.ctx.deliver, Push::Context(used));
+        }
+    }
+
     fn refuse(&self, reason: &str) {
         self.report(Update::Refused {
             reason: Some(reason.to_owned()),
@@ -71,6 +78,7 @@ impl Owner {
                 cause: None,
             },
         );
+        self.context_now();
         // 撤掉的那几行派出去的子代理（阶段 3 P1）：撤销落了盘以后再停（同旧程序，正文里「已撤回」在前）。
         if let Some(j) = self.session.jobs() {
             for &(from, to) in &done.skips {
@@ -190,6 +198,7 @@ impl Owner {
             }
         }
         push(&self.ctx.deliver, Push::Unreverted(vec![id]));
+        self.context_now();
         self.report(Update::Undone {
             restore: true,
             undid: Undid::default(),
@@ -266,6 +275,7 @@ impl Owner {
                 cause: Some(cause.clone()),
             },
         );
+        self.context_now();
         self.undone.clear();
         for (k, one) in texts.into_iter().enumerate() {
             let seq = (first + 1 + k) as u64 + 1;

@@ -198,6 +198,7 @@ impl Transcript {
             // 花费归会话的账（`app/meter.rs`）：正文不记。
             Push::Billed(_) => {}
             Push::Limits(limits) => self.limits = limits,
+            Push::Context(used) => self.context = used,
             // 确认、提问归抽屉（`app/asking.rs`），正文里的结果由那边写；这里只记等人的那几段（`waited.rs`）。
             Push::Asking(asking) => self.person_asked(&asking),
             Push::Speed { output, ms } => self.sped(output, ms),

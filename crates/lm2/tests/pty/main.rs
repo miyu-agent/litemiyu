@@ -229,6 +229,7 @@ mod tool_path;
 mod turn_end;
 mod undo;
 mod undo_blocks;
+mod undo_footer;
 mod undo_point;
 mod undo_wake;
 mod unread;
