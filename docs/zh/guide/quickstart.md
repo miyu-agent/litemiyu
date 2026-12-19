@@ -32,7 +32,7 @@ LiteMiyu 没有 Windows 的版本，请在 WSL2 里按照下面 Linux 的方式�
     curl -fsSL https://shorin.xyz/litemiyusetup | sh
     ```
 
-发行包只有 Apple 芯片的版本，Intel 芯片的 Mac 需要[从源码编译](install.md#从源码编译)。
+发行包只有 Apple 芯片的版本，Intel 芯片的 Mac 需要[从源码编译](https://github.com/miyu-agent/litemiyu/tree/main/experiments/macos-x86_64)。
 
 ### Arch Linux 用户
 
@@ -40,6 +40,32 @@ LiteMiyu 没有 Windows 的版本，请在 WSL2 里按照下面 Linux 的方式�
 
     ```
     paru -S litemiyu-bin
+    ```
+
+### 龙芯用户
+
+- 安装脚本（新世界的系统，龙芯 3A5000 及以后）
+
+    ```sh
+    curl -fsSL https://shorin.xyz/litemiyusetup | sh
+    ```
+
+- 从[发行版页面](https://github.com/miyu-agent/litemiyu/releases)下载
+
+    下载 loongarch64 的压缩包，或者 deb、rpm 包。
+
+MIPS64 的龙芯（3A4000 及更早）没有发行包，需要[从源码编译](https://github.com/miyu-agent/litemiyu/tree/main/experiments/mips64el)。
+
+### Android 用户
+
+- LiteMiyu Android
+
+    用 LiteMiyu 的核心配上原生界面的手机应用，到 [LiteMiyu Android](https://github.com/miyu-agent/litemiyu-android) 的[发行版页面](https://github.com/miyu-agent/litemiyu-android/releases/latest)下载 apk 安装。
+
+- 在 [Termux](https://termux.dev) 里运行安装脚本
+
+    ```sh
+    curl -fsSL https://shorin.xyz/litemiyusetup | sh
     ```
 
 ### 其他 Linux 用户

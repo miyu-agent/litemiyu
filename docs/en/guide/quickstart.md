@@ -32,7 +32,7 @@ There is no Windows build of LiteMiyu. Use WSL2 and follow the Linux instruction
     curl -fsSL https://shorin.xyz/litemiyusetup | sh
     ```
 
-Release packages exist only for Apple silicon. On an Intel Mac, [build from source](install.md#building-from-source).
+Release packages exist only for Apple silicon. On an Intel Mac, [build from source](https://github.com/miyu-agent/litemiyu/tree/main/experiments/macos-x86_64).
 
 ### Arch Linux
 
@@ -40,6 +40,32 @@ Release packages exist only for Apple silicon. On an Intel Mac, [build from sour
 
     ```
     paru -S litemiyu-bin
+    ```
+
+### Loongson
+
+- Install script (new-world systems, Loongson 3A5000 and later)
+
+    ```sh
+    curl -fsSL https://shorin.xyz/litemiyusetup | sh
+    ```
+
+- Download from the [releases page](https://github.com/miyu-agent/litemiyu/releases)
+
+    Download the loongarch64 archive, or the deb or rpm package.
+
+MIPS64 Loongson machines (3A4000 and earlier) have no release package, so [build from source](https://github.com/miyu-agent/litemiyu/tree/main/experiments/mips64el).
+
+### Android
+
+- LiteMiyu Android
+
+    A phone app that pairs the LiteMiyu core with a native interface. Download the apk from the [releases page](https://github.com/miyu-agent/litemiyu-android/releases/latest) of [LiteMiyu Android](https://github.com/miyu-agent/litemiyu-android) and install it.
+
+- Run the install script in [Termux](https://termux.dev)
+
+    ```sh
+    curl -fsSL https://shorin.xyz/litemiyusetup | sh
     ```
 
 ### Other Linux distributions
