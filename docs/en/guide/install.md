@@ -322,6 +322,8 @@ The built program is `target/release/litemiyu`; the last line puts it into `~/.l
 
 > LiteMiyu's source is written against POSIX. Linux and macOS each have a few dedicated code paths, and every other system uses the generic POSIX ones, so BSD and other POSIX-compatible systems are expected to build and run by design. So far, though, it has only been built and run on Linux and macOS; if you hit a problem on another system, please open an issue.
 
+Two platforms have research notes on how to build for them and what was tested (in Chinese): Intel Macs in [`experiments/macos-x86_64`](https://github.com/miyu-agent/litemiyu/tree/main/experiments/macos-x86_64) (the commands above work as they are), and MIPS64 Loongson machines (3A4000 and earlier) in [`experiments/mips64el`](https://github.com/miyu-agent/litemiyu/tree/main/experiments/mips64el) (cross-compiled on x86_64 Linux, with a few extra steps).
+
 ## Check the installation
 
 ```bash

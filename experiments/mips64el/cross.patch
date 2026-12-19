@@ -1,0 +1,65 @@
+diff --git a/tools/cross.py b/tools/cross.py
+index 96733b7..4433dfb 100644
+--- a/tools/cross.py
++++ b/tools/cross.py
+@@ -84,6 +84,7 @@ TARGETS = {
+     "riscv64gc-unknown-linux-musl": ("qemu-riscv64", "riscv64-unknown-linux-musl", "riscv64", True, ""),
+     "loongarch64-unknown-linux-musl": ("qemu-loongarch64", "loongarch64-unknown-linux-musl", "loongarch64", True, ""),
+     "mipsel-unknown-linux-musl": ("qemu-mipsel", "mipsel-unknown-linux-musl", "mips", False, " -march=mips32r2 -msoft-float"),
++    "mips64el-unknown-linux-muslabi64": ("qemu-mips64el", "mips64el-unknown-linux-muslabi64", "mips64", False, " -march=mips64r2"),
+ }
+ 
+ 
+@@ -93,6 +94,7 @@ TARGETS = {
+ # 打开 rustix 的 `rustix_use_experimental_asm`，走直接发系统调用的那一套（常量来自 linux-raw-sys，`TCSANOW` 是 0x540e），就对了。
+ EXTRA_RUSTFLAGS = {
+     "mipsel-unknown-linux-musl": " --cfg rustix_use_experimental_asm",
++    "mips64el-unknown-linux-muslabi64": " --cfg rustix_use_experimental_asm",
+ }
+ 
+ # 目标 → ELF 的位数（1 是 32 位、2 是 64 位）和机器号（`e_machine`）：在私有的 binfmt_misc 里登记模拟器用（[`binfmt_rule`]）。
+@@ -103,9 +105,14 @@ ELF = {
+     "riscv64gc-unknown-linux-musl": (2, 0xF3),
+     "loongarch64-unknown-linux-musl": (2, 0x102),
+     "mipsel-unknown-linux-musl": (1, 0x08),
++    "mips64el-unknown-linux-muslabi64": (2, 0x08),
+ }
+ BINFMT = "/proc/sys/fs/binfmt_misc"
+ 
++# 不加 `-C relocation-model=static` 的目标：mips64 上加了它，有的函数开头照 `$t9` 算全局指针，调用方却用不设 `$t9` 的 `jal`，
++# 一调就崩（见 experiments/mips64el/README.md）。
++DYNAMIC_MODEL = {"mips64el-unknown-linux-muslabi64"}
++
+ 
+ def upper(target):
+     return target.upper().replace("-", "_")
+@@ -157,7 +164,8 @@ def own_libc(target):
+ 
+ def release_flags(target):
+     """照 `order.rustflags` 的发版参数，去掉排函数的几样（排序文件、`hot.ld`、`.init` 挪前面的链接脚本、链接地图）。"""
+-    return ("-C relocation-model=static " + order.remap().lstrip() + " " + link_flags(target)
++    static = "" if target in DYNAMIC_MODEL else "-C relocation-model=static "
++    return (static + order.remap().lstrip() + " " + link_flags(target)
+             + " -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,--icf=all")
+ 
+ 
+@@ -214,6 +222,9 @@ def check_musl(tarball):
+ def cargo(target, args, env, wrap=lambda argv: argv):
+     full = dict(os.environ, CARGO_TARGET_DIR=target_dir(), **env)
+     print("$ cargo " + " ".join(args), flush=True)
++    patch = os.environ.get("LM2_LIBC_PATCH")
++    if patch:
++        args = [*args[:1], "--config", f'patch.crates-io.libc.path="{patch}"', *[a for a in args[1:] if a != "--locked"]]
+     return subprocess.run(wrap(cap() + ["cargo", *args]), cwd=ROOT, env=full).returncode
+ 
+ 
+@@ -265,6 +276,9 @@ def test(target, extra):
+     env[f"CARGO_TARGET_{upper(target)}_RUNNER"] = shutil.which(qemu)
+     if not TARGETS[target][3]:
+         env.update(order.BUILD_STD)
++        if os.environ.get("LM2_TEST_UNWIND") == "1":
++            env.update(CARGO_UNSTABLE_BUILD_STD="std,panic_unwind",
++                       CARGO_UNSTABLE_BUILD_STD_FEATURES="panic-unwind,llvm-libunwind")
+     # cargo test 的参数和测试程序的参数照 `--` 分开；pending.txt 的跳过加在测试程序那一半（同 gate.py）。
+     if "--" in extra:
+         at = extra.index("--")

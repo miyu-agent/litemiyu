@@ -322,6 +322,8 @@ install -m 755 target/release/litemiyu ~/.local/bin/litemiyu
 
 > LiteMiyu 的源码以 POSIX 为底，除了 Linux 和 macOS 各有专门的写法，其余系统都使用通用的 POSIX 写法，所以 BSD 和其他 POSIX 兼容的系统按设计都可以编译运行。不过目前只在 Linux 和 macOS 上实际编译和运行过，在其他系统上遇到问题请到仓库提出。
 
+两种平台有现成的研究记录，写了怎么编、测过什么：Intel 芯片的 Mac 见 [`experiments/macos-x86_64`](https://github.com/miyu-agent/litemiyu/tree/main/experiments/macos-x86_64)（照上面的命令直接编就能用），MIPS64 的龙芯（3A4000 及更早）见 [`experiments/mips64el`](https://github.com/miyu-agent/litemiyu/tree/main/experiments/mips64el)（要在 x86_64 的 Linux 上交叉编译，另有几处额外的处理）。
+
 ## 确认安装成功
 
 ```bash
