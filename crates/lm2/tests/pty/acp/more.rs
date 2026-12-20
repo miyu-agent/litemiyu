@@ -105,6 +105,68 @@ fn thought_level_is_a_config_option_that_sets_the_effort_and_survives_reopening(
     assert_eq!(editor.close(), Some(0));
 }
 
+/// 换模型以后回的配置项里，思考程度那一项和下一次请求对得上：会话定的那一档新模型也有的照写、照发；新模型没有的写
+/// 「默认」、档位换成新模型的，请求照新模型在配置里记的那一档发。
+#[test]
+fn after_a_model_switch_the_thought_level_option_matches_what_is_sent() {
+    let server = serve(vec![
+        stream(says(&["好。"])),
+        stream(says(&["标题"])),
+        stream(says(&["好。"])),
+    ]);
+    let home = Home::new(None);
+    home.write_config(&format!(
+        "[providers.fake]\ndriver = \"openai-chat\"\nbase_url = \"{}\"\nkey = {{ env = \"LITEMIYU_TEST_KEY\" }}\n\n\
+         [providers.fake.models.\"m1\"]\nreasoning = [\"low\", \"medium\", \"high\"]\neffort = \"medium\"\n\n\
+         [providers.fake.models.\"m2\"]\nreasoning = [\"low\", \"medium\", \"high\"]\neffort = \"high\"\n\n\
+         [providers.fake.models.\"m3\"]\nreasoning = [\"high\", \"max\"]\neffort = \"max\"\n\n[models]\nchat = \"fake/m1\"\n",
+        server.base_url
+    ));
+    let mut editor = Editor::start(&home);
+    let id = editor.request("initialize", json!({"protocolVersion": 1}));
+    editor.answer(id);
+    let cwd = home.work.display().to_string();
+    let id = editor.request("session/new", json!({"cwd": cwd, "mcpServers": []}));
+    let made = editor.answer(id);
+    let session = made["result"]["sessionId"]
+        .as_str()
+        .expect("有会话编号")
+        .to_string();
+    let sent = |text: &str| {
+        let talks = server.talks();
+        let body = talks
+            .iter()
+            .find(|t| t.contains(text))
+            .unwrap_or_else(|| panic!("没有说「{text}」的那次请求"));
+        let json: Value = serde_json::from_str(body).expect("请求体是 JSON");
+        let field = |name: &str| json[name].as_str().unwrap_or_default().to_string();
+        (field("model"), field("reasoning_effort"))
+    };
+    // 会话定了 low，换到也有 low 的 m2：那一项还写 low，照 low 发。
+    set(&mut editor, &session, "effort", "low");
+    let switched = set(&mut editor, &session, "model", "fake/m2");
+    let effort = option(&switched["result"]["configOptions"], "effort");
+    assert_eq!(effort["currentValue"], "low", "{switched}");
+    let id = editor.request("session/prompt", prompt(&session, "头一句"));
+    editor.answer(id);
+    assert_eq!(sent("头一句"), ("m2".to_string(), "low".to_string()));
+    // 换到没有 low 的 m3：那一项写「默认」、档位是 m3 的，照 m3 记着的 max 发。
+    let switched = set(&mut editor, &session, "model", "fake/m3");
+    let effort = option(&switched["result"]["configOptions"], "effort");
+    assert_eq!(effort["currentValue"], "default", "{switched}");
+    let values: Vec<&str> = effort["options"]
+        .as_array()
+        .expect("有可选的值")
+        .iter()
+        .map(|o| o["value"].as_str().unwrap_or("?"))
+        .collect();
+    assert_eq!(values, ["default", "high", "max"], "{switched}");
+    let id = editor.request("session/prompt", prompt(&session, "第二句"));
+    editor.answer(id);
+    assert_eq!(sent("第二句"), ("m3".to_string(), "max".to_string()));
+    assert_eq!(editor.close(), Some(0));
+}
+
 /// CT-9c：ACP 的「默认」只管这个会话（ACP 选哪一档都不写配置，同全屏的 `s`）：选了以后照配置的那一档发，配置一个字节不动。
 #[test]
 fn choosing_default_over_acp_leaves_the_config_alone() {

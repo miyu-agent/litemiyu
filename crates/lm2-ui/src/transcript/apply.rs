@@ -67,6 +67,8 @@ impl Transcript {
             | Update::PresetSwitched { .. }
             | Update::Efforts { .. }
             | Update::EffortSet(_)
+            | Update::Upcoming { .. }
+            | Update::DefaultEffort { .. }
             | Update::DefaultWritten(_) => {}
         }
     }

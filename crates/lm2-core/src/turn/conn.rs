@@ -375,12 +375,10 @@ impl Conn {
         self.session_effort.as_deref()
     }
 
-    /// 这一次请求用的思考强度（同旧程序 `effort::held`）：会话定的、这个模型有的那一档；不然照配置的默认；都没有的不写。
+    /// 这一次请求用的思考强度（[`models::held`]）：会话定的、这个模型有的那一档；不然照配置的默认；都没有的不写。
     pub fn effort(&self) -> Option<&str> {
-        self.session_effort
-            .as_deref()
-            .filter(|e| self.levels.iter().any(|l| l == e))
-            .or(self.default_effort.as_deref())
+        let own = self.session_effort.as_deref();
+        models::held(&self.levels, own, self.default_effort.as_deref())
     }
 
     /// 平常的请求里不从日志来的那几样（系统提示、工具说明照 `ends` 那一份）。

@@ -71,6 +71,7 @@ mod editor;
 mod editor_keep;
 mod editor_modes;
 mod effort_first;
+mod effort_follows_model;
 mod effort_unset;
 mod effort_written;
 mod ending;

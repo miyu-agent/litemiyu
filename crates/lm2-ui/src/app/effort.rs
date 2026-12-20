@@ -10,7 +10,8 @@
 //! 照 [`super::defaults::ARGUMENT_SETS_DEFAULT`]），对不上的开框（这个框不能搜，不带词）。
 //!
 //! 和 Miyu 不一样的：Miyu 每次连上、换了会话都要一次 `model.list` 给底栏写这一档；LiteMiyu 的底栏照回合开始时推来的
-//! `model.changed` 写，只在开框时问引擎（平常不多跑）。
+//! `model.changed` 写，只在开框时问引擎（平常不多跑）。还没开会话时用 `/model`、`/effort` 换了的，引擎照开会话时的算法
+//! 算出头一次请求用的那一档交回来（[`crate::core::Update::Upcoming`]），底栏照它写，不自己照上一个模型的猜。
 
 use crate::term::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -159,6 +160,25 @@ impl App {
         self.talk.transcript.own_effort_set(level);
         if reset && self.talk.transcript.session.is_none() {
             self.footer_default();
+        }
+    }
+
+    /// 还没开会话：引擎算好了接下来开的那个会话头一次请求用的思考强度（[`crate::core::Update::Upcoming`]），底栏照它写
+    /// （`model` 是 `/model` 先选了的，没选的照默认的聊天模型）。开了会话的照推来的，不动。
+    pub(super) fn upcoming(&mut self, model: Option<String>, effort: Option<String>) {
+        if self.talk.transcript.session.is_some() {
+            return;
+        }
+        if let Some(reference) = model.or_else(|| self.link.default_chat.clone()) {
+            self.talk.transcript.show_default(&reference, effort);
+        }
+    }
+
+    /// 默认的聊天模型换成了 `reference`，引擎交回它照配置用的思考强度：记下，`/new` 以后的底栏照它写（`footer_default`）。
+    /// 这中间默认又换了别的不记。
+    pub(super) fn default_effort_known(&mut self, reference: &str, effort: Option<String>) {
+        if self.link.default_chat.as_deref() == Some(reference) {
+            self.link.default_effort = effort;
         }
     }
 

@@ -243,6 +243,20 @@ pub enum Update {
     },
     /// 这个会话的思考程度换成了（[`super::Command::Effort`]）：`None` 是回到跟着配置。
     EffortSet(Option<String>),
+    /// 还没开会话时换了模型、思考强度：接下来开的那个会话头一次请求用的思考强度（引擎照开会话时的算法算的），底栏照它写。
+    Upcoming {
+        /// `/model` 先选了的模型（引用）；没选的是 `None`，照默认的聊天模型。
+        model: Option<String>,
+        /// 用的思考强度；什么都不发的是 `None`。
+        effort: Option<String>,
+    },
+    /// 默认的聊天模型换成了 `reference`（`/model` 里回车）：它照配置用的思考强度，`/new` 以后的底栏照它写。
+    DefaultEffort {
+        /// 新的默认（引用）。
+        reference: String,
+        /// 照配置用的思考强度；什么都不发的是 `None`。
+        effort: Option<String>,
+    },
     /// 记默认（`/model`、`/effort`、`/preset` 里回车，PK-1）写完了：写不成的带着原因（界面照 `why` 换成给人看的话）。
     DefaultWritten(Result<(), String>),
     /// 晚到的「文件在不在」改了什么（`local/probe.rs`，不是引擎交的）：画一帧，排好的行照新的代数重排。

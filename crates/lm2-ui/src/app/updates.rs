@@ -30,6 +30,10 @@ impl App {
             Update::CatalogArrived => return self.catalog_arrived(),
             Update::Efforts { reference, levels } => return self.efforts_listed(reference, levels),
             Update::EffortSet(level) => return self.effort_set(level),
+            Update::Upcoming { model, effort } => return self.upcoming(model, effort),
+            Update::DefaultEffort { reference, effort } => {
+                return self.default_effort_known(&reference, effort);
+            }
             Update::DefaultWritten(written) => return self.default_written(written),
             read @ Update::ReadBack { .. } => return self.read_back(read),
             // 点开的那一步的输出从日志读回来了（`outputs.rs`）。

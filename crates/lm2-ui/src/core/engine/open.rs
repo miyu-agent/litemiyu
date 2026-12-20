@@ -103,6 +103,9 @@ impl Engine {
                 let _ = (self.deliver)(Update::Failed(message));
             }
         }
+        // 用的模型、思考强度再交一次：补发里照日志交了会话定过的每一档（`Push::EffortSet`），最后停在哪一档不一定是下一次
+        // 请求用的（后来换回了「默认」的、换到没有那一档的模型的），底栏照会话线程这时的写。
+        live.tell_model_to(&self.deliver);
         let _ = (self.deliver)(Update::Meter {
             session: live.id().to_owned(),
             meter: Box::new(live.tally(false).meter()),

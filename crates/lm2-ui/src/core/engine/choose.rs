@@ -218,6 +218,31 @@ impl Engine {
             None => self.pending.effort = Some(level.clone()),
         }
         self.report(Update::EffortSet(level));
+        self.tell_upcoming();
+    }
+
+    /// 还没开会话：接下来开的那个会话（[`Engine::ensure`]：照 `/model` 先选了的，没选的照默认的聊天模型）头一次请求用的
+    /// 思考强度交给界面（[`Update::Upcoming`]），底栏照它写。算法和开会话时备连接的是同一份（`setup::model`、
+    /// `models::facts`、`models::held`，同 `Conn::new`、`Conn::effort`）：底栏写的和头一次请求带的对得上。原来界面在这时
+    /// 换了模型只换模型名，思考强度还写着上一个模型的，说了一句才照推来的改对。开了会话的由会话线程交（`tell_model`）；
+    /// 配置读不了的不交，开会话时照原因报。
+    pub(super) fn tell_upcoming(&self) {
+        if self.live.is_some() {
+            return;
+        }
+        let Ok(paths) = Paths::from_env() else {
+            return;
+        };
+        let Ok(model) = setup::model(&paths, self.pending.model.as_deref()) else {
+            return;
+        };
+        let facts = lm2_core::models::facts(&paths.cache, &model);
+        let own = self.pending.effort.clone().flatten();
+        let effort = lm2_core::models::held(&facts.levels, own.as_deref(), facts.effort.as_deref());
+        self.report(Update::Upcoming {
+            model: self.pending.model.clone(),
+            effort: effort.map(str::to_owned),
+        });
     }
 
     /// 开了会话：交上还没开时选的思考强度。
@@ -265,7 +290,7 @@ impl Engine {
         // 还没开会话（还没说过话，PK-1 的 `s`、回车）：记着，开会话时照它开，不先开一个空会话。
         if self.live.is_none() {
             self.pending.model = Some(reference);
-            return;
+            return self.tell_upcoming();
         }
         if let Err(message) = self.ensure() {
             return self.unsent(None, message);
@@ -286,7 +311,18 @@ impl Engine {
             }
             false => write_one("models.chat", Value::Text(reference.to_owned().into())),
         };
+        let done = written.is_ok();
         self.report(Update::DefaultWritten(written));
+        // 新的默认照配置用哪一档思考强度：界面记着，`/new` 以后的底栏照它写（原来换了默认的聊天模型就不写这一档了）。
+        let Some(paths) = Paths::from_env().ok().filter(|_| done) else {
+            return;
+        };
+        if let Ok(model) = setup::model(&paths, Some(reference)) {
+            self.report(Update::DefaultEffort {
+                reference: reference.to_owned(),
+                effort: lm2_core::models::facts(&paths.cache, &model).effort,
+            });
+        }
     }
 
     /// 把 `level` 记成模型 `reference`（`供应商/模型`）默认的思考程度（配置里这个模型的 `effort`，PK-1）：这个模型在配置里还没有
@@ -313,6 +349,8 @@ impl Engine {
             }
         }
         self.report(Update::DefaultWritten(written));
+        // 还没开会话的：接下来那个会话照配置用的那一档可能就是刚改的这一项。
+        self.tell_upcoming();
     }
 
     /// 说了一句话（同旧程序 `want_catalog`；`ask` 不走这里）：配好的几家里有目录帮得上的、`[models.catalog]` 开着更新的，配置里

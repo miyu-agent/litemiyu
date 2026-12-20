@@ -225,6 +225,18 @@ pub fn levels(names: &[String]) -> Vec<String> {
     out
 }
 
+/// 一次请求用的思考强度（同旧程序 `effort::held`）：会话定的、这个模型有的那一档（`levels` 里的）；不然照配置的默认；都
+/// 没有的不写。发请求的（`turn::Conn::effort`）和界面写在底栏上的（还没开会话时照接下来要开的那个模型算）都照它。
+pub fn held<'a>(
+    levels: &[String],
+    session: Option<&'a str>,
+    default: Option<&'a str>,
+) -> Option<&'a str> {
+    session
+        .filter(|e| levels.iter().any(|l| l == e))
+        .or(default)
+}
+
 /// 照配置、模型目录（缓存在 `cache` 下）算 `model` 这时的资料。
 pub fn facts(cache: &Path, model: &Model) -> Facts {
     let info = catalog::lookup(cache, &query(model));
