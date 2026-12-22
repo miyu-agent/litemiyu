@@ -64,7 +64,7 @@ migrate_zh = migrate_en = ""
 if migrate:
     migrate_zh = f"""迁移工具 `litemiyu-migrate`（只在这一次发布上提供）：
 
-| 系统 | x86_64 | aarch64 | loongarch64 |
+| 系统 | x86_64 | aarch64 | loongarch64（龙芯） |
 |---|---|---|---|
 | Linux | {link("tar.gz", f["mig_x"])} | {link("tar.gz", f["mig_a"])} | {link("tar.gz", f["mig_l"])} |
 | macOS（Apple 芯片） | — | {link("tar.gz", f["mig_mac"])} | — |
@@ -94,7 +94,7 @@ LiteMiyu 是一个终端 Agent Harness：整个软件是一个静态程序，没
 
 也可以下载文件来安装，点表里的链接直接下载。
 
-| 系统 | x86_64 | aarch64 | loongarch64 | 下载以后 |
+| 系统 | x86_64 | aarch64 | loongarch64（龙芯） | 下载以后 |
 |---|---|---|---|---|
 | Debian、Ubuntu | {link("deb", f["deb_x"])} | {link("deb", f["deb_a"])} | {link("deb", f["deb_l"])} | `sudo apt install ./下载的文件` |
 | Fedora、RHEL、openSUSE | {link("rpm", f["rpm_x"])} | {link("rpm", f["rpm_a"])} | {link("rpm", f["rpm_l"])} | `sudo dnf install ./下载的文件` |
