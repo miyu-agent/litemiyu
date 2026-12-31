@@ -1,8 +1,4 @@
 <p align="center">
-  <a href="https://github.com/SHORiN-KiWATA/.github/blob/main/SPONSOR.md"><img src="https://img.shields.io/badge/-%E8%B5%9E%E5%8A%A9-ea4aaa?style=flat&logo=githubsponsors&logoColor=white" alt="赞助"></a>
-</p>
-
-<p align="center">
   简体中文 | <a href="README.en.md">English</a>
 </p>
 
@@ -62,6 +58,10 @@ curl -fsSL https://shorin.xyz/litemiyusetup | sh
 curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- uninstall
 curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 ```
+
+## 赞助
+
+我用业余时间自费开发了这个项目，如果觉得不错的话可以到[赞助页](https://github.com/SHORiN-KiWATA/.github/blob/main/SPONSOR.md)赞助一手，你的支持会让它持续更新下去。
 
 ## 许可证
 

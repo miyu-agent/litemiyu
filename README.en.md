@@ -1,8 +1,4 @@
 <p align="center">
-  <a href="https://github.com/SHORiN-KiWATA/.github/blob/main/SPONSOR.md"><img src="https://img.shields.io/badge/-Sponsor-ea4aaa?style=flat&logo=githubsponsors&logoColor=white" alt="Sponsor"></a>
-</p>
-
-<p align="center">
   <a href="README.md">简体中文</a> | English
 </p>
 
@@ -62,6 +58,10 @@ Run it again to update. To uninstall, or to uninstall and delete the configurati
 curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- uninstall
 curl -fsSL https://shorin.xyz/litemiyusetup | sh -s -- purge
 ```
+
+## Sponsor
+
+I build this project in my spare time and at my own expense. If you like it, you can chip in on the [sponsor page](https://github.com/SHORiN-KiWATA/.github/blob/main/SPONSOR.md). Your support keeps it going.
 
 ## License
 
