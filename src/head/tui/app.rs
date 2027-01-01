@@ -46,6 +46,7 @@ mod sessions;
 mod sheet;
 mod side;
 mod status;
+mod tell;
 pub mod under;
 
 use crew::{Crew, Focus};
@@ -242,6 +243,8 @@ pub struct App {
     cwd: PathBuf,
     /// 在 herdr 的窗格里才有。
     herdr: Option<Box<herdr::Herdr>>,
+    /// 报给终端的状态。
+    tell: tell::Tell,
     quit: bool,
     /// 起来时要接的会话没有转换过，打不开。
     unfit: bool,
@@ -355,6 +358,7 @@ impl App {
             guided: false,
             cwd: cwd.to_path_buf(),
             herdr: None,
+            tell: tell::Tell::new(sid),
             quit: false,
             unfit: false,
         }
@@ -839,6 +843,7 @@ impl App {
 
     fn resume_screen(&mut self) {
         self.quit |= !self.term.back(); // 已经在界面里的话什么都不做
+        self.tell.forget();
         self.scr.reset(self.geo.w, self.geo.h);
         self.dirty = true;
         self.lp.timer(0, T_IDLE);
@@ -1215,7 +1220,10 @@ impl App {
             }
             // 停着的时候窗口变了，SIGWINCH 发给的是 shell：回来以后重读大小。
             (Some(opt::SUSPEND), _) => {
+                self.untell();
                 self.quit |= !self.term.suspend();
+                // 停着的时候终端归 shell 用。
+                self.tell.forget();
                 self.resize();
                 self.lp.timer(0, T_IDLE);
             }
@@ -2052,7 +2060,7 @@ impl App {
         let was_busy = self.busy();
         let standing = (self.core.standing(self.view.sid), self.core.folding(self.view.sid), self.core.noted(self.view.sid));
         let by_hand = self.core.compacting(self.view.sid);
-        let App { core, lp, view, next, dirty, began, panel, .. } = self;
+        let App { core, lp, view, next, dirty, began, panel, tell, .. } = self;
         let (opening, led) = (next.as_ref().map(|n| n.sid), core.leads());
         let (mut step, mut ended, mut failed, mut unsaved, mut unseen) = (false, None, None, false, String::new());
         core.on_event(e, lp, &mut |s, u| {
@@ -2063,6 +2071,9 @@ impl App {
             // 还没扫完的会话只报上面这一件事：读不了。
             if Some(s) == opening {
                 return;
+            }
+            if let Update::TurnEnd { stop, error } = u {
+                tell.ended(*stop, error.is_some());
             }
             if s != view.sid {
                 let at = match u {
@@ -2603,6 +2614,9 @@ impl App {
     fn signalled(&mut self, winch: bool) {
         // 主列一样宽，侧边栏出现了、收起了的，也是变了。
         let was = (self.geo.w, self.geo.h, self.scr.side);
+        if !winch {
+            self.tell.forget();
+        }
         self.resize();
         self.nudged |= winch && was == (self.geo.w, self.geo.h, self.scr.side);
         // 重排走的是起来时的代码：画完了放掉。
@@ -2739,6 +2753,10 @@ impl App {
                     split::settled();
                 }
             }
+            // 没有事件的那一圈不能载入少用的代码，见上面。
+            if !events.is_empty() && term::knows() as usize | env::token().len() > 0 {
+                self.tell_state();
+            }
             // 要退出的不再画：终端可能已经不是自己的了。
             if !self.dirty || self.child.is_some() || self.quit {
                 continue;
@@ -2796,6 +2814,10 @@ pub fn run(args: &line::Args, cwd: &Path) -> Result<(), &'static str> {
     }
     if std::env::var_os("HERDR_ENV").is_some_and(|v| v == "1") {
         app.herdr = herdr::Herdr::find();
+        // 同一件事只走一条路。
+        if app.herdr.is_some() {
+            term::told_elsewhere();
+        }
     }
     app.resize();
     // 退出时还会再写一遍配置里的错，所以让会话自己的提示盖过它。
@@ -2812,6 +2834,10 @@ pub fn run(args: &line::Args, cwd: &Path) -> Result<(), &'static str> {
     if app.child.is_none() {
         app.say_exposed();
         app.term.enter();
+        // 接着一个会话打开的，不等有了事件才报。
+        if !env::token().is_empty() {
+            app.tell_state();
+        }
         app.draw();
     }
     if app.herdr.is_some() {
@@ -2819,6 +2845,7 @@ pub fn run(args: &line::Args, cwd: &Path) -> Result<(), &'static str> {
     }
     app.run();
     app.input.save(true);
+    app.untell();
     app.term.leave();
     // 收到信号的（关了终端、关机）不算人退出：herdr 再打开时照恢复命令接着这个会话。
     let done = ev::stopping() == 0;

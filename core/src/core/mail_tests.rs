@@ -204,8 +204,6 @@ fn a_file_in_a_tools_directory_is_a_command() {
     std::fs::create_dir(r.dir.join("work/.git")).unwrap();
     let s = r.chat("你好😀");
     let (here, all) = (r.dir.join("work/.testhost/tools"), r.dir.join("config/tools"));
-    // 自己有 `.git`：测试的目录在源码里面，源码是克隆来的时候，往上找到的不该是源码的那个。
-    std::fs::create_dir(r.dir.join("work/.git")).unwrap();
     let echo = "#!/bin/sh\n# 说说参数，结尾是表情😀\nexec >&2\n: >> \"${0%/*}/运行过\"\necho \"$#\"; printf '[%s]' \"$@\"; pwd; cat\nexit 7\n";
     put(here.clone(), "参数-甲", echo);
     put(all.clone(), "到处的", "#!/bin/sh\n# Everywhere\n");

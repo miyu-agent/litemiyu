@@ -31,24 +31,60 @@ fn path(name: &str) -> Option<PathBuf> {
 }
 
 unsafe extern "C" {
-    static mut environ: *const *mut c_char;
+    static mut environ: *mut *mut c_char;
 }
 
 /// 照旧名字写的环境变量也认：人的启动脚本、别的程序里还写着。放在 `main` 的最前面，还只有一条线程、没有读过环境变量的时候，在原处改成现在的名字：
 /// 在它以后读的、交给命令时挡的，就都只有现在的名字。只比 `split::seldom` 晚：那一段切开以前走到 [`rename`]，多载入 130 kB。
 ///
-/// 只改字，不动表：提示符后面的对话把整块环境（`/proc/self/environ`）交给后台的那个进程，从表里去掉的在那里还看得到。
+/// 终端给的令牌（[`token`]）也在这里取走，不论这一次要不要报：在它以后起的程序一个都看不到。
+///
+/// 旧名字的只改字，不动表：提示符后面的对话把整块环境（`/proc/self/environ`）交给后台的那个进程，从表里去掉的在那里还看得到。
 #[boot]
 pub fn renamed() {
     let was = apart!("boot", was!("")).as_bytes();
     const { assert!(own!("").len() == was!("").len(), "在原处改，两个开头要一样长") };
+    let mine = apart!("boot", "OSC7577_TOKEN=");
     // SAFETY: environ 是以空指针收尾的表，各项以 NUL 结尾，启动时系统放在栈上，写得了；只有这一条线程，没有人拿着里面的字。
     unsafe {
         let mut at = environ;
         while let Some(&var) = at.as_ref().filter(|v| !v.is_null()) {
+            if mine.bytes().enumerate().all(|(i, b)| *var.add(i) as u8 == b) {
+                hide(at);
+                continue;
+            }
             if was.iter().enumerate().all(|(i, &b)| *var.add(i) as u8 == b) {
                 rename(var);
             }
+            at = at.add(1);
+        }
+    }
+}
+
+/// 见 [`token`]。
+static mut TOKEN: String = String::new();
+
+/// 终端给的令牌：拿着它的程序能让终端在重新打开以后运行任何命令（OSC 7577，见 `tui/app/tell.rs`），所以不留在环境里，也不写到别处。没有、不合规范的是空的。
+#[allow(dead_code)] // 只有界面用
+pub fn token() -> &'static str {
+    // SAFETY: 只有 [`hide`] 写它，那时只有一条线程，也还没有人来读。
+    unsafe { &*(&raw const TOKEN) }
+}
+
+/// 表里 `at` 指着的那一项是令牌：记下来，原处清成零（`/proc/self/environ`、交给后台进程的那一块里也没有了），从表里去掉。
+#[cold]
+#[inline(never)]
+unsafe fn hide(mut at: *mut *mut c_char) {
+    // SAFETY: 同 [`renamed`]；清掉的正好是这一项，后面的往前挪一格，收尾的空指针也挪。
+    unsafe {
+        let all = std::slice::from_raw_parts_mut((*at).cast::<u8>(), std::ffi::CStr::from_ptr(*at).count_bytes());
+        let said = all.get("OSC7577_TOKEN=".len()..).unwrap_or_default();
+        if (22..=64).contains(&said.len()) && said.iter().all(#[cold] |b| b.is_ascii_alphanumeric() || b"_-".contains(b)) {
+            TOKEN = String::from_utf8_lossy(said).into_owned();
+        }
+        all.fill(0);
+        while !(*at).is_null() {
+            *at = *at.add(1);
             at = at.add(1);
         }
     }

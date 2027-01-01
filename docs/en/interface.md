@@ -389,7 +389,42 @@ You can also change the message into a command such as `/loop 1h take a look`. W
 
 `Ctrl+L` pushes the existing content off the top of the screen, and new content starts from the top. The earlier content is not deleted, and you can still scroll up to it. If you then take back a message you have just sent, the content that was pushed up does not return to the screen. If you take back a message from before the screen was cleared, the earlier conversation is shown again. The screen cannot be cleared while the AI is working; the interface shows `Cannot clear during a reply`.
 
+## Tell the terminal what the AI is doing
+
+Some terminals show what a program is doing in tabs or in a list of sessions, so that you can see when a window in the background has finished. mi reports the state of the AI to the terminal with the public [Program Status Protocol (OSC 7501)](https://www.superlogical.com/rex/docs/build/program-status). No configuration is needed:
+
+| State | When |
+|---|---|
+| Idle | mi has just opened, you switched to another session, or you interrupted the answer |
+| Working | At least one session in this window is answering. Sessions switched to the background and [subagents](#subagents) count too. [Background commands](tools.md#background-commands) do not count |
+| Done | The answer has ended and no other session is answering |
+| Error | The last answer stopped because of an error |
+
+When you exit mi or suspend it with `Ctrl+Z`, it clears the state it reported. Session titles, answers and error messages are never sent to the terminal.
+
+Ghostty, Rex and the new Herdr app support this protocol. How the state is shown depends on the terminal. mi asks the terminal at startup whether it supports the protocol, and a terminal that does not support it receives no state. tmux 3.8 and earlier do not support it, so the terminal outside tmux does not see the state.
+
+### Continue the session after the terminal restarts
+
+Some terminals can run a program again after they restart. mi uses the public [Program Resume Protocol (OSC 7577)](https://www.superlogical.com/rex/docs/build/program-resume) to tell the terminal how to open the current session again, which is `mi -s <session ID>`. No configuration is needed, and nothing is sent to a terminal that does not support it.
+
+| Situation | Restore command |
+|---|---|
+| A new session | Exists only after you send the first message |
+| You switch to another session | Changes to that session |
+| You create a session with `/new`, or exit mi | Cleared. The terminal does not open mi after it restarts |
+| You close the terminal directly, shut down the computer, or mi crashes | Kept |
+| [Rescue mode](rescue.md) | None, because it does not save sessions |
+
+Some things to note:
+
+- The restore command uses the name you typed to start mi. If this name is not found in `PATH`, it uses the full path of the program.
+- The restore command does not include environment variables written in front of the command (such as `MI_AGENT_HOME=… mi`). If you need them, write a start script that sets them and put it in a directory in `PATH`.
+- A terminal that supports this protocol gives mi a token, which confirms who sent the restore command. mi removes it from the environment as soon as it starts. Commands run by the AI, MCP servers and editors never receive it, and it is not written to any file.
+
 ## Use in herdr
+
+This section is about the Herdr that runs inside a terminal. The new Herdr app uses the two protocols in the previous section.
 
 [herdr](https://herdr.dev) is a program that manages several terminal AI agents in panes at the same time. When mi runs in one of its panes, it tells herdr the following two things without any configuration:
 
@@ -404,4 +439,4 @@ Some things to note:
 - herdr does not save environment variables written in front of the command (such as `MI_AGENT_HOME=… mi`). If you need them, write a start script that sets them and put it in a directory in `PATH`.
 - [Rescue mode](rescue.md) does not save sessions, so it reports only the state.
 
-Outside herdr, this feature does nothing at all.
+When mi reports in this way, it does not report the state again with [OSC 7501](#tell-the-terminal-what-the-ai-is-doing). Outside herdr, this feature does nothing at all.

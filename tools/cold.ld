@@ -904,6 +904,7 @@ SECTIONS
     /* 起 `herdr`、打开链接和文件，都用这两个。 */
     *(.text.unlikely.*_6yujian4base3sys6launch .text.unlikely.*_6yujian4base3sys*5Child5loose)
     *(.text._R*_3app4head3tui3app5herdr* .text.unlikely.*_3app4head3tui3app5herdr*[!t])
+    *(.text.unlikely.*_3app4head3tui3app4tell5words .text.unlikely.*_3app4head3tui3app4tell3way .text.unlikely.*_3app4head3tui3app4tell7program* .text.unlikely.*_3app4head3tui3app4tell*6untell)
     near2_end = .;
     /* 出错时系统的说法。 */
     *(.rodata.errmsgidx .rodata.errmsgstr .rodata.msgs)
@@ -912,6 +913,8 @@ SECTIONS
     one_piece_6144 = .;
     *(.text.unlikely.*_6yujian4core4door5state .text.unlikely.*_6yujian4core4door7unheard* .text.unlikely.*_6yujian4core3logNtB*_3Log4skim* .text.unlikely.*_6yujian4core3logNtB*_3Log5quiet)
     *(.text.unlikely.*_3app4head3tui3app5herdr*3App6report .text.unlikely.*_6yujian4core7session*4Core6active*)
+    /* 终端认得 OSC 7501、7577 的，也是每办完一批事件走一次；真的要报了才走的和 herdr 的放在一起。 */
+    *(.text.unlikely.*_3app4head3tui3app4tell*10tell_state .text.unlikely.*_3app4head3tui3app4tell9resumable* .text.unlikely.*_3app4head3tui3app4tell*4Tell6resume)
     /* 听别的窗口说会话怎么样了的：侧边栏一出来就开信箱，开的时候走一遍，以后有人投来才走。单独放是八片，跟着看门的就不多占。 */
     *(.text.unlikely.*_6yujian4core5watch* .text._RNvMsn_NtNtCs*_5alloc3rcs3arcINtB5_3ArcNtNtNtCs*_6yujian4core5watch5Watch* .text._RINvNtCs*_4core3ptr9drop_glue*_6yujian4core5watch* .text.unlikely.*_6yujian4base3sys7mailbox .text.unlikely.*_6yujian4base3sys4post)
     *(.text.unlikely.*_6yujian4core7session*4Core9listen_in .text.unlikely.*_6yujian4core7session*4Core6attend .text.unlikely.*_6yujian4core7session*4Core4hark .text.unlikely.*_3app4head3tui3app8sessionsNtB*_3App6unheed)

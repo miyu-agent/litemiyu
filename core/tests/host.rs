@@ -528,13 +528,15 @@ alone! {
         }
     }
 
-    /// 写了 `memory` 的才有记忆，缺数据目录、缺 `shell` 的当没有写。项目的根照宿主自己的文件夹认。
+    /// 写了 `memory` 的才有记忆，缺数据目录、缺 `shell` 的当没有写。项目的根：上面有 `.git` 的先照它，没有的照宿主自己的文件夹认。
     fn the_memory_is_there_when_the_host_asks_for_it(dir) {
         let (fake, data, work) = (serve(|_| says("好")), dir.join("data"), dir.join("工程😀/里面"));
         std::fs::create_dir_all(&work).unwrap();
         std::fs::create_dir(dir.join("工程😀/.notes")).unwrap();
         std::fs::create_dir_all(data.join("memory")).unwrap();
         std::fs::write(data.join("memory/MEMORY.md"), "- [口味](taste.md) — 用中文回答😀\n").unwrap();
+        // 测试的目录在源码里面，源码是克隆来的时候，上面就有 `.git`。要看宿主自己的文件夹，把 `YUJIAN_TEST_TMP` 设在仓库外面。
+        let root = dir.ancestors().find(|d| d.join(".git").exists()).map_or(dir.join("工程😀"), PathBuf::from);
         let of = || fake.setup().data(&data);
         for (setup, blocks) in [(of().shell().memory(".notes"), 2), (of().shell(), 0), (of().memory(".notes"), 0), (fake.setup().shell().memory(".notes"), 0)] {
             let mut agent = setup.open().unwrap();
@@ -542,8 +544,15 @@ alone! {
             assert_eq!(ask(&mut agent, chat, "在吗"), "好");
             let sent = fake.seen().pop().unwrap();
             assert_eq!(sent.matches("<memory folder=").count(), blocks, "{sent}");
-            assert!(blocks == 0 || sent.contains("用中文回答😀") && sent.contains(&*format!("project=\\\"{}\\\"", dir.join("工程😀").display())), "{sent}");
+            assert!(blocks == 0 || sent.contains("用中文回答😀") && sent.contains(&*format!("project=\\\"{}\\\"", root.display())), "{sent}");
         }
+        // 自己有 `.git` 的，不管上面、里面还有什么。
+        std::fs::create_dir(work.join(".git")).unwrap();
+        let mut agent = of().shell().memory(".notes").open().unwrap();
+        let chat = agent.session(&work).unwrap();
+        ask(&mut agent, chat, "在吗");
+        let sent = fake.seen().pop().unwrap();
+        assert!(sent.contains(&*format!("project=\\\"{}\\\"", work.display())), "{sent}");
     }
 
     /// 名字由宿主说；提到 `tool` 子命令的几句，宿主的程序没有它，一句都不发。没有打开的工具不发。

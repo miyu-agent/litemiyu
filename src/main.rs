@@ -3,9 +3,9 @@
 //! 注释里的「旧版」都是 2026.12.3 及更早的版本，这个程序是接着它重写的；写着的文件名、函数名是它的源码里的。
 #![feature(stmt_expr_attributes)] // 闭包前面的 `#[cold]` 要它
 #![feature(macro_attr)] // `#[boot]` 要它，见 `base/split.rs`
-use yujian::front::{base, core};
+use yujian::front::{base, core, net};
 #[cfg(test)]
-use yujian::{front::net, testkit};
+use yujian::testkit;
 // 在另外两层前面：名字的几个宏（`head/own.rs`）写在它里面，后面的才用得到。
 #[macro_use]
 mod head;

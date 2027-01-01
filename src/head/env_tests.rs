@@ -92,3 +92,45 @@ fn the_program_beside_is_beside_the_real_file() {
         assert_eq!(next_to(dir.join(exe), "other"), Some(dir.join(at)), "{exe}");
     }
 }
+
+/// 终端给的令牌取走以后，哪里都没有了：自己的环境、`/proc/self/environ`、起的程序。不合规范的也去掉，当没有给。
+#[test]
+fn the_token_of_the_terminal_is_kept_from_every_child() {
+    const TURN: &str = "YUJIAN_TEST_TOKEN";
+    const NAME: &str = "OSC7577_TOKEN";
+    let long = ["a".repeat(64), "a".repeat(65)];
+    let all = [("dummy-token-replace-me", true), ("dummy_token-replace-m", false), (&long[0], true), (&long[1], false), ("dummy-token replace-me😀", false), ("", false)];
+    if let Some(turn) = var_os(TURN) {
+        let (given, good) = all[turn.to_str().unwrap().parse::<usize>().unwrap()];
+        let others = std::env::vars().filter(|v| v.0 != NAME).count();
+        for _ in 0..2 {
+            renamed();
+            assert_eq!(token(), if good { given } else { "" });
+            assert_eq!((var_os(NAME), std::env::vars().count()), (None, others), "别的都在");
+            let out = std::process::Command::new("env").output().unwrap().stdout;
+            let (_child, pipe) = crate::base::sys::spawn_piped(c"/bin/sh", &[c"-c", c"env"], &|_| true, &[], c".").unwrap();
+            let (mut pipe, mut more, mut buf) = (std::fs::File::from(pipe), Vec::new(), [0; 4096]);
+            loop {
+                match std::io::Read::read(&mut pipe, &mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => more.extend_from_slice(&buf[..n]),
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(1)),
+                }
+            }
+            assert!(more.windows(TURN.len()).any(|w| w == TURN.as_bytes()));
+            #[cfg(not(target_os = "macos"))]
+            more.extend(std::fs::read("/proc/self/environ").unwrap());
+            for text in [out, more] {
+                let text = String::from_utf8_lossy(&text);
+                assert!(!text.contains(NAME) && (given.is_empty() || !text.contains(given)), "{text}");
+            }
+        }
+        return;
+    }
+    let me = concat!(module_path!(), "::the_token_of_the_terminal_is_kept_from_every_child").split_once("::").unwrap().1;
+    for (i, (given, _)) in all.iter().enumerate() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", me, "--test-threads=1"]).env(NAME, given).env(TURN, i.to_string()).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "第 {i} 种：{said}");
+    }
+}

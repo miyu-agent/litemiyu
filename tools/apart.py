@@ -3,7 +3,7 @@
 
 第一遍照 cold.ld 分出了少用的代码和起来时才走的代码。这里照重定位再分三样，不照名字猜，加了功能、加了库、换了工具链都不用改：
 一、只有 TLS 用得到的代码和表单独一段。从程序的入口出发，一处一处走，不许经过 `net::tls::open`：走不到的就是只有它用的。平常也用得到的公共
-   小函数自然留在平常那一段。没有 `net::tls::open` 的（不带 TLS 编的）没有这一段。
+   小函数自然留在平常那一段。只为算一个摘要走进去的（`net::crypto::digest`）不算平常用得到：给了令牌的终端才走。没有 `net::tls::open` 的（不带 TLS 编的）没有这一段。
 二、只有少用的代码叫得到的公共小函数（标准库的、泛型给它单独生成的一份），跟着头一个叫它的放。办法和上一样相同：从入口走，不许经过少用的代码。
 三、只有少用的（或者只有起来时才走的）代码用得到的字和表，挨着用它的函数放，跟着它载入，不在平常的只读数据里占地方。"""
 import bisect, collections, os, re, subprocess, sys
@@ -116,6 +116,7 @@ def reach(todo, seen, through=lambda i: True):
 
 every = range(len(parts))
 gate = {i for i in every if re.search(r"3net3tls2on4open$", parts[i][2])}
+hash_ = {i for i in every if gate and re.search(r"3net6crypto6digest$", parts[i][2])}
 entry = at(int(re.search(r"Entry point address:\s+0x(\w+)", run("-h"))[1], 16))
 if entry is None:
     sys.exit("apart.py：在链接的清单里找不到程序的入口，清单没有读对。")
@@ -128,7 +129,7 @@ if left := [p[2] for p in parts if p[3] == ".text" and marked.match(p[2])]:
 # 起来、退出时要叫的都写在这几张表里，一格都看不出指着哪里的，就是表认错了：那样它叫的函数会当成只有 TLS 用的放走，每个进程起来时都载入 64 kB。
 if lost := [parts[i][2] for i in every if parts[i][3] in (".preinit_array", ".init_array", ".fini_array") and not uses[i]]:
     sys.exit(f"apart.py：起来、退出时要叫哪些函数，{'、'.join(lost)} 里看不出来。请看上面读清单、算 to 的几行。")
-seen = reach([entry, *(i for i in every if parts[i][3].startswith((".init", ".fini")))], set(gate))
+seen = reach([entry, *(i for i in every if parts[i][3].startswith((".init", ".fini")))], gate | hash_)
 tls = {i for i in every if gate and parts[i][1] and (i not in seen or i in gate)}
 # 不经过少用的代码就走不到的。TLS 也用得到的除外：说一句话就会带进来一片。脚本照名字收，所以同名的有一份平常也用，就都不挪。
 seldom = {i for i in every if parts[i][3] == ".text_cold"}

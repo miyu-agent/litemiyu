@@ -66,7 +66,8 @@ jobs:
           RUSTFLAGS: -Dwarnings
       - name: 核心放进别的程序
         if: ${{ !cancelled() }}
-        run: cargo test -p yujian --test host --locked
+        # 测试的目录放在仓库外面：在里面，往上找到的项目总是仓库自己。
+        run: YUJIAN_TEST_TMP=$RUNNER_TEMP cargo test -p yujian --test host --locked
         env:
           RUSTFLAGS: -Dwarnings
       - name: 关着 agent 的核心
@@ -240,6 +241,8 @@ jobs:
       - name: 伪终端场景
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         run: |
+          # 写了 TZ 的由 C 库算本地时间，macOS 上多占约 200 kB，占用的界限是照没有写的定的（DESIGN.md「macOS 上的占用」）。
+          unset TZ
           mkdir program ~/t
           tar -xzf out/*.tar.gz -C program --strip-components=1
           # 场景自己放工具，程序旁边的 tools/ 会多出一个 web。

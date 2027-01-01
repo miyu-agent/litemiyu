@@ -472,7 +472,13 @@ fn rv_what_is_drawn_is_what_opens() {
                         std::fs::write(root.with_file_name("recent"), format!("-\n{}\n", ids.join("\n"))).unwrap();
                     }
                 }
-                8 if step % 9 == 0 => _ = std::fs::remove_dir_all(root.join(id_of(rnd(12) as usize))),
+                // 先整个挪走再删：直接删，是一个个文件删的，正在列的会读到只剩日志的一个，照日志写成「一句」，认不出是第几个。
+                8 if step % 9 == 0 => {
+                    let gone = dir.join("删掉的");
+                    if std::fs::rename(root.join(id_of(rnd(12) as usize)), &gone).is_ok() {
+                        std::fs::remove_dir_all(gone).unwrap();
+                    }
+                }
                 8 | 9 => app.on_input(term::Input::Focus(true)),
                 10 => {
                     app.size(30 + rnd(90) as u16, 11 + rnd(25) as u16);

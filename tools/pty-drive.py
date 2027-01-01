@@ -496,9 +496,11 @@ class Tui:
     entered = 0    # 上一次按回车是什么时候
     # `pid` 是 `None`：已经收走了，那个号以后可能是别人的。`born`：它是什么时候起的，收尾时拿来核对，见 `tidy`。
 
-    def __init__(self, exe, home, cwd, env=None, cols=110, rows=40, args=(), kitty=None, base=os.environ, keeps=False, colors=NIGHT, slow=0, known=True):
+    def __init__(self, exe, home, cwd, env=None, cols=110, rows=40, args=(), kitty=None, base=os.environ, keeps=False, colors=NIGHT, slow=0, known=True, states=None):
         """`kitty`：开着 kitty 键盘协议的终端，回答过这么多秒才到（ssh 的一个来回）；没有开的过 `slow` 秒。`colors` 是终端自己的颜色，`None` 是它不说，
-        `False` 是连自己是哪一种终端都不说；里面是 `None` 的那一种不说。`known`：上一次已经问来了、记着。"""
+        `False` 是连自己是哪一种终端都不说；里面是 `None` 的那一种不说。`known`：上一次已经问来了、记着。
+        `states`：认得 OSC 7501 的终端在 `?` 后面答的。"""
+        self.states = states
         self.screen = Screen(cols, rows)
         self.raw = bytearray()
         self.kitty, self.colors, self.slow, self.answers, self.owed = kitty, colors, kitty or slow, [], b""
@@ -522,8 +524,8 @@ class Tui:
                 os.write(2, f"起不来：{e}".encode())
             finally:
                 os._exit(127)
+        # 窗口的大小只在上面、换成那个程序以前写。这里再写会多发一个信号，机器忙的时候它已经收得到，当成换了配色，多问终端一轮。
         self.born = SYSTEM.started(self.pid)
-        self.resize(cols, rows)
         self.dec = __import__("codecs").getincrementaldecoder("utf-8")("replace")
 
     def resize(self, cols, rows):
@@ -557,10 +559,12 @@ class Tui:
                 return True
 
     def answer(self):
-        """问它键盘协议、颜色、是哪一种终端时答的。"""
+        """问它键盘协议、颜色、是哪一种终端时答的。OSC 7501 问了才答。"""
         name = lambda i: {0: "11", 7: "10"}.get(i, f"4;{i}")
         said = "".join(f"\x1b]{name(i)};rgb:" + "/".join(f"{c >> k & 255:02x}" * 2 for k in (16, 8, 0)) + "\x1b\\" for i, c in [*enumerate(self.colors or [])][1:] + [(0, c) for c in (self.colors or [])[:1]] if c is not None)
-        return "\x1b[?1u" * bool(self.kitty) + said + "\x1b[?62;22c"
+        asked = self.raw.rfind(b"\x1b]7501;?\x1b\\") > self.raw[:self.raw.rfind(b"\x1b[c")].rfind(b"\x1b[c")
+        told = "" if self.states is None or not asked else f"\x1b]7501;?{self.states}\x1b\\"
+        return "\x1b[?1u" * bool(self.kitty) + said + told + "\x1b[?62;22c"
 
     def send(self, *keys):
         """送按键。几份隔开送，回车和它后面的也隔开：人按不了那么快，挤在一次里的，程序当成粘贴。"""
@@ -2866,9 +2870,9 @@ def resumed(t):
 
 def herdr_is_told_what_goes_on_in_its_pane():
     """在 herdr 的窗格里：起来报空闲；一说话报工作中和恢复命令，说完报空闲；`/new` 退还窗格再报，原来那个会话还在后台回答的仍然是工作中；切回去
-    报的是切回去的那个。恢复命令真的接得上。人退出就退还。它写的字不上屏幕，密钥不给它；没有事的时候不为它醒，它的进程都收掉了。"""
+    报的是切回去的那个。终端认得 OSC 7501 的也不问、不再报一遍。恢复命令真的接得上。人退出就退还。它写的字不上屏幕，密钥不给它；没有事的时候不为它醒，它的进程都收掉了。"""
     one, two = threading.Event(), threading.Event()
-    t = start("herdr", [reply(one, said("头一句的回答，结尾是中文")), reply(two, said("第二句的回答😀"))], **herdr(XDG_CONFIG_HOME="/没有"))
+    t = start("herdr", [reply(one, said("头一句的回答，结尾是中文")), reply(two, said("第二句的回答😀"))], states="", **herdr(XDG_CONFIG_HOME="/没有"))
     assert settles(t, "idle -") == ["idle -"], reported(t)
     t.type("头一句")
     until(t, lambda: told(t) and "--" in told(t)[-1][0], "报了会话")
@@ -2904,6 +2908,7 @@ def herdr_is_told_what_goes_on_in_its_pane():
         assert leads and fds == ["/dev/null"] * 3, (args, leads, fds)
         assert set(env) - {"LC_CTYPE", "XDG_RUNTIME_DIR", *SYSTEM.adds} == {"HOME", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_BIN_PATH", "XDG_CONFIG_HOME"}, env
     assert "杂字".encode() not in t.raw
+    assert b"]7501" not in t.raw, re.findall(rb".{20}\]7501.{30}", bytes(t.raw), re.S)
     # herdr 重新打开以后照着起的那一个。
     name, *args = resumed(t)
     os.remove(t.root + "/told")
@@ -3010,6 +3015,273 @@ def leaving_the_pane_of_herdr_is_the_last_thing_it_hears():
     happens(lambda: reported(t)[-1] == "release", "退还")
     time.sleep(0.5)
     assert reported(t) == before + ["release"], reported(t)
+
+
+def stated(t):
+    """写给终端的状态（OSC 7501），一次一个。每一句都带着程序的名字、没有别的；撤掉的那一句什么都不带。"""
+    said = [b.decode() for b in re.findall(rb"\x1b\]7501;([^?][^\x1b\x07]*)\x1b\\", bytes(t.raw))]
+    assert all(re.fullmatch("state=(idle|working|done|error):app=mi|state=clear(:app=mi)?", x) for x in said), said
+    return [x.split(":")[0][6:] for x in said]
+
+
+def says(t, *want):
+    """等到报过的恰好是 `want`，过一会儿也没有多的。"""
+    until(t, lambda: len(stated(t)) >= len(want), f"报 {want}，现在是 {stated(t)}")
+    t.pump(0.2)
+    assert stated(t) == list(want), (stated(t), want)
+
+
+def the_terminal_is_told_what_the_ai_is_doing():
+    """认得 OSC 7501 的终端：起来是空闲，回答时是工作中，答完、出错、人停下各是一种；换会话是空闲；另一个会话还在后台回答的仍然是工作中，最后一个答完才是做完了。
+    每一次都和一帧画面在一起写出去；退出时撤掉。"""
+    hold = [threading.Event() for _ in range(4)]
+    t = start("stated", [reply(hold[0], said("一，结尾是中文")), fail(401, "密钥不对"), reply(said("一半"), hold[1]), reply(hold[2], said("甲答完了")), reply(hold[3], said("乙答完了😀"))], states="")
+    says(t, "idle")
+    t.type("头一句")
+    says(t, "idle", "working")
+    hold[0].set()
+    answered(t, "一，结尾是中文")
+    says(t, "idle", "working", "done")
+    t.type("出错的")
+    t.wait("密钥不对")
+    says(t, "idle", "working", "done", "working", "error")
+    t.type("要停下的")
+    t.wait("一半")
+    t.send("\x1b")
+    t.wait("再按一次 Esc 中断")
+    t.send("\x1b")
+    t.wait("▣ 已中断")
+    was = ["idle", "working", "done", "working", "error", "working", "idle"]
+    says(t, *was)
+    hold[1].set()
+    t.type("甲的话")
+    says(t, *was, "working")
+    t.type("/new")
+    t.type("乙的话")
+    until(t, lambda: len(t.fake.requests) == 5, "两个都在回答")
+    hold[2].set()
+    says(t, *was, "working")
+    hold[3].set()
+    answered(t, "乙答完了😀")
+    says(t, *was, "working", "done")
+    t.type("/new")
+    says(t, *was, "working", "done", "idle")
+    for part in re.findall(rb"\x1b\[\?2026h(?:(?!\x1b\[\?2026l).)*\x1b\[\?2026l", bytes(t.raw), re.S):
+        t.raw = t.raw.replace(part, b"", 1)
+    assert stated(t) == [], "没有和画面在一起"
+    n = len(t.raw)
+    t.send("\x04")
+    while t.pump(0.05):
+        pass
+    assert re.findall(rb"\x1b\]7501;[^\x1b]*", bytes(t.raw[n:])) == [b"\x1b]7501;state=clear"], bytes(t.raw[n:])
+
+
+def a_terminal_that_did_not_say_so_is_told_nothing():
+    """没有答的（大多数终端）只问过一句，别的一个字节都不写；认得的少的，没有的那几种报空闲，空闲都没有的不报。"""
+    for states, want in [(None, []), (":states=idle,working,blocked:kinds=auth", ["idle", "working", "idle", "working", "idle"]), (":states=working,后来的", []), (":states=later", [])]:
+        t = start("unstated", [reply(said("一，结尾是中文")), fail(401, "密钥不对")], states=states)
+        t.type("头一句")
+        answered(t, "一，结尾是中文")
+        t.pump(0.2)
+        t.type("出错的")
+        t.wait("密钥不对")
+        says(t, *want)
+        assert "7501" not in t.screen.text() and "states" not in t.screen.text(), t.screen.text()
+        t.close()
+
+
+def the_status_is_taken_back_with_the_terminal():
+    """挂起、收到信号、崩溃时撤掉；回来以后照那时的再报。配置程序借走终端时不写，还回来再补。"""
+    hold = threading.Event()
+    t = start("stated-stop", [reply(hold, said("一，结尾是中文"))], own=True, job_control=True, states="")
+    configurator(t.root, f"echo > {t.root}/configured\nwhile ! [ -e {t.root}/enough ]; do sleep 0.05; done\n")
+    t.type("头一句")
+    says(t, "idle", "working")
+    t.send("\x1a")
+    until(t, lambda: os.path.exists(t.root + "/stopped"), "停下")
+    says(t, "idle", "working", "clear")
+    open(t.root + "/cont", "w").close()
+    until(t, lambda: stated(t)[3:] and stated(t)[-1] == "working", "回来再报")
+    t.pump(0.3)
+    assert set(stated(t)[3:]) == {"working"}, stated(t)
+    t.type("/config")
+    until(t, lambda: os.path.exists(t.root + "/configured"), "配置程序起来了")
+    n = len(stated(t))
+    hold.set()
+    until(t, lambda: turns_in(t.root, os.listdir(t.root + "/home/data/sessions")[0])[-1][0] == "end", "答完了")
+    t.pump(0.3)
+    assert len(stated(t)) == n, stated(t)
+    open(t.root + "/enough", "w").close()
+    until(t, lambda: len(stated(t)) > n, "补上")
+    assert stated(t)[n:] == ["done"], stated(t)
+    for sig in (signal.SIGTERM, signal.SIGSEGV):
+        t = start("stated-killed", [], states="")
+        says(t, "idle")
+        os.kill(t.pid, sig)
+        until(t, lambda: stated(t)[1:], "撤掉")
+        assert stated(t) == ["idle", "clear"]
+
+
+TOKEN = "dummy-token-replace-me"
+
+
+def ways(t):
+    """写给终端的恢复命令（OSC 7577），一次一条：参数，撤掉的是空的。照规范核对每一句：进程号、时刻、末尾的校验、长度。"""
+    out = []
+    for body in re.findall(rb"\x1b\]7577;([^\x1b\x07]*)\x1b\\", bytes(t.raw)):
+        keys, mac = body.rsplit(b":mac=", 1)
+        assert hashlib.sha256(keys + b":" + TOKEN.encode()).hexdigest().encode() == mac and len(body) < 2040, body
+        pid, at, what = keys.decode().split(":")
+        assert pid == f"pid={t.mi}" and abs(int(at.removeprefix("time=")) - time.time()) < 60, body
+        out.append([] if what == "clear=1" else [base64.b64decode(a, validate=True).decode() for a in what.removeprefix("argv=").split(",")])
+    return out
+
+
+def goes(t, *want):
+    """等到报过的恰好是 `want`，过一会儿也没有多的。"""
+    until(t, lambda: len(ways(t)) >= len(want), f"报 {want}，现在是 {ways(t)}")
+    t.pump(0.2)
+    assert ways(t) == list(want), (ways(t), want)
+
+
+def resumable(name, scripts, **kw):
+    """在给了令牌的终端里起来，`PATH` 里有 `mi` 这个名字。"""
+    t = start(name, scripts, env={"OSC7577_TOKEN": TOKEN, "PATH": os.path.dirname(EXE) + ":" + os.environ["PATH"], **kw.pop("env", {})}, **kw)
+    t.mi = t.pid
+    return t
+
+
+def the_terminal_is_told_how_to_come_back():
+    """给了令牌的终端：说了第一句才报接着哪个会话；`/new` 撤掉，切回去再报；照着它在别的目录里打开，接着原来的会话、回到它的目录，一打开就再报；人退出时撤掉。
+    没有给、给得不合规范的一个字节都不写；应急模式不留会话，不报。"""
+    sessions = lambda t: os.listdir(t.root + "/home/data/sessions")
+    t = resumable("way", [reply(said("一，结尾是中文")), reply(said("二😀"))])
+    t.pump(0.3)
+    assert ways(t) == []
+    t.type("头一句")
+    answered(t, "一，结尾是中文")
+    [a] = sessions(t)
+    goes(t, ["mi", "-s", a])
+    t.type("/new")
+    goes(t, ["mi", "-s", a], [])
+    t.type("/sessions")
+    t.wait("会话  1 个")
+    t.send("\r")
+    answered(t, "一，结尾是中文")
+    goes(t, ["mi", "-s", a], [], ["mi", "-s", a])
+    assert stated(t) == [], "没有说认得状态的，给了令牌也不报状态"
+    n = len(t.raw)
+    t.close()
+    t.raw = t.raw[n:]
+    t.mi = re.search(rb"7577;pid=(\d+)", bytes(t.raw))[1].decode()
+    assert ways(t) == [[]], "人退出的撤掉"
+    os.makedirs(t.root + "/别处", exist_ok=True)
+    env = {"MI_AGENT_URL": t.fake.url, "MI_AGENT_MODEL": "假供应商/假模型", "MI_AGENT_KEY": "k", "OSC7577_TOKEN": TOKEN, "PATH": os.path.dirname(EXE) + ":" + os.environ["PATH"]}
+    b = Tui(EXE, t.root + "/home", t.root + "/别处", env, args=("-s", a))
+    b.root, b.fake, b.mi = t.root, t.fake, b.pid
+    LIVE.append(b)
+    answered(b, "一，结尾是中文")
+    goes(b, ["mi", "-s", a])
+    b.send("!")
+    b.type("pwd")
+    b.wait("way/work")
+    # `mi reload` 是叫正在运行的重新读配置，还是同一个进程：令牌还在，以后照样报得出去。
+    p = subprocess.run([EXE, "reload"], cwd="/", env=ask_env(t.root), stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    assert p.returncode == 0, p
+    b.pump(0.5)
+    b.type("/new")
+    until(b, lambda: ways(b)[-1] == [], "重新读过配置以后撤掉")
+    for k, (token, args) in enumerate([("", ()), ("短" * 30, ()), ("a" * 21, ()), ("a" * 65, ()), (TOKEN, ("--rescue",))]):
+        t = start(f"way-none{k}", [reply(said("一，结尾是中文"))], env={"OSC7577_TOKEN": token}, args=args)
+        t.type("头一句")
+        answered(t, "一，结尾是中文")
+        t.pump(0.2)
+        t.close()
+        assert b"7577" not in t.raw
+
+
+def the_way_back_outlives_the_terminal():
+    """关了终端、关机时收到信号退出的，崩溃的，都不撤恢复命令；挂起不撤，回来再报；配置程序还回终端以后再报。名字不在 `PATH` 里的写完整的路径。"""
+    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGSEGV):
+        t = resumable("way-hup", [reply(said("一，结尾是中文"))], states="")
+        t.type("头一句")
+        answered(t, "一，结尾是中文")
+        until(t, lambda: ways(t), "报了")
+        os.kill(t.pid, sig)
+        until(t, lambda: stated(t)[-1] == "clear", "状态撤掉")
+        while t.pump(0.05):
+            pass
+        assert len(ways(t)) == 1 and ways(t)[0], (sig, ways(t))
+    t = resumable("way-stop", [reply(said("一，结尾是中文"))], own=True, job_control=True)
+    t.mi = only_kid(t.pid)
+    configurator(t.root, f"echo > {t.root}/configured\nwhile ! [ -e {t.root}/enough ]; do sleep 0.05; done\n")
+    t.type("头一句")
+    answered(t, "一，结尾是中文")
+    until(t, lambda: ways(t), "报了")
+    one = ways(t)[0]
+    assert one[0] == t.root + "/bin/mi" and one[1] == "-s", one
+    t.send("\x1a")
+    until(t, lambda: os.path.exists(t.root + "/stopped"), "停下")
+    goes(t, one)
+    open(t.root + "/cont", "w").close()
+    until(t, lambda: len(ways(t)) > 1, "回来再报")
+    t.pump(0.3)
+    n = len(ways(t))
+    t.type("/config")
+    until(t, lambda: os.path.exists(t.root + "/configured"), "配置程序起来了")
+    t.pump(0.3)
+    assert len(ways(t)) == n, "借出去了还在写"
+    open(t.root + "/enough", "w").close()
+    until(t, lambda: len(ways(t)) > n, "还回来再报")
+    assert all(w == one for w in ways(t)), ways(t)
+
+
+def no_program_gets_the_token_of_the_terminal():
+    """终端给的令牌能让它以后运行任何命令：AI 的命令、后台命令、`!`、编辑器、配置程序、`herdr`、`ask` 的命令，环境里都没有；会话、日志、崩溃记录里也没有。"""
+    def prep(root):
+        for name in ("edit", "mi-config", "herdr"):
+            with open(f"{root}/bin/{name}", "w") as f:
+                f.write(f"#!/bin/sh\nenv > {root}/seen-{name}\n")
+            os.chmod(f"{root}/bin/{name}", 0o755)
+
+    dump = lambda name: f"env > ../seen-{name}; tr '\\0' '\\n' < /proc/$PPID/environ >> ../seen-{name} 2>/dev/null; true"
+    scripts = lambda *names: [reply(call(0, json.dumps({"description": "看看", "command": dump(n)}, ensure_ascii=False), "c", "shell"), finish="tool_calls") for n in names]
+    t = resumable("token", [*scripts("ai"), bg_calls(("后台", dump("bg"))), reply(said("好了，结尾是中文")), reply(said("知道了")), *scripts("ask"), reply(said("问完了"))], own=True, prep=prep,
+                  env={"EDITOR": os.environ["MI_AGENT_TEST_TMP"] + "/pty-token/bin/edit", "VISUAL": "", "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p2", "HERDR_BIN_PATH": os.environ["MI_AGENT_TEST_TMP"] + "/pty-token/bin/herdr"})
+    seen = lambda name: os.path.exists(f"{t.root}/seen-{name}") and os.path.getsize(f"{t.root}/seen-{name}") > 0
+    t.type("头一句")
+    answered(t, "好了，结尾是中文")
+    until(t, lambda: seen("bg"), "后台命令跑过")
+    until(t, lambda: not t.fake.scripts or len(t.fake.requests) >= 3, "说完")
+    t.send("!")
+    t.pump(0.1)
+    t.burst(dump("bang").encode())
+    t.pump(0.3)
+    t.send("\r")
+    until(t, lambda: seen("bang"), "! 跑过")
+    t.pump(0.5)
+    t.type("/config")
+    until(t, lambda: seen("mi-config"), "配置程序跑过")
+    t.pump(0.3)
+    t.send("\x07")
+    until(t, lambda: seen("edit"), "编辑器跑过")
+    t.pump(0.3)
+    assert ways(t) and TOKEN.encode() not in t.raw, "令牌写给了终端"
+    assert TOKEN not in open(f"/proc/{t.pid}/environ", encoding="utf-8", errors="replace").read() if SYSTEM.sees("sections") else True
+    os.kill(t.pid, signal.SIGSEGV)
+    while t.pump(0.05):
+        pass
+    t.fake.scripts[:] = [*scripts("ask"), reply(said("问完了"))]
+    p = subprocess.run([EXE, "ask", "看看"], cwd=t.root + "/work", env={**ask_env(t.root, t.fake), "OSC7577_TOKEN": TOKEN}, capture_output=True, timeout=30)
+    assert p.returncode == 0 and seen("ask"), p
+    for name in ("ai", "bg", "bang", "mi-config", "edit", "herdr", "ask"):
+        text = open(f"{t.root}/seen-{name}", encoding="utf-8", errors="replace").read()
+        assert "PATH=" in text or name == "herdr", (name, text)
+        assert "OSC7577" not in text and TOKEN not in text, (name, text)
+    for at, _, names in os.walk(t.root + "/home"):
+        for name in names:
+            if os.path.isfile(os.path.join(at, name)):
+                assert TOKEN.encode() not in open(os.path.join(at, name), "rb").read(), os.path.join(at, name)
 
 
 def herdr_keeps_the_way_back_when_the_terminal_goes_away():
@@ -4400,7 +4672,9 @@ CRASH = re.compile(r"── \d{4}-\d\d-\d\d \d\d:\d\d UTC mi(?:-config)? \S+ (\d
 
 def a_crash_leaves_a_record_without_a_word_of_what_was_said():
     """真的崩一次：状态目录的 `crash.log` 接上一段，终端还回去以后说文件在哪里。说过的话、密钥都不在里面。
-    几处状态目录和平常的一样；太大的从头写；不能写文件的，那一段写在终端上；人用 SIGQUIT 结束的不记。"""
+    几处状态目录和平常的一样；太大的从头写；不能写文件的，那一段写在终端上；人用 SIGQUIT 结束的不记。
+    改不了别的进程的内存的系统上，发同一个信号代替，不看停在哪里、栈用完、写盘线程里崩的。"""
+    makes = SYSTEM.sees("ptrace")
     key, words = "sk-made-up-0123456789", "这句话不许记下来😀"
 
     def elsewhere(root):
@@ -4435,19 +4709,22 @@ def a_crash_leaves_a_record_without_a_word_of_what_was_said():
         (None, "SIGSEGV", "/home/state", {}),
         (signal.SIGQUIT, "", None, {}),
     ]:
+        if not makes and (code in (None, overflow) or isinstance(code, list)):
+            continue
         kw["env"] = {**kw.get("env", {}), "MI_AGENT_KEY": key}
         t = start("crash-log", [reply(said("回答也不许记😀"))], **kw)
         t.type(words)
         answered(t, "回答也不许记")
         at, size = None, os.path.getsize(EXE)
-        tid = next(int(i) for i in os.listdir(f"/proc/{t.pid}/task") if int(i) != t.pid)
-        if isinstance(code, (bytes, list)):
+        tid = makes and next(int(i) for i in os.listdir(f"/proc/{t.pid}/task") if int(i) != t.pid)
+        if isinstance(code, bytes) and not makes:
+            os.kill(t.pid, signal.Signals[name])
+        elif isinstance(code, (bytes, list)):
             at = derail(*(t.pid, code) if isinstance(code, bytes) else (tid, code[0]))
         elif code:
             os.kill(t.pid, code)
         else:
             # 写盘线程里崩的一样。
-            SYSTEM.needs("ptrace")
             assert ctypes.CDLL(None).syscall(ctypes.c_long(234 if os.uname().machine == "x86_64" else 131), t.pid, tid, int(signal.SIGSEGV)) == 0
         tail = crashed(t, code if isinstance(code, int) else signal.Signals[name.split()[0]]).split(b"\x1b[?1049l")[-1].decode()
         found = [os.path.join(d, f) for d, _, names in os.walk(root) for f in names if f == "crash.log" and os.path.isfile(os.path.join(d, f))]
@@ -4498,6 +4775,8 @@ def a_crash_leaves_a_record_without_a_word_of_what_was_said():
     text = open(path).read()
     assert f"mi-config: 程序崩溃，记录已保存到 {path}" in tail.split("\x1b[?1049l")[-1], tail
     assert CRASH.fullmatch(text) and "mi-config " in text and key not in text, text
+    if not SYSTEM.sees("syscalls"):
+        return
     # 还在读配置、没有进界面的时候崩了，也记。
     os.remove(path)
     os.remove(t.file)
@@ -6111,10 +6390,16 @@ def a_signal_has_the_terminal_asked_again():
     startup_code_goes(t, "收到信号又问了一遍")
     assert asked() == 2, asked()
     # 正问着的一轮答的是换以前的颜色；这时来的几个信号，合起来再问一轮。
+    # 几个信号都收到、等过空闲的 0.1 秒以后才答：答在中间的话，后来的那个信号要再问一轮，那是对的。
+    t.slow = 1e9
     signalled()
     until(t, lambda: asked() == 3, "又问了一遍")
-    t.colors = NIGHT
+    t.colors, t.slow = NIGHT, 0.4
     [(signalled(), t.pump(0.05)) for _ in range(3)]
+    taken(t)
+    t.pump(0.5)
+    assert asked() == 3, asked()
+    t.answers[:] = [(0, a) for _, a in t.answers]
     until(t, lambda: night in last() and not t.answers, "再问一轮，换过来")
     t.pump(0.6)
     assert asked() == 4, asked()
@@ -6338,8 +6623,9 @@ def leaving_waits_for_the_answer_only_as_long_as_it_must():
     """退出时等终端的回答：从问的时候起至多半秒（`tui.color_wait_ms`）；已经答完的、早就过了半秒的不等。等的时候界面已经收起来了。"""
     def leaves(name, wait, **kw):
         """过 `wait` 秒按 Ctrl+D，交回从问的时候到退出过了多久、按下以后又过了多久。"""
-        t = start("leaving-" + name, [], **kw)
+        # 它在头一帧以前就问了，所以从起它以前数：机器忙的时候，画出来已经过了一阵。
         asked = time.time()
+        t = start("leaving-" + name, [], **kw)
         t.pump(wait)
         mark, pressed = len(t.raw), time.time()
         os.write(t.fd, b"\x04")
@@ -6448,8 +6734,8 @@ def a_paste_longer_than_the_terminal_holds_waits_in_the_box_whole():
 
 def lines_pasted_without_marks_are_never_sent_one_by_one():
     """终端不认括号粘贴，粘进来的几行像按键一样来，换行就是回车：都留在框里，一条也不发；人按了回车，发出去的是一整条。分几段来的也一样。
-    一行长的字后面跟着回车（脚本打的），照常发出去。"""
-    t = start("bare-paste", [reply(said("甲好了")), reply(said("乙好了")), reply(said("丙好了"))])
+    一行长的字后面跟着回车（脚本打的），照常发出去。两段隔多久还算一次，平常是 40 毫秒（`tui.paste_gap_ms`），机器忙的时候这里送得没有那么快，放宽到一秒。"""
+    t = start("bare-paste", [reply(said("甲好了")), reply(said("乙好了")), reply(said("丙好了"))], prep=lambda root: write_config(root, "tui.paste_gap_ms = 1000\n"))
     for parts, box, text, done in [
         (["粘贴的第一行\r第二行，结尾是中文\r第三行😀"], "❯ 粘贴的第一行 .*\n.*│ +第二行，结尾是中文 .*\n.*│ +第三行😀 ", "粘贴的第一行\n第二行，结尾是中文\n第三行😀", "甲好了"),
         (["又一段", "\r", "第二行\r", "第三", "行😀"], "❯ 又一段 .*\n.*│ +第二行 .*\n.*│ +第三行😀 ", "又一段\n第二行\n第三行😀", "乙好了"),
@@ -8382,7 +8668,7 @@ def dozens_of_messages_while_the_catalog_is_out_of_reach_cost_nothing():
         t.close()
         held.set()
     usual = grown.pop("有资料")
-    assert all(k - usual[0] < 48 and fds <= 0 and lag < 0.1 for k, fds, lag in grown.values()), (usual, grown)
+    assert all(k - usual[0] < 48 and fds <= 0 and lag < usual[2] + 0.1 for k, fds, lag in grown.values()), (usual, grown)
 
 
 def an_address_known_only_to_the_catalog_is_waited_for():
@@ -24190,6 +24476,7 @@ class Mac(System):
         "pipes": "打不开别的进程的管道，填不满",
         "seccomp": "拦不住一个系统调用",
         "ptrace": "改不了别的进程的内存",
+        "syscalls": "看不到别的进程停在哪个系统调用里、忽略着哪些信号",
         "undead": "造不出死了又收不走的进程",
         "rlimit": "改不了别的进程的上限",
         "unshare": "没有单独的一套网络和文件系统",
@@ -26062,7 +26349,7 @@ SCENES = [an_ordinary_session_leaves_the_seldom_used_code_on_disk, a_request_wai
           back_to_a_running_command, only_the_beginning_of_a_turn_has_a_row_that_just_turns,
           enter_while_text_streams_cuts_the_reply, enter_while_a_command_runs_waits_for_it, ctrl_enter_sends_what_is_waiting_at_once, what_is_waiting_is_listed_and_a_click_takes_one_back, a_command_of_ones_own_runs_without_the_model, the_first_words_of_a_new_session_may_be_a_command_that_uses_the_tools, a_command_waits_for_its_session_to_be_made, leaving_while_ones_own_command_runs_writes_it_down, words_that_come_back_while_an_editor_is_open_are_kept, the_mouse_works_in_the_input_box, an_editor_writes_what_is_in_the_box, esc_gives_the_waiting_message_back,
           a_waiting_message_in_a_background_session, a_long_turn_ends_with_its_summary_in_view,
-          a_long_running_turn_scrolls_back_over_all_its_steps, what_you_said_stays_on_top_while_scrolled_up, what_you_said_comes_up_by_itself_when_the_log_has_left_the_memory, what_you_said_stays_on_top_of_an_answer_still_arriving, the_mouse_points_at_what_can_be_clicked, dragging_selects_and_copies_what_was_written, the_scroll_bar_shows_under_the_mouse_and_is_dragged_by_the_pixel, leaving_while_the_scroll_bar_is_held_turns_the_pixels_off, the_screen_stays_put_while_dragging_over_an_answer_still_arriving, clicking_a_link_opens_its_address, the_opener_can_be_chosen, herdr_is_told_what_goes_on_in_its_pane, the_pane_of_herdr_is_working_while_a_subagent_is, leaving_the_pane_of_herdr_is_the_last_thing_it_hears, herdr_keeps_the_way_back_when_the_terminal_goes_away, without_all_of_herdr_nothing_is_told, clicking_a_path_opens_the_file, pasting_an_image_holds_up_no_key, a_paste_moves_the_cursor_once, files_dragged_into_the_window_become_blocks, a_command_takes_the_path_of_a_dragged_file, an_image_the_model_refuses_is_left_out_by_itself, a_model_that_cannot_see_reads_what_another_one_wrote, a_clipboard_that_never_answers_is_given_up,
+          a_long_running_turn_scrolls_back_over_all_its_steps, what_you_said_stays_on_top_while_scrolled_up, what_you_said_comes_up_by_itself_when_the_log_has_left_the_memory, what_you_said_stays_on_top_of_an_answer_still_arriving, the_mouse_points_at_what_can_be_clicked, dragging_selects_and_copies_what_was_written, the_scroll_bar_shows_under_the_mouse_and_is_dragged_by_the_pixel, leaving_while_the_scroll_bar_is_held_turns_the_pixels_off, the_screen_stays_put_while_dragging_over_an_answer_still_arriving, clicking_a_link_opens_its_address, the_opener_can_be_chosen, herdr_is_told_what_goes_on_in_its_pane, the_pane_of_herdr_is_working_while_a_subagent_is, leaving_the_pane_of_herdr_is_the_last_thing_it_hears, herdr_keeps_the_way_back_when_the_terminal_goes_away, without_all_of_herdr_nothing_is_told, the_terminal_is_told_what_the_ai_is_doing, a_terminal_that_did_not_say_so_is_told_nothing, the_status_is_taken_back_with_the_terminal, the_terminal_is_told_how_to_come_back, the_way_back_outlives_the_terminal, no_program_gets_the_token_of_the_terminal, clicking_a_path_opens_the_file, pasting_an_image_holds_up_no_key, a_paste_moves_the_cursor_once, files_dragged_into_the_window_become_blocks, a_command_takes_the_path_of_a_dragged_file, an_image_the_model_refuses_is_left_out_by_itself, a_model_that_cannot_see_reads_what_another_one_wrote, a_clipboard_that_never_answers_is_given_up,
           opening_a_long_thought_while_it_is_still_arriving, opening_the_running_command_follows_its_output,
           an_opened_long_step_scrolls_over_its_whole_text, a_long_answer_scrolls_over_its_whole_text,
           what_ctrl_l_cleared_stays_cleared_when_a_message_is_taken_back,

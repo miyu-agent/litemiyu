@@ -2,7 +2,7 @@
 // 见 mi 的 main.rs
 #![feature(stmt_expr_attributes)]
 #![feature(macro_attr)]
-use yujian::front::{base, core};
+use yujian::front::{base, core, net};
 #[allow(dead_code)]
 #[macro_use]
 #[path = "../head/mod.rs"]

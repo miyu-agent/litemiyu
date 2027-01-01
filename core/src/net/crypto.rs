@@ -79,6 +79,7 @@ impl KeyProvider for NoKeys {
 // ---- 摘要 ----
 
 #[cold]
+#[inline(never)] // `tools/apart.py` 照名字找它
 pub fn digest(data: &[u8]) -> [u8; 32] {
     Sha256::digest(data).into()
 }

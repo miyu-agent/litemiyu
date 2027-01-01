@@ -378,7 +378,7 @@ impl Screen {
         }
     }
 
-    fn put(&mut self, bytes: &[u8]) {
+    pub fn put(&mut self, bytes: &[u8]) {
         for part in bytes.chunks(OUT) {
             self.room(part.len());
             self.out.extend_from_slice(part);

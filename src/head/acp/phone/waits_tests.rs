@@ -586,9 +586,14 @@ fn what_cannot_be_said_now_is_refused() {
     // 配置里的密钥刚刚没有了：正在进行的不停，照 `session/prompt` 那样说少了什么。
     let at = e.dir.join("home/config/config.toml");
     let was = std::fs::read_to_string(&at).unwrap();
-    std::fs::write(&at, was.replace("chat = \"p/m\"", "")).unwrap();
+    // 写好了整个换上，和配置程序一样：程序答完还要再读一遍，正好读到写了一半的，后面就发不出去。
+    let put = |text: &str| {
+        std::fs::write(at.with_extension("new"), text).unwrap();
+        std::fs::rename(at.with_extension("new"), &at).unwrap();
+    };
+    put(&was.replace("chat = \"p/m\"", ""));
     let told = e.put_in(&id, "话", "");
-    std::fs::write(&at, was).unwrap();
+    put(&was);
     assert!(told.contains("未设置") || told == WAITS, "{told}");
     e.free();
     let all = main_ones(e.through(&format!("\"id\":{n},")));

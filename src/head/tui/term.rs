@@ -94,17 +94,24 @@ const MUTE: usize = 2;
 /// 现在是哪一种。
 static HOW: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 
-/// 问终端的：kitty 键盘协议现在开着哪些标记（先开后问，答的 `CSI ? 标记 u` 是开没开成），它自己的 1 到 6 号颜色、字色、底色；最后问它是哪一种终端，差不多
-/// 每一种都答，答到这一句就是一轮答完了。
-/// [`PALETTE`] 那几个字节是问 1 到 6 号的。
+/// 问终端的：认不认得 OSC 7501（见 `app/tell.rs`，[`STATE`] 个字节）；kitty 键盘协议现在开着哪些标记（先开后问，答的 `CSI ? 标记 u` 是开没开成），
+/// 它自己的 1 到 6 号颜色（[`PALETTE`] 那几个字节）、字色、底色；最后问它是哪一种终端，差不多每一种都答，答到这一句就是一轮答完了。
 const ASK: &str = apart!(
     "boot.again",
-    "\x1b[?u\x1b]4;1;?\x1b\\\x1b]4;2;?\x1b\\\x1b]4;3;?\x1b\\\x1b]4;4;?\x1b\\\x1b]4;5;?\x1b\\\x1b]4;6;?\x1b\\\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c"
+    "\x1b]7501;?\x1b\\\x1b[?u\x1b]4;1;?\x1b\\\x1b]4;2;?\x1b\\\x1b]4;3;?\x1b\\\x1b]4;4;?\x1b\\\x1b]4;5;?\x1b\\\x1b]4;6;?\x1b\\\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c"
 );
-const PALETTE: core::ops::Range<usize> = 4..4 + 6 * 9;
+const STATE: usize = 10;
+const PALETTE: core::ops::Range<usize> = STATE + 4..STATE + 4 + 6 * 9;
+/// AI 的状态已经走别的路报了：不问终端认不认得，也就不会再报一遍。
+static ELSEWHERE: AtomicU32 = AtomicU32::new(0);
 /// 问了、终端还没有答完的有几轮；最近一次是什么时候问的（毫秒，只留低 32 位）。
 static OWED: AtomicU32 = AtomicU32::new(0);
 static ASKED: AtomicU32 = AtomicU32::new(0);
+/// 终端认得 OSC 7501 的哪几种状态，一种一位：空闲、工作中、做完了、出错了；不认得这个协议的是 0。[`FRESH`] 是这一轮里答过了。
+static KNOWS: AtomicU32 = AtomicU32::new(0);
+const FRESH: u32 = 1 << 4;
+/// 撤掉报过的状态。
+pub const CLEAR: &[u8] = b"\x1b]7501;state=clear\x1b\\";
 
 /// 问终端一遍，见 [`ASK`]；回答由 [`Decoder`] 认出来，交给 `theme.rs`。
 #[boot]
@@ -113,7 +120,7 @@ pub fn ask() {
     store(&ASKED, fmt::mono_ms() as u32);
     theme::listen();
     let (whole, ask) = (theme::mux(&theme::var).1, ASK.as_bytes());
-    write_all(&ask[..if whole { ask.len() } else { PALETTE.start }]);
+    write_all(&ask[load(&ELSEWHERE) as usize..if whole { ask.len() } else { PALETTE.start }]);
     if !whole {
         write_all(&ask[PALETTE.end..]);
     }
@@ -123,6 +130,33 @@ pub fn ask() {
 #[boot]
 pub fn owed() -> u32 {
     load(&OWED)
+}
+
+/// 见 [`ELSEWHERE`]；在头一次问以前叫。
+#[cold]
+pub fn told_elsewhere() {
+    store(&ELSEWHERE, STATE as u32);
+}
+
+/// 见 [`KNOWS`]。
+pub fn knows() -> u32 {
+    load(&KNOWS)
+}
+
+/// OSC 7501 的回答里，`?` 后面的一段写着认得哪几种；没有写的就是五种都认得（规范「Feature detection」）。等人的那一种我们不报，不记。
+#[cold]
+#[inline(never)]
+fn states(said: &[u8]) -> u32 {
+    let Some(list) = said.split(#[cold] |b| *b == b':').find_map(#[cold] |p| p.strip_prefix(b"states=")) else { return 0b1111 };
+    list.split(#[cold] |b| *b == b',').fold(0, #[cold] |all, s| {
+        all | match s {
+            b"idle" => 1,
+            b"working" => 2,
+            b"done" => 4,
+            b"error" => 8,
+            _ => 0,
+        }
+    })
 }
 
 /// 终端可能换了配色：再问一遍。答完以后 `App::recolour` 会放掉起来时的那一段。上一轮还没有答完的不问；问了 `tui.color_recheck_s` 还没有答完的，当它不会答了。交回现在的时刻。
@@ -159,6 +193,9 @@ fn hear_out() {
     store(&OWED, owed.saturating_sub(closed(&got) as u32));
 }
 
+/// OSC 7501 的回答的开头。
+const STATUS: &[u8] = b"7501;?";
+
 /// 里面有几句最后那一句的回答：`CSI ? 62 ; 22 c`。
 #[cold]
 fn closed(got: &[u8]) -> usize {
@@ -177,6 +214,9 @@ fn told(rest: &[u8]) -> Option<usize> {
         [7, ..] => 1,
         [0x1b, b'\\', ..] => 2,
         _ if rest[1] != b']' || load(&OWED) == 0 => return Some(0),
+        // OSC 7501 的回答列着几种状态，比颜色的长。
+        _ if n < 512 && matches!(all[n..], [] | [0x1b]) && (all.starts_with(STATUS) || STATUS.starts_with(all)) && n > 0 => return None,
+        _ if all.starts_with(&STATUS[..4]) => return Some(2 + n),
         // 头上有几个字节像颜色的回答。问的几种都是 1、4 打头，一句至多三十来个字节。
         _ => {
             let like = all.iter().position(|c| !(c.is_ascii_hexdigit() || b";:/#rg".contains(c))).unwrap_or(all.len());
@@ -188,7 +228,10 @@ fn told(rest: &[u8]) -> Option<usize> {
         }
     };
     if rest[1] == b']' {
-        theme::hear(&all[..n]);
+        match all[..n].strip_prefix(STATUS) {
+            Some(said) => store(&KNOWS, FRESH | states(said)),
+            None => theme::hear(&all[..n]),
+        }
     }
     Some(2 + n + end)
 }
@@ -198,6 +241,11 @@ fn told(rest: &[u8]) -> Option<usize> {
 #[inline(never)]
 fn over() {
     store(&OWED, load(&OWED).saturating_sub(1));
+    // 这一轮里没有答的，是换了一个不认得的终端（重新接上的 `ssh`、套着的终端）。
+    let knows = load(&KNOWS);
+    if knows > 0 {
+        store(&KNOWS, if knows & FRESH > 0 { knows ^ FRESH } else { 0 });
+    }
     theme::heard();
 }
 
@@ -476,6 +524,9 @@ fn restore() {
         unsafe {
             let leave = bye(HOW.load(Relaxed));
             libc::write(1, leave.as_ptr().cast(), leave.len());
+            if KNOWS.load(Relaxed) > 0 {
+                libc::write(1, CLEAR.as_ptr().cast(), CLEAR.len());
+            }
             libc::tcsetattr(0, libc::TCSANOW, (&raw const SAVED).cast());
         }
     }
@@ -1278,14 +1329,15 @@ mod tests {
     fn what_the_terminal_answers_is_never_taken_for_typing() {
         let _back = opt::Back;
         let mut rest = ASK.split("\x1b\\").map(|s| s.replace('?', "rgb:1212/3434/5656"));
-        let said: String = rest.by_ref().take(8).map(|s| s.replace("\x1b[rgb:1212/3434/5656u", "\x1b[?1u") + "\x1b\\").collect::<String>() + "\x1b[?62;22;52c";
-        assert!(said.starts_with("\x1b[?1u\x1b]4;1;rgb:") && rest.eq(["\x1b[c"]), "{said:?}");
+        let said: String = rest.by_ref().take(9).map(|s| s.replace("7501;rgb:1212/3434/5656", "7501;?:states=idle,working,blocked,new,error:kinds=permission,question,auth:more=1")).map(|s| s.replace("\x1b[rgb:1212/3434/5656u", "\x1b[?1u") + "\x1b\\").collect::<String>() + "\x1b[?62;22;52c";
+        assert!(said.starts_with("\x1b]7501;?:states=") && said.contains("\x1b\\\x1b[?1u\x1b]4;1;rgb:") && rest.eq(["\x1b[c"]), "{said:?}");
         for said in [said.clone(), said.replace("\x1b\\", "\x07")] {
             for at in 0..=said.len() {
                 store(&OWED, 1);
                 let typed = [b"\xe5\xad\x97".as_slice(), &said.as_bytes()[..at]].concat();
                 assert_eq!(keys(&[&typed, &said.as_bytes()[at..], "😀".as_bytes()]), [Input::Key(Key::Char('字'), 0), Input::Key(Key::Char('😀'), 0)], "断在第 {at} 个");
                 assert!(theme::answered() && load(&OWED) == 0);
+                assert_eq!(load(&KNOWS), 0b1011, "断在第 {at} 个");
                 assert_eq!(theme::change(false), (2, at == 0 && said.contains('\\')));
             }
         }
@@ -1319,7 +1371,33 @@ mod tests {
     /// 问的几句从整句的边界切开。
     #[test]
     fn the_palette_can_be_left_out_of_the_question() {
-        assert_eq!([ASK[..PALETTE.start].to_owned(), ASK[PALETTE.end..].to_owned()].concat(), "\x1b[?u\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c");
+        assert_eq!([ASK[..PALETTE.start].to_owned(), ASK[PALETTE.end..].to_owned()].concat(), "\x1b]7501;?\x1b\\\x1b[?u\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b[c");
+        assert!(ASK[STATE..].starts_with("\x1b[?u\x1b]4;1;?"));
+    }
+
+    /// 认不认得 OSC 7501 照最近一轮的回答；没有答的是不认得。
+    #[test]
+    fn the_terminal_says_which_states_it_knows() {
+        let _back = opt::Back;
+        store(&KNOWS, 0);
+        for (said, want) in [
+            ("", 0),
+            ("\x1b]7501;?\x1b\\", 0b1111),
+            ("\x1b]7501;?:kinds=auth\x07", 0b1111),
+            ("\x1b]7501;?:states=working,idle\x1b\\", 0b0011),
+            ("\x1b]7501;?:states=\x07", 0),
+            ("\x1b]7501;?:xstates=idle:states=done\x07", 0b0100),
+            ("", 0),
+        ] {
+            store(&OWED, 1);
+            assert_eq!(keys(&[said.as_bytes(), b"\x1b[?62c", "字".as_bytes()]), [Input::Key(Key::Char('字'), 0)], "{said:?}");
+            assert_eq!(load(&KNOWS), want, "{said:?}");
+        }
+        // 断了一半就来了别的：那一半不要，别的照常；没有在问的时候是人打的。
+        for (owed, parts, want) in [(1, ["\x1b]7501;?:sta", "\x1b[A"], vec![Input::Key(Key::Up, 0)]), (1, ["\x1b]7501", "\x1b[A"], vec![Input::Key(Key::Up, 0)]), (0, ["\x1b]", "7"], vec![Input::Key(Key::Char(']'), ALT), Input::Key(Key::Char('7'), 0)])] {
+            store(&OWED, owed);
+            assert_eq!(keys(&parts.map(str::as_bytes)), want, "{parts:?}");
+        }
     }
 
     /// 断在一半的、没有用处的序列，不在输入框里多出字，也不吃掉后面人打的字。

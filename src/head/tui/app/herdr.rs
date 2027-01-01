@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use super::tell::resumable;
 use super::{App, fmt};
 use crate::base::{ev, sys};
 
@@ -24,7 +25,7 @@ pub(super) struct Herdr {
 /// 人打的是哪个名字。herdr 要能在 `PATH` 里找到它，找到的要就是这个程序（`mi` 太短，别的程序也叫这个），而且只收这几种字的：有别的字的，它连状态一起拒绝（0.9.5 上试过）。
 #[cold]
 #[inline(never)]
-fn typed() -> Option<String> {
+pub(super) fn typed() -> Option<String> {
     let first = std::env::args_os().next()?;
     let plain = #[cold] |n: &&str| n.bytes().all(#[cold] |b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
     let name = Path::new(&first).file_name()?.to_str().filter(plain)?;
@@ -102,12 +103,8 @@ impl App {
         if ev::stopping() == 0 && h.child.as_mut().is_some_and(#[cold] |c| c.try_wait().is_none()) {
             return;
         }
-        let on = self.core.boss(self.view.sid);
-        let kept = self.core.resumable(on);
-        // 头一句在等读记忆的，读好了有了会话再报：现在报一次没有会话的，恢复命令就要等它的命令跑完。
-        if kept.is_none() && self.core.opening(on) {
-            return;
+        if let Some(kept) = resumable(&self.core, self.view.sid) {
+            h.tell(self.core.active(), kept);
         }
-        h.tell(self.core.active(), kept.map_or_else(String::new, #[cold] |k| k.0));
     }
 }

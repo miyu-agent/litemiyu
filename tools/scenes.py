@@ -45,17 +45,17 @@ def main(exe, *args):
     with tempfile.TemporaryDirectory(prefix="s.", dir=os.environ.get("MI_AGENT_TEST_TMP")) as top:
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             for name, (how, said) in zip(names, pool.map(lambda n: scene(exe, top, n), names)):
-                if how == "FAIL": late.append(name)
+                if how == "FAIL": late.append((name, said))
                 else: count[how] += 1
                 if how == "skip": print(re.search(rf"(?m)^skip {name}.*", said)[0], flush=True)
-        for name in late:
+        for name, first in late:
             how, said = scene(exe, top, name)
             if how == "FAIL":
                 red.append(name)
                 print(f"FAIL {name}\n{said[-6000:]}", flush=True)
             else:
                 count[how] += 1
-                print(f"第二次才过：{name}", flush=True)
+                print(f"第二次才过：{name}", *re.findall(r"(?m)^FAIL .*: (.*)", first)[:1] or [first[-300:]], sep="\n  头一次：", flush=True)
     print(f"伪终端：{len(names)} 个场景，过 {count['ok']} 个，跳过 {count['skip']} 个，红 {len(red)} 个，{time.time() - start:.0f} 秒")
     sys.exit(bool(red))
 
