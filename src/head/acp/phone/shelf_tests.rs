@@ -128,6 +128,8 @@ fn tools_that_come_with_the_app_are_listed_switched_and_run() {
     let dir = test_dir("shelf-tools");
     settle_in(&dir, &fake.url(), HEAD);
     app(&dir);
+    // 自己有 `.git`：测试的目录在源码里面，源码是克隆来的时候，往上找到的不该是源码的那个。
+    std::fs::create_dir_all(dir.join("work/.git")).unwrap();
     // 没有给目录。
     let mut e = Editor::again(&dir);
     assert_eq!(at(&e.shelf("tools/list", "{}"), &["result"]), "{\"tools\":[]}");

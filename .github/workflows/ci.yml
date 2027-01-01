@@ -148,6 +148,8 @@ jobs:
         run: tools/ci-setup.sh aarch64-unknown-linux-musl
       - name: 编 aarch64 的程序和单元测试
         run: |
+          # reach.py 要用里面的 llvm-objdump。
+          rustup component add llvm-tools
           tools/other-cpu.sh build aarch64-unknown-linux-musl "$HOME/arm"
           # 上传会丢掉执行位，先打成一个包。
           tar -czf arm.tar.gz -C "$HOME" arm

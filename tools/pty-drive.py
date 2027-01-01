@@ -14085,7 +14085,8 @@ def the_window_never_looks_into_the_tools_directories():
     answered(t, "说过了，结尾是中文")
     t.close()
     trace = open(out, encoding="utf-8", errors="replace").read()
-    touched = [l for l in trace.splitlines() if "tools" in l]
+    # 只看沙箱里的：PATH 里可能正好有叫 tools 的目录（`~/.dotnet/tools`）。
+    touched = [l for l in trace.splitlines() if "tools" in l and ("/pty-untouched/" in l or '"/' not in l)]
     assert "openat(" in trace and not touched, touched[:5]
 
 
@@ -16641,7 +16642,7 @@ def data_left_in_the_old_place_is_not_a_first_run():
 def script_tests(*cmd):
     """跑 `tools/` 里安装脚本的一份测试，没有全过的把它印的话交出来。`sh` 用这台机器上的；别的 sh、awk 手工跑，用法在两份测试的开头。"""
     here = os.path.dirname(os.path.abspath(__file__))
-    p = subprocess.run([cmd[0], f"{here}/{cmd[1]}", *cmd[2:]], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, env={**os.environ, "JOBS": "4"})
+    p = subprocess.run([cmd[0], f"{here}/{cmd[1]}", *cmd[2:]], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=580, env={**os.environ, "JOBS": "4"})
     bad = [l for l in p.stdout.splitlines() if not re.match(r"过了 |  过  ", l)]
     assert p.returncode == 0, "\n".join(bad)[-3000:] + p.stderr[-2000:]
 

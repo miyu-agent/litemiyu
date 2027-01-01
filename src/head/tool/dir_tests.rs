@@ -84,6 +84,8 @@ fn the_old_directory_of_a_project_still_counts() {
 #[test]
 fn a_home_that_is_the_project_has_both() {
     let home = test_dir("tooldir-home").canonicalize().unwrap();
+    // 自己有 `.git`：测试的目录在源码里面，源码是克隆来的时候，往上找到的不该是源码的那个。
+    fs::create_dir(home.join(".git")).unwrap();
     let root = home.join(concat!(".", home!()));
     let all = dirs(&home, Some(root.join("config/tools")), "", Err(OFF));
     assert_eq!(all, [(root.join("config/tools"), "all projects"), off(), (root.join("tools"), "this project")]);
@@ -290,7 +292,7 @@ fn what_was_added_and_removed() {
     let base = test_dir("tooldir-changes").canonicalize().unwrap();
     let (work, conf) = (base.join("项目 \"甲\""), base.join("配置/tools"));
     let own = work.join(OWN);
-    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(work.join(".git")).unwrap();
     let see = |was| changes(&dirs(&work, Some(conf.clone()), "", Err(OFF)), was);
     let empty = see(None);
     assert_eq!((empty.as_str(), see(Some(&empty)).as_str()), ("", ""));

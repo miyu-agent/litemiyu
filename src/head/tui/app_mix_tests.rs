@@ -543,7 +543,8 @@ fn walk(first: u64, steps: usize, fold: u32) {
     );
     let dir = PathBuf::from(std::env::var_os("HOME").unwrap());
     let work = dir.join("work");
-    std::fs::create_dir_all(&work).unwrap();
+    // 自己有 `.git`：测试的目录在源码里面，源码是克隆来的时候，往上找到的不该是源码的那个。
+    std::fs::create_dir_all(work.join(".git")).unwrap();
     let mut set = Set { chat: "p/m", vision: "p/m", q: true, effort: "high", tier: false, preset: "", own: true };
     config(&dir, &fake.url(), set);
     let make = |dir: &Path, id: Option<&str>| {
