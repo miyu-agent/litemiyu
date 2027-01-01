@@ -17822,7 +17822,7 @@ def https_turns_share_a_connection_and_give_the_memory_back():
                             reply(said(long), said("长的说完了，结尾是中文")), reply(said("又接上了😀"))],
                   host="localhost", chunked=True, tls=c.leaf("leaf", key=key, **how), env=c.env, prep=lambda root: write_config(root, "[request]\nkeep_s = 60\n"), own=True)
         used = lambda: sum(rss for _, rss in loaded(t.pid)[".tls_text"])
-        assert used() == 0
+        assert (kb := used()) == 0, f"还没有连，TLS 的代码却载入了 {kb} kB：平常的、起来时走的函数放进了那一段"
         t.type("第一句")
         t.wait("说到一半，")
         # 同样的代码，载入多少还随这一段在文件里的起点变（量过几片的差别），所以下面少掉多少也照它算。
@@ -17850,7 +17850,7 @@ def https_turns_share_a_connection_and_give_the_memory_back():
         # 会话自己的套接字（`sock`）一直开着，不算。
         sockets = lambda: [n for n, at in SYSTEM.fds(t.pid).items() if "socket:" in at]
         until(t, lambda: len(sockets()) == 1, "连接关了", 30)
-        assert used() == 0, used()
+        assert (kb := used()) == 0, f"连接关了，TLS 的代码还占着 {kb} kB"
         t.type("第三句")
         answered(t, "又接上了😀")
         assert t.fake.conns == 2 and all(h["authorization"] == "Bearer k" for h in t.fake.heads)

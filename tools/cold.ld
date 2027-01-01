@@ -172,10 +172,13 @@ SECTIONS
     /* 有图才用得到的四样。放在后面那一组前面，那一组开头的地址才合适：九千多字节正好在两片里。 */
     *(.text.unlikely.*_6yujian4core3log*3Log4only)
     *(.text.unlikely.*_3app4head3tui5input8pictured .text.unlikely.*_3app4head3tui8timeline*4Flow7picture .text.unlikely.*_3app4head3tui8timeline5names*)
-    /* 贴的长的字：发送、写进日志、排成一块、从历史里翻回来。照用到的先后排，发一次多半只载入一片，伪终端的检查看着。 */
+    /* 贴的长的字：发送、写进日志、排成一块、从历史里翻回来。照用到的先后排，发一次多半只载入一片，伪终端的检查看着。
+       一共两片。`pieces_paste`：别的目标上前面的长短不同，从这里起要跨三片的，从下一片的开头放起（apart.py 照它写）。 */
+    pieces_paste = .;
     *(.text.unlikely.*_3app4head3tui5input5label .text.unlikely.*_3app4head3tui5input*5Input4both .text.unlikely.*_3app4head3tui5input*5Draft4part .text.unlikely.*_3app4head3tui5input*5Draft6unfold .text.unlikely.*_6yujian4core7session*3acp4Said4more .text.unlikely.*_6yujian4core7session*3acp4Said4read)
     *(.text.unlikely.*_3app4head3tui8timeline*4Flow6folded* .text.unlikely.*_3app4head3tui8timeline*4Flow4fold .text.unlikely.*_3app4head3tui8timeline5parts* .text.unlikely.*_3app4head3tui8timeline6cut_at .text.unlikely.*_3app4head3tui8timeline4part .text.unlikely.*_3app4head3tui8timeline*5Chips3row)
     *(.text.unlikely.*_3app4head3tui5input7unusual .text.unlikely.*_3app4head3tui5input7unsaved* .text.unlikely.*_6yujian4base4json*3Raw4each)
+    pieces_paste_end = .;
     /* 看过图以后，每发一次请求都走到：和上面的 `each` 连着，占一两片，散着放是六片。 */
     *(.text.unlikely.*_6yujian4core4body*4Plan5shown .text.unlikely.*_6yujian4core4body*4Plan4tell .text.unlikely.*_6yujian4core3api3enc*3Enc4seen .text.unlikely.*_6yujian4core7session*4Core4took .text.unlikely.*_6yujian4core4body*4Plan6images* .text.unlikely.*_6yujian4core4pics4word .text.unlikely.*_6yujian4core4pics3dir .text.unlikely.*_6yujian4core4body*3Api4part .text.unlikely.*_6yujian4core4body8pictured .text.unlikely.*_6yujian4core4body*4Plan8pictures* .text.unlikely.*_6yujian4core4body*6Insert7picture*)
     /* 看图、贴图：读剪贴板，存一份，放进框里、请求。 */
@@ -184,12 +187,14 @@ SECTIONS
     *(.text._RNvMs*_NtCs*_5alloc7raw_vecINt*_3app4head4clip4ClipE* .text._RINvMNtCs*_4core6resultINt*4view5image0E*)
     *(.text.unlikely.*_6yujian4core4pics* .text.unlikely.*_6yujian4core7session*4Core7picture .text.unlikely.*_6yujian4core7session*4Core8pictured .text.unlikely.*_6yujian4core4body*4Plan6images* .text.unlikely.*_6yujian4core4body*4Plan6pasted* .text.unlikely.*_6yujian4core4body*4Plan8pictures* .text.unlikely.*_6yujian4core4body*4Plan5shown* .text.unlikely.*_6yujian4core4body8pictured .text.unlikely.*_6yujian4core4body*6Insert* .text.unlikely.*_6yujian4core4body*3Api4part .text.unlikely.*_6yujian4core5tools4view5image .text.unlikely.*_6yujian4core3log*3Log4data)
     *(.text._RNvMsn_NtNtCs*_5alloc3rcs3arcINtB5_3ArcINt*_6yujian4core5tools5ImageEE9drop_slow* .text._RINvNtCs*_4core3ptr9drop_glueNCNvNtNtCs*_6yujian4core4pics4keep0E*)
-    /* `!` 的命令、外部编辑器才用得到的。 */
+    /* `!` 的命令、外部编辑器才用得到的。末一样在 aarch64 上写太长的输出时也走到，所以别的目标上，从这里到那一组的末尾放进一片。 */
+    pieces_spill = .;
     *(.text._RNvXs0_NtNtCs*_3std3ffi6os_strNtB5_8OsStringINtNtCs*_4core7convert4FromReE4fromB9_ .text._RNvMNtCs*_5alloc5sliceSh6to_vecCs*_[63][ya]*)
     near1_end = .;
     /* 命令的输出太长、写进文件：常有（十条命令里一条多），挨着放。列目录的在上面那一组里。加起来 5 kB，整个落在一片里：前面长了要再看一遍。 */
     *(.text.unlikely.*_6yujian4core4jobs6create* .text.unlikely.*_6yujian4core5tools5shellNtB*_7Capture5spill* .text.unlikely.*_6yujian4core5tools5shellNtB*_7Capture5place* .text.unlikely.*_6yujian4core5tools5shellNtB*_7Capture6settle* .text.unlikely.*_6yujian4core4jobs4trim* .text.unlikely.*_6yujian4core4jobs4path .text.unlikely.*_6yujian4base4diskNtB*_3Out4size .text.unlikely.*_6yujian4base4disk4task .text.unlikely.*_6yujian4core7session4heed .text.unlikely.*_6yujian4core7sessionNtB*_4Core5filed* .text.unlikely.*_6yujian4core7sessionNtB*_4Core11seldom_done*
       .text.readdir .text.closedir .text._RNvMsn_NtNtCs*_5alloc3rcs3arcINtB5_3ArcNtNtNtNtCs*_3std3sys2fs4unix12InnerReadDirE9drop_slow* .text._RNvMNtCs*_4core5sliceSm8containsCs*_[63][ya]* .text._RNvMsH_NtCs*_5alloc3vecINtB5_3VecmE4pushCs*_[63][ya]* .text._RINvNtCs*_4core3ptr9drop_glueNCNvNtNtCs*_6yujian4core4jobs4trim*)
+    pieces_spill_end = .;
     /* 打断一条命令，删掉一块贴的字：输出太长时用不到，放在它们后面，那一组才有余地落在一片里。 */
     *(.text.unlikely.*_6yujian4core7sessionNtB*_4Core5quell* .text.unlikely.*_3app4head3tui8timeline10at_of_line)
     /* 请默认多模态模型看图、等着的话、外部编辑器的几样析构，也是为了让出上面的地方。 */

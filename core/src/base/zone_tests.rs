@@ -181,6 +181,8 @@ fn every_zone_of_the_system_agrees_with_the_library() {
             leap += 1;
             continue;
         };
+        // 总共只切换过一次的（罗瑟拉站，1976 年 12 月起才有人）：musl 1.2.6 连那以前的也照末尾那一行算，所以从那一刻起比。glibc 和这里算的一样。
+        let from = if cfg!(target_env = "musl") && z.times == 1 { from.max(z.time(0)) } else { from };
         // SAFETY: 这一份只跑这一个测试，没有别的线程看环境变量。
         unsafe {
             std::env::set_var("TZ", &tz);

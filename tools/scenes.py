@@ -8,8 +8,9 @@ DRIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pty-drive.py")
 
 
 def every():
-    text = open(DRIVE, encoding="utf-8").read()
-    return re.findall(r"\w+", text[text.index("\nSCENES = [") + 11:].split("]", 1)[0])
+    """那里列着的场景；缩进去的那几行（`SCENES += […]`）是只有 macOS 上有的。"""
+    lists = re.findall(r"^( *)SCENES \+?= \[(.*?)\]", open(DRIVE, encoding="utf-8").read(), re.M | re.S)
+    return [name for inside, names in lists if not inside or sys.platform == "darwin" for name in re.findall(r"\w+", names)]
 
 
 def scene(exe, top, name):

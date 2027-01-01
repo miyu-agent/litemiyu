@@ -87,7 +87,8 @@ fn said(app: &mut App) -> Vec<String> {
 #[test]
 fn the_side_bar_is_there_when_the_window_is_wide_and_something_was_said() {
     let _back = opt::Back;
-    let (mut app, _fake) = after_a_turn("app-side");
+    // 名字长：源码放在多短的路径里，工作区的路径都要折行。
+    let (mut app, _fake) = after_a_turn("app-side-with-a-long-name");
     app.view.usage = footer::Usage { used: 52_000, input: 300_000, output: 12_000, cache: 246_000, breaks: 1 };
     app.view.cost.add(&Cost { n: 420_000_000_000, unit: [0; 3] });
     let short = app.core.id(app.view.sid)[28..].to_owned();

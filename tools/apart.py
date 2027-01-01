@@ -30,7 +30,8 @@ for line in open(mapfile):
             lld[m[3]], out = addr, m[3] if addr else ".debug"     # 不载入的，地址从 0 起
         else:
             parts.append((addr, size, m[4] or m[5] + ";", out))
-parts = sorted(p for p in parts if p[0] and (p[1] or "=" in p[2]) and not p[3].startswith(".debug"))     # 调试用的不载入，地址从 0 起
+# 调试用的不载入，地址从 0 起；全是零的线程变量不占地方，写着的地址和排在它后面的别的小节（起来时要叫的函数的表）是重的。
+parts = sorted(p for p in parts if p[0] and (p[1] or "=" in p[2]) and not p[3].startswith((".debug", ".tbss")))
 starts = [p[0] for p in parts]
 
 
@@ -124,6 +125,9 @@ if not gate and sum("_6rustls" in p[2] for p in parts) > 20:
 marked = re.compile(r"\.text\.(unlikely\.\S*_(6yujian\d|3app\d|10app_config\d|7app_mcp3mcp5(login|oauth|renew))|boot\.)")
 if left := [p[2] for p in parts if p[3] == ".text" and marked.match(p[2])]:
     sys.exit(f"apart.py：标了 #[cold]、#[boot] 的有 {len(left)} 个小节还在平常的一段里，tools/cold.ld 里收它们的式样没有写对，例如：\n  " + "\n  ".join(left[:5]))
+# 起来、退出时要叫的都写在这几张表里，一格都看不出指着哪里的，就是表认错了：那样它叫的函数会当成只有 TLS 用的放走，每个进程起来时都载入 64 kB。
+if lost := [parts[i][2] for i in every if parts[i][3] in (".preinit_array", ".init_array", ".fini_array") and not uses[i]]:
+    sys.exit(f"apart.py：起来、退出时要叫哪些函数，{'、'.join(lost)} 里看不出来。请看上面读清单、算 to 的几行。")
 seen = reach([entry, *(i for i in every if parts[i][3].startswith((".init", ".fini")))], set(gate))
 tls = {i for i in every if gate and parts[i][1] and (i not in seen or i in gate)}
 # 不经过少用的代码就走不到的。TLS 也用得到的除外：说一句话就会带进来一片。脚本照名字收，所以同名的有一份平常也用，就都不挪。
@@ -192,14 +196,20 @@ PIECE = 8192
 pad = lambda section: [f"  .after_{section} : {{ BYTE(0) }}"] * bool(lld)
 
 
-def line(name):
+def line(name, names):
     """脚本里的一行。cold.ld 里记位置的有两样成对的，数字是多少字节：`room_N`、`room_end` 中间的不到 N 也占这么多；`one_piece_N`、`one_piece_end` 中间的
     要在一片里（`split.rs` 的 `PIECE`，从这一段的开头数），跨着两片就从下一片的开头放起。先后是照 x86-64 的 Linux 仔细排的，别的目标上函数、表的长短不同，
-    不留空位，超过了也不停：至多多载入一片。"""
+    不留空位，超过了也不停：至多多载入一片。`pieces_x`、`pieces_x_end` 只管别的目标：中间的从这里起要多跨一片的，从下一片的开头放起。"""
     if "=" not in name:
         return f"    *({name})"
     if m := re.match(r"one_piece_(\d+) ", name):
         return f"    . = . + (. % {PIECE} + {m[1]} > {PIECE} ? {PIECE} - . % {PIECE} : 0);\n    {name}"
+    if lld and (m := re.match(r"(pieces_\w+)(?<!_end) ", name)):
+        # 多长要照放进去的算：跟着函数挪进来的字和表，第一遍链接时不在这里。
+        row = list(names)
+        inside = {*row[row.index(name):row.index(f"{m[1]}_end = .;")]}
+        size = sum(-(-p[1] // 16) * 16 for p in parts if p[2] in inside)
+        return f"    . = . + (. % {PIECE} + {size} > {max(-(-size // PIECE), 1) * PIECE} ? {PIECE} - . % {PIECE} : 0);\n    {name}"
     if not lld and (m := re.match(r"(room|one_piece)_end ", name)):
         start, first, size = next((p[0], *re.match(rf"({m[1]}_(\d+)) = ", p[2]).groups()) for p in parts if re.match(rf"{m[1]}_\d", p[2]))
         if m[1] == "room":
@@ -220,7 +230,7 @@ def put(after, **sections):
     for section, names in sections.items():
         if all("=" in n for n in names):
             sys.exit(f"apart.py：.{section} 是空的，链接的清单没有读对。")
-        print(skip if section == "tls_text" else whole, f"  .{section} : {f'ALIGN({PAGE}) ' * (bool(lld) and section != 'tls_text')}{{", *map(line, names), "  }", *pad(section), skip, sep="\n")
+        print(skip if section == "tls_text" else whole, f"  .{section} : {f'ALIGN({PAGE}) ' * (bool(lld) and section != 'tls_text')}{{", *(line(n, names) for n in names), "  }", *pad(section), skip, sep="\n")
     print(f"}}\nINSERT AFTER {after};")
 
 

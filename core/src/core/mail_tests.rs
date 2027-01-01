@@ -200,6 +200,8 @@ fn a_file_in_a_tools_directory_is_a_command() {
     };
     let fake = runner();
     let mut r = rig("m-tools", &fake, false);
+    // 自己有 `.git`：测试的目录在源码里面，源码是克隆来的时候，往上找到的不该是源码的那个。
+    std::fs::create_dir(r.dir.join("work/.git")).unwrap();
     let s = r.chat("你好😀");
     let (here, all) = (r.dir.join("work/.testhost/tools"), r.dir.join("config/tools"));
     // 自己有 `.git`：测试的目录在源码里面，源码是克隆来的时候，往上找到的不该是源码的那个。

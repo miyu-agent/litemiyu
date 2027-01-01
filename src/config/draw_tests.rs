@@ -1085,9 +1085,9 @@ fn many_skills_are_walked_through_line_by_line() {
         a = press(a, "j");
         let rows = a.frame().0;
         has(&rows, "┃ 写技能");
-        // 走到底了，下面不能用的几个尽量露出来：放不下的，它停在最上面。
+        // 走到底了，下面不能用的几个尽量露出来：末一个还放不下的，它停在最上面。矮的放不放得下，看路径折成几行。
         let y = find(&rows, "┃ 写技能").0;
-        assert!(h == 40 && joined(&rows).contains("坏4") || y < 4, "{y}\n{}", all_of(&rows));
+        assert!(joined(&rows).contains("坏4") || h < 40 && y < 4, "{w}×{h} {y}\n{}", all_of(&rows));
     }
 }
 
