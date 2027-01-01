@@ -33,4 +33,4 @@ Other ways to install mi, and the documentation, are in the [repository](https:/
 
 ## License
 
-AGPL-3.0-or-later. The core library is licensed under MPL-2.0. Both texts and the licenses of the bundled third-party code are inside the platform package.
+AGPL-3.0-or-later, including the core library. The full text and the licenses of the bundled third-party code are inside the platform package.

@@ -107,7 +107,7 @@ Intel 芯片的 Mac 和 MIPS64 处理器的龙芯（3A4000 以及更早的型号
 
 ## 许可证
 
-程序使用 AGPL-3.0-or-later，见 [`LICENSE`](LICENSE)。`core/` 里的核心库 `yujian` 使用 MPL-2.0，见 [`core/LICENSE`](core/LICENSE)。
+程序和 `core/` 里的核心库 `yujian` 都使用 AGPL-3.0-or-later，见 [`LICENSE`](LICENSE) 和 [`core/LICENSE`](core/LICENSE)。
 
 程序里静态链接的第三方库和它们各自的许可证见 [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt)。
 

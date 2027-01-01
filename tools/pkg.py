@@ -112,7 +112,7 @@ def layout(kind, v, when, files):
     if kind != "deb":
         return to | {f"usr/share/licenses/{PACMAN if kind == 'pacman' else NAME}/{p}": files[p] for p in LICENSES}
     doc = f"usr/share/doc/{NAME}/"
-    terms = (f"{TITLE}\nUpstream: {URL}\nLicense: {said('license')}\n\nIts core, the yujian library, is licensed under MPL-2.0, see /{doc}core/LICENSE.\n"
+    terms = (f"{TITLE}\nUpstream: {URL}\nLicense: {said('license')}\n\nIts core, the yujian library, is under the same license, see /{doc}core/LICENSE.\n"
              f"The third-party code in the programs and its licenses are listed in /{doc}THIRD-PARTY-LICENSES.txt.\nThe full text of the license of {TITLE} follows.\n\n")
     news = (f"{NAME} ({written(v, kind)}-1) unstable; urgency=medium\n\n  * {TITLE} {v}, repackaged from the release archive.\n\n"
             f" -- {said('maintainer')}  {time.strftime('%a, %d %b %Y %H:%M:%S +0000', time.gmtime(when))}\n")

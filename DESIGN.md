@@ -375,7 +375,7 @@
 - 测试里两种都要测，照环境变量 `YUJIAN_TEST_PHONE` 分；发出去的程序不看它。
 - 在电脑上编出手机的那一份，给 rustc 加 `--cfg phone`；不写成 cargo 特性，以免打开以后混进电脑上的程序。`tools/build-min.sh` 自己设 `RUSTFLAGS`，所以用 `CARGO_ENCODED_RUSTFLAGS` 把同样的参数加上它再交进去。
 
-**核心要能放进其他程序**。`base`、`net`、`core` 是一个单独的库，放在 `core/`，包名是 `yujian`，许可证是 MPL-2.0（全文在 `core/LICENSE`）；`mi` 只是使用它的程序之一，许可证是 AGPL-3.0-or-later（全文在 `LICENSE`）。注释里写的 `base/split.rs`、`core/session.rs` 是层和文件，前面都是 `core/src/`。
+**核心要能放进其他程序**。`base`、`net`、`core` 是一个单独的库，放在 `core/`，包名是 `yujian`，`mi` 只是使用它的程序之一。两边的许可证都是 AGPL-3.0-or-later，`core/LICENSE` 和 `LICENSE` 是同一份全文：库要能单独取出来，所以自己带着一份。注释里写的 `base/split.rs`、`core/session.rs` 是层和文件，前面都是 `core/src/`。
 
 - **上面两层只能使用 `core/src/front.rs` 里列出的名字**，其他的在库的外面不可见，使用时不能编译。`head` 需要的新名字加在那里；加以前先想一想，能不能从会话发出的更新里得到。这一层标着 `#[doc(hidden)]`，不承诺稳定；给其他程序用的接口是 `core/src/agent.rs`。
 - **给其他程序用的接口只有 `core/src/agent.rs` 一个文件**（`Agent`、`Setup`、`Remote`、`Error`；宿主的工具收到的 `Call` 在 `core/src/core/tools/kit.rs`）。它只包装 `Core` 和 `Loop`，会话的逻辑都不另写；和 `mi` 不同的地方，都由交给 `Core` 的几样东西决定：`conf` 的 `Host`、`prompt` 的 `words`、预设、数据目录。`mi` 不使用它，编出来的程序里没有它的代码。

@@ -721,7 +721,7 @@ release() { # release <web 根> <版本> <好的> [平台] [带工具：记号]
     case "$2" in "$V_TORN") rm "$b/mi-config" ;; "$V_LOST") rm "$b/mi-mcp" ;; "$V_DEAD") prog "$2" 0 >"$b/mi-mcp" ;; esac
     chmod +x "$b"/mi*
     # 另有第三方许可，和核心那个库的许可（第三方许可里写的位置是 core/LICENSE）。
-    mkdir "$b/core"; echo mpl >"$b/core/LICENSE"; echo third >"$b/THIRD-PARTY-LICENSES.txt"
+    mkdir "$b/core"; echo agpl >"$b/core/LICENSE"; echo third >"$b/THIRD-PARTY-LICENSES.txt"
   fi
   echo license >"$b/LICENSE"
   if [ -n "${5:-}" ]; then tool_file "$b/tools" "$5"; fi

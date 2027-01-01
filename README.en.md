@@ -107,7 +107,7 @@ I build this project in my spare time and at my own expense. If you like it, you
 
 ## License
 
-The program is licensed under AGPL-3.0-or-later; see [`LICENSE`](LICENSE). The core library in `core/`, named `yujian`, is licensed under MPL-2.0; see [`core/LICENSE`](core/LICENSE).
+The program and the core library in `core/`, named `yujian`, are licensed under AGPL-3.0-or-later; see [`LICENSE`](LICENSE) and [`core/LICENSE`](core/LICENSE).
 
 The third-party libraries statically linked into the program, and their licenses, are listed in [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt).
 
