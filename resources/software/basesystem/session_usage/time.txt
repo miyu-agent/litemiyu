@@ -1,1 +1,0 @@
-Working time so far: {time}, excluding waits for the user.

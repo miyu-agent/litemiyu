@@ -1,19 +1,21 @@
 {
-  "name": "@miyu-agent/litemiyu-@NPM_OS@-@NPM_CPU@",
+  "name": "@miyu-agent/mi-agent-@NPM_OS@-@NPM_CPU@",
   "version": "@VERSION@",
-  "description": "The LiteMiyu program for @NPM_OS@ @NPM_CPU@. Install the litemiyu package instead of this one.",
+  "description": "The mi programs for @NPM_OS@ @NPM_CPU@. Install the mi-agent package instead of this one.",
   "license": "@LICENSE@",
-  "homepage": "https://github.com/miyu-agent/litemiyu",
+  "homepage": "https://github.com/miyu-agent/mi",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/miyu-agent/litemiyu.git"
+    "url": "git+https://github.com/miyu-agent/mi.git"
   },
   "bugs": {
-    "url": "https://github.com/miyu-agent/litemiyu/issues"
+    "url": "https://github.com/miyu-agent/mi/issues"
   },
   "files": [
-    "bin/litemiyu",
-    "THIRD-PARTY-LICENSES.txt"
+    "bin",
+    "share",
+    "THIRD-PARTY-LICENSES.txt",
+    "core/LICENSE"
   ],
   "os": [
     "@NPM_OS@"

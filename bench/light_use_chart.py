@@ -3,7 +3,7 @@
 
 用法：light_use_chart.py <输出目录> [--html-only]
 
-数据是同一个目录里的 `light-use.json`（照 `docs/zh/guide/benchmark.md` 那张表原样抄的数字）。图里有三个小图：内存（PSS
+数据是同一个目录里的 `light-use.json`（照 `docs/性能测试.md` 那张表原样抄的数字）。图里有三个小图：内存（PSS
 中位数）、CPU 占整机、安装占用。每张图有中文、英文两种文字和浅色、深色两种配色，一共四张，文件名是
 `perf-light-use-<语言>-<配色>.webp`，README 用的那一份放在 `docs/assets/`：
 
@@ -12,10 +12,10 @@
 做法：先写成一份不依赖外部资源的 HTML，再用无头的 Chromium（或 Chrome）截成 PNG，最后用 `cwebp` 无损转成
 WebP。中间文件放在输出目录下一个临时目录里，做完删掉。加 `--html-only` 只把四份 HTML 写进输出目录，不截图。
 
-画法：横向条形，线性刻度，从 0 起；条的右边直接写数值，写法和表里一样；每个小图里从小到大排。LiteMiyu 的条用强调色（紫），
+画法：横向条形，线性刻度，从 0 起；条的右边直接写数值，写法和表里一样；每个小图里从小到大排。mi 的条用强调色（紫），
 Miyu 用第二种强调色（青绿），这两家的名字和数值加粗（JSON 里的 `mark`）；其余的用同一种中性灰。图是实底（浅色白底，
 深色用 GitHub 深色页面的底色），四周留边距，在看图软件里单独打开也看得清。表里没有数的（hermes agent 的安装占用）在那个
-小图里不画，也不另写说明。这个脚本不改数。
+小图里不画，也不另写说明。最下面一行写明 mi 的数据来自哪个版本（JSON 里的 `note`）。这个脚本不改数。
 """
 
 import html
@@ -70,6 +70,7 @@ THEMES = {
 WIDTH = 860  # CSS 像素；截图时放大两倍。
 PAD = 20
 TOP = 64  # 标题和副标题
+FOOT = 34  # 最下面的说明
 ROW = 22
 PANEL_HEAD = 30
 PANEL_GAP = 26
@@ -90,7 +91,7 @@ def number(text):
 def panel(key, titles, form, apps, lang, theme):
     """一个小图，交回 (HTML, 高度)。"""
     rows = sorted(
-        ((name_of(a, lang), number(a[key]), form.format(a[key]), a.get("mark")) for a in apps if a[key] is not None),
+        ((name_of(a, lang), number(a[key]), a.get(key + "_text") or form.format(a[key]), a.get("mark")) for a in apps if a[key] is not None),
         key=lambda row: row[1],
     )
     width = WIDTH - 2 * PAD
@@ -113,11 +114,11 @@ def panel(key, titles, form, apps, lang, theme):
     return "".join(out), height
 
 
-def page(apps, lang, theme_name):
+def page(apps, note, lang, theme_name):
     theme = THEMES[theme_name]
     title, subtitle = HEAD[lang]
     parts = [panel(key, titles, form, apps, lang, theme) for key, titles, form in PANELS]
-    height = PAD + TOP + sum(h for _, h in parts) + (len(parts) - 1) * PANEL_GAP + PAD
+    height = PAD + TOP + sum(h for _, h in parts) + (len(parts) - 1) * PANEL_GAP + FOOT + PAD
     font = '"Noto Sans CJK SC", "Noto Sans", "Segoe UI", sans-serif'
     css = f"""
 html,body{{margin:0;background:{theme['bg']}}}
@@ -125,6 +126,7 @@ body{{width:{WIDTH}px;height:{height}px;font-family:{font};color:{theme['ink']};
 .wrap{{padding:{PAD}px}}
 h1{{margin:0;font-size:20px;line-height:28px;font-weight:600}}
 .sub{{font-size:13px;line-height:20px;color:{theme['muted']};height:{TOP - 28}px}}
+.note{{font-size:12px;line-height:20px;margin-top:{FOOT - 20}px;color:{theme['muted']}}}
 .panel+.panel{{margin-top:{PANEL_GAP}px}}
 .ptitle{{font-size:13px;line-height:20px;height:{PANEL_HEAD - 7}px;margin-bottom:6px;font-weight:600;
 border-bottom:1px solid {theme['rule']}}}
@@ -137,23 +139,13 @@ border-bottom:1px solid {theme['rule']}}}
     doc = (
         f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><title>{html.escape(title)}</title>'
         f"<style>{css}</style></head><body><div class=\"wrap\"><h1>{html.escape(title)}</h1>"
-        f'<div class="sub">{html.escape(subtitle)}</div>{"".join(h for h, _ in parts)}</div></body></html>'
+        f'<div class="sub">{html.escape(subtitle)}</div>{"".join(h for h, _ in parts)}<div class="note">{html.escape(note[lang])}</div></div></body></html>'
     )
     return doc, height
 
 
-def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) != 1:
-        sys.exit(__doc__)
-    out = Path(args[0])
-    out.mkdir(parents=True, exist_ok=True)
-    apps = json.loads(DATA.read_text())["apps"]
-    pages = [(f"perf-light-use-{lang}-{theme}", *page(apps, lang, theme)) for lang in ("zh", "en") for theme in THEMES]
-    if "--html-only" in sys.argv:
-        for name, doc, _ in pages:
-            (out / f"{name}.html").write_text(doc)
-        return
+def shoot(pages, out):
+    """`pages` 是一组 (名字, HTML, 高度)：逐张截图，写成 `<名字>.webp` 放进 `out`。"""
     browser = shutil.which("chromium") or shutil.which("google-chrome-stable")
     cwebp = shutil.which("cwebp")
     if not browser or not cwebp:
@@ -184,6 +176,21 @@ def main():
             )
             subprocess.run([cwebp, "-quiet", "-lossless", "-z", "9", str(png), "-o", str(out / f"{name}.webp")], check=True)
             print(name, height)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) != 1:
+        sys.exit(__doc__)
+    out = Path(args[0])
+    out.mkdir(parents=True, exist_ok=True)
+    data = json.loads(DATA.read_text())
+    pages = [(f"perf-light-use-{lang}-{theme}", *page(data["apps"], data["note"], lang, theme)) for lang in ("zh", "en") for theme in THEMES]
+    if "--html-only" in sys.argv:
+        for name, doc, _ in pages:
+            (out / f"{name}.html").write_text(doc)
+        return
+    shoot(pages, out)
 
 
 if __name__ == "__main__":

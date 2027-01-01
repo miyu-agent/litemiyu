@@ -1,1 +1,0 @@
-"{path}" is {size}, over the 5 MiB image limit.

@@ -1,0 +1,12 @@
+{
+  "source": "docs/性能测试.md 的「轻度使用」测试（2026-12-31，旧版和新版在同一轮里测）；安装占用照发行包里的文件大小合计。不到 1 MiB 的写成 KB（1 KB = 1024 字节）；有 raw 的，条的长短和百分比照 raw 里没有取整的数（KB）算",
+  "metrics": [
+    {"title": {"zh": "工作后的闲置内存", "en": "Idle memory after work"}, "form": "{}", "old": "2.5 MiB", "new": "574 KB", "raw": {"old": 2528, "new": 574}},
+    {"title": {"zh": "重新打开会话", "en": "Reopening a session"}, "form": "{} ms", "old": "31", "new": "14"},
+    {"title": {"zh": "打字延迟", "en": "Typing latency"}, "form": "{} ms", "old": "2.6", "new": "1.8"},
+    {"title": {"zh": "内存占用", "en": "Memory while working"}, "form": "{}", "old": "2.2 MiB", "new": "562 KB", "raw": {"old": 2296, "new": 562}},
+    {"title": {"zh": "CPU 占用", "en": "CPU (share of machine)"}, "form": "{}%", "old": "0.052", "new": "0.015"},
+    {"title": {"zh": "硬盘写入", "en": "Disk writes"}, "form": "{}", "old": "252 KB", "new": "216 KB", "raw": {"old": 252, "new": 216}},
+    {"title": {"zh": "安装所需硬盘", "en": "Install size"}, "form": "{} MiB", "old": "4.9", "new": "2.1", "full": "3.5"}
+  ]
+}

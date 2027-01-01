@@ -1,18 +1,15 @@
-# 安装脚本（仓库根的 install.sh）在三种真机器上各跑一遍：安装、再跑一次、装 shell 集成、卸载并删数据。
-# - ubuntu-24.04、ubuntu-24.04-arm：没有 pacman、不是 macOS，走「下载发行包装到 ~/.local」的一路，x86_64 和 aarch64 各一遍；
-# - macos-15：机器上有 Homebrew，走 brew install 的一路。
-# 装的是公开的最新正式版，所以只在改了 install.sh、这个文件时跑，也可以手动触发（发完一版以后跑一遍）。
-# 各发行版、别的 shell 的情形在 tools/install-containers.sh 里（要 docker，在开发的机器上跑）。
-#
-# 不用任何密钥，只读仓库。只用 GitHub 官方的 action（actions/*）。
+# 安装脚本在真的机器上跑一遍：安装，再跑一次，装 shell 集成，卸载并删除数据，再装一次。
+# - Ubuntu 的两种：下载发行包，装到 ~/.local，x86-64 和 aarch64 各一遍；
+# - macOS：机器上有 Homebrew，用 brew 安装。
+# 装的是已经公开的最新正式版，所以只在改了 install.sh 或者这个文件时跑，发完一版以后手动启动一次。
+# 各种 sh、失败的情形用假工具测，见 tools/install-test.sh。
+# 不用密钥，只读仓库。
 name: install
 
 on:
   push:
     branches: [main]
-    paths:
-      - install.sh
-      - .github/workflows/install.yml
+    paths: [install.sh, .github/workflows/install.yml]
   workflow_dispatch:
 
 permissions:
@@ -27,50 +24,50 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
     env:
-      # 提示印中文的那一套：macOS 自带的 sh（bash 3.2）对变量后面紧跟中文字符的写法会出错，要在这里暴露。
+      # 提示印中文：macOS 自带的 sh 处理变量后面紧跟中文的写法会出错，在这里看得出来。
       LC_ALL: zh_CN.UTF-8
     steps:
       - uses: actions/checkout@v7
       - name: 安装
         run: |
+          set -eo pipefail
           sh install.sh | tee first.txt
-          # 结尾一句结论；装完以后脚本自己试运行过一次（印出它答的版本）
-          grep -q '^✓ 安装成功：LiteMiyu ' first.txt
-          grep -q '✓ 试运行：litemiyu ' first.txt
-      - name: 装上了，再跑一次说已经是最新版
+          grep -q '^✓ 安装成功：mi ' first.txt
+          grep -q '✓ 试运行：mi ' first.txt
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: 再运行一次，已经是最新版
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          command -v litemiyu
-          litemiyu --version
-          latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/miyu-agent/litemiyu/releases/latest)
-          test "$(litemiyu --version)" = "litemiyu ${latest##*/v}"
-          # 三路都由脚本自己印这一句（Homebrew 的一路 brew 自己的输出进了记录文件，脚本照版本号判断）。
+          set -eo pipefail
+          latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/miyu-agent/mi/releases/latest)
+          test "$(mi --version)" = "mi ${latest##*/v}"
           sh install.sh 2>&1 | tee again.txt
-          grep -q '^✓ 已经是最新版：LiteMiyu ' again.txt
-      - name: 装 shell 集成
+          grep -q '^✓ 已经是最新版：mi ' again.txt
+      - name: shell 集成
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          # macOS 自带的 bash 是 3.2，shell 集成要 4.4 以上（装的时候会说明并停下）；那里默认的 shell 是 zsh，装 zsh 的。
-          case "$(uname)" in
-            Darwin) shell=zsh; rc="$HOME/.zshrc" ;;
-            *) shell=bash; rc="$HOME/.bashrc" ;;
-          esac
+          # macOS 自带的 bash 太旧，集成要 4.4 以上，那里用 zsh。
+          case $(uname) in Darwin) shell=zsh rc=~/.zshrc ;; *) shell=bash rc=~/.bashrc ;; esac
           touch "$rc"
-          litemiyu shellhook install --shell "$shell"
-          grep -q 'litemiyu shellhook' "$rc"
-          mkdir -p ~/.config/litemiyu && echo '# test' > ~/.config/litemiyu/config.toml
-      - name: 卸载并删数据
+          mi shellhook install --shell "$shell"
+          grep -q 'mi-agent shellhook' "$rc"
+          # 新旧两版的配置都放一份，purge 都要删。
+          mkdir -p ~/.config/litemiyu ~/.mi-agent/config
+          echo '# test' | tee ~/.config/litemiyu/config.toml > ~/.mi-agent/config/config.toml
+      - name: 卸载并删除数据
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
+          set -eo pipefail
           sh install.sh purge --yes | tee purge.txt
-          grep -q '^✓ 已卸载 LiteMiyu，并删除了配置和数据' purge.txt
+          grep -q '^✓ 已卸载 mi，并删除了配置和数据' purge.txt
           hash -r
-          if command -v litemiyu; then echo "程序还在"; exit 1; fi
-          if grep -q 'litemiyu shellhook' ~/.bashrc ~/.zshrc 2>/dev/null; then echo "shell 集成还在"; exit 1; fi
-          if [ -e ~/.config/litemiyu ]; then echo "配置还在"; exit 1; fi
-      - name: 卸载以后再装一遍还能装上
+          for c in mi litemiyu; do
+            if command -v $c; then echo "::error::$c 还在"; exit 1; fi
+          done
+          if grep -q 'mi-agent shellhook' ~/.bashrc ~/.zshrc 2>/dev/null; then echo '::error::shell 集成还在'; exit 1; fi
+          for at in ~/.config/litemiyu ~/.mi-agent; do
+            if [ -e "$at" ]; then echo "::error::$at 还在"; exit 1; fi
+          done
+      - name: 再安装一次
         run: |
           sh install.sh
-          export PATH="$HOME/.local/bin:$PATH"
+          mi --version
           litemiyu --version
           sh install.sh uninstall --yes

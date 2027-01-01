@@ -1,1 +1,0 @@
-Watching {job} in the background. Each stdout line is reported; stderr goes to the output file. It stops after {minutes} minutes.

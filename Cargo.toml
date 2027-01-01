@@ -1,51 +1,114 @@
+# 程序的文件名写在 `filename` 里：包和 crate 用中性的名字，改名时 `tools/cold.ld` 里的几百个符号名不用跟着改。
+cargo-features = ["different-binary-name"]
+
 [workspace]
-resolver = "3"
-members = ["crates/lm2-net", "crates/lm2-json", "crates/lm2-core", "crates/lm2-ui", "crates/lm2-testkit", "crates/lm2", "crates/lm2-migrate", "crates/lm2-macmem", "xtask"]
+# 不写 default-members：`core` 一起编的话，它的默认特性（`agent`）也会编进程序。
+members = ["core"]
 
 [workspace.package]
-version = "2026.12.3"
+version = "2027.1.0"
 edition = "2024"
+
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
 license = "AGPL-3.0-or-later"
-publish = false
+default-run = "app"
 
-[workspace.lints.rust]
-unsafe_code = "forbid"
+[[bin]]
+name = "app"
+filename = "mi"
+path = "src/main.rs"
 
-[workspace.lints.clippy]
-all = { level = "warn", priority = -1 }
+# 配置程序。它的测试在主程序的测试程序里。
+[[bin]]
+name = "app-config"
+filename = "mi-config"
+path = "src/config/main.rs"
+test = false
 
-[workspace.dependencies]
-lm2-net = { path = "crates/lm2-net" }
-lm2-json = { path = "crates/lm2-json" }
-lm2-core = { path = "crates/lm2-core" }
-lm2-ui = { path = "crates/lm2-ui" }
-lm2-macmem = { path = "crates/lm2-macmem" }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pki-types = { version = "1.16", features = ["std"] }
-rustix = { version = "1.1", default-features = false, features = ["std", "termios", "stdio", "fs", "process"] }
-unicode-width = "0.2"
-signal-hook = { version = "0.3", default-features = false }
-# 成块地找字节（SIMD）：拼请求时拆日志的每一行找字符串的结尾（lm2-json 的 raw）。pulldown-cmark 本来就带着同一版，不多一个包。
-memchr = "2"
-# 只给测试用的（不进程序）：
-lm2-testkit = { path = "crates/lm2-testkit" }
-serde_json = "1"
-vt100 = "0.16"
-portable-pty = "0.9"
+# 起 MCP 服务的帮手，同上。
+[[bin]]
+name = "app-mcp"
+filename = "mi-mcp"
+path = "src/mcp/main.rs"
+test = false
 
-# 同 litemiyu 发版的编法，数才比得上。
+[dependencies]
+yujian = { path = "core", default-features = false }
+libc = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+yujian = { path = "core", default-features = false, features = ["testing"] }
+
+[features]
+default = ["tls"]
+# 不带它的版本小一半，连不了 https：给存储很小的设备。
+tls = ["yujian/tls"]
+
+# 在电脑上编出手机应用用的那一份：RUSTFLAGS 里加 `--cfg phone`。不写成特性：打开的特性会混进电脑上的程序。
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(phone)"] }
+
 [profile.release]
+opt-level = "s"
 lto = "fat"
 codegen-units = 1
-opt-level = "s"
-strip = true
 panic = "abort"
+strip = true
 
-# 日常界面那一轮几乎不走的包编得更小（2026-11-27 帮手五十四，量过的才写进来）：`lm2` 是命令行的入口（`ask`、ACP、shell 集成、
-# 帮助），全屏界面只走它的 `main`；`similar` 只在点开差异、文件修改页时算。整个程序是 fat LTO，按包的档位照样生效：这两个包
-# 的函数带着 `minsize` 进链接时优化，别的包的函数大小不变（第八节的表）。画帧、Markdown、拼请求、JSON、TLS 的包不动。
-[profile.release.package.lm2]
+# 握手才用得到的，往小里编。p256 用 "s" 反而小；别的依赖改了 "z" 一样大或者更大。
+[profile.release.package.rustls]
 opt-level = "z"
 
-[profile.release.package.similar]
+[profile.release.package.rustls-webpki]
 opt-level = "z"
+
+[profile.release.package.rustls-pki-types]
+opt-level = "z"
+
+[profile.release.package.aes-gcm]
+opt-level = "z"
+
+[profile.release.package.aes]
+opt-level = "z"
+
+[profile.release.package.ghash]
+opt-level = "z"
+
+[profile.release.package.polyval]
+opt-level = "z"
+
+[profile.release.package.sha2]
+opt-level = "z"
+
+[profile.release.package.hmac]
+opt-level = "z"
+
+[profile.release.package.p256]
+opt-level = "s"
+
+[profile.release.package.p384]
+opt-level = "z"
+
+[profile.release.package.elliptic-curve]
+opt-level = "z"
+
+[profile.release.package.primeorder]
+opt-level = "z"
+
+[profile.release.package.crypto-bigint]
+opt-level = "z"
+
+[profile.release.package.rsa]
+opt-level = "z"
+
+[profile.release.package.num-bigint-dig]
+opt-level = "z"
+
+[profile.dev]
+debug = false
+
+[profile.test]
+debug = false

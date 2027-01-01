@@ -1,1 +1,0 @@
-The last line must be "*** End Patch".

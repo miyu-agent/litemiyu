@@ -1,1 +1,0 @@
-"{path}" is {width}×{height} pixels, over the 2000-pixel image side limit.

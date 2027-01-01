@@ -1,0 +1,40 @@
+{
+  "name": "mi-agent",
+  "version": "@VERSION@",
+  "description": "Extremely lightweight yet user-friendly TUI agent harness for everyday work",
+  "license": "@LICENSE@",
+  "homepage": "https://github.com/miyu-agent/mi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/miyu-agent/mi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/miyu-agent/mi/issues"
+  },
+  "bin": {
+    "mi": "bin/mi",
+    "mi-config": "bin/mi-config",
+    "mi-mcp": "bin/mi-mcp",
+    "litemiyu": "bin/litemiyu"
+  },
+  "scripts": {
+    "postinstall": "node install.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "install.js"
+  ],
+  "os": [
+    "linux",
+    "darwin"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "optionalDependencies": {
+    "@miyu-agent/mi-agent-linux-x64": "@VERSION@",
+    "@miyu-agent/mi-agent-linux-arm64": "@VERSION@",
+    "@miyu-agent/mi-agent-darwin-arm64": "@VERSION@"
+  }
+}

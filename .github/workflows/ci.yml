@@ -1,18 +1,12 @@
-# 平常的门禁（2026-11-27 从旧版搬来，照单进程的新主干改）：
-# - check：Linux x86_64（glibc）上跑本机的门禁 tools/gate.py（格式、clippy、全仓测试、每个文件的行数和禁用的写法、依赖的白名单、
-#   resources/ 的指纹、依赖的许可证、第三方许可证清单是不是最新的、不该公开的字和断掉的链接）。推 main、开或更新 PR 都跑；
-# - musl：x86_64 musl 全静态（发行的那一种）编得出、全静态、跑得起，全仓测试在 musl 上跑一遍；
-# - aarch64：aarch64 musl 全静态，在原生 arm64 的机器上编、查全静态、跑起来、冒烟、跑全仓测试；
-# - macos：aarch64-apple-darwin 上 clippy、全仓测试、编 release、跑起来、冒烟、闲着不转、`ask` 一句。
-# 三个发行目标各有一个任务真编、真跑；排函数、打包、查包在 release.yml。
-# Linux 的三项用 Ubuntu 26.04 的机器（ubuntu-26.04、ubuntu-26.04-arm），和 release.yml 发版的机器是同一种。
-#
-# CI 机器上没有用户的 systemd 会话、只有 4 个核：门禁和排函数的脚本平常给 cargo 套的 systemd-run、taskset 那一层用
-# LM2_NO_CAP=1 关掉。测试线程数压到 2：CI 机器比开发机慢好几倍，带「几秒内等到」这类限时的测试会被别的测试挤到超时
-# （旧版 2026-11-19 红过）。tools/pending.txt 里暂时不该过的测试，几个任务都照它跳过（`tools/gate.py --skips` 印出参数）。
-#
-# 不用任何密钥，只读仓库。量尺（bench/redlines.py）不在这里跑：红线照项目主人那台机器的数判，CI 机器的数不作数。
-# 只用 GitHub 官方的 action（actions/*）。
+# 平常的检查：推 main、开或者更新 PR 时都跑，也可以手动启动。检查是哪些、怎样在自己的电脑上跑，见 DESIGN.md「合并以前的检查」。
+# - check：层检查，单元测试，核心放进别的程序，关着 agent 的核心，几个随机种子，安装脚本和联网脚本的测试；
+# - dist：照发行的办法编出 Linux、Android 的各个包，查有没有超过上限，Linux 的各运行一次；
+# - scenes：上一步的 x86-64 的包解开，伪终端场景全部跑一遍，分成几份；
+# - arm：aarch64 的单元测试和一部分场景，在真的 aarch64 机器上跑；
+# - macos：单元测试、场景，编出发行包。macOS 的机器少、慢，PR 上不跑，合进 main 时跑。
+# 不在这里跑的：占用要和改以前比，这里的机器各不相同，照不出来；八十个以上的随机种子、龙芯和 riscv64 的单元测试（经模拟器要半小时）、
+# 真模型的实测，由改的人在自己的电脑上跑，发版以前再跑一遍（docs/发版.md）。
+# 不用密钥，只读仓库。只用 GitHub 官方的动作。
 name: ci
 
 on:
@@ -24,202 +18,183 @@ on:
 permissions:
   contents: read
 
-# 同一条分支后推的顶掉先推的那一趟。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  LM2_NO_CAP: "1"
-  RUST_TEST_THREADS: "2"
+  CARGO_INCREMENTAL: "0"
+  TZ: Asia/Tokyo
 
 jobs:
   check:
-    timeout-minutes: 45
     runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: 装上 rust-toolchain.toml 钉住的工具链
-        run: rustup toolchain install
-      # 门禁的依赖一项（cargo tree --offline）、许可证两项（cargo metadata 照三个发行目标）要的依赖都先取下来。
-      - name: 取依赖
-        run: cargo fetch --locked
-      # 安装脚本的测试有一遍用 busybox 的 sh（像 Alpine）。机器上原有的是 busybox-static：它的 sh 先用自带的命令、不照 PATH 找，
-      # 沙箱里的假工具盖不住，测试只能不跑那一遍；换成普通的 busybox（照 PATH 找，同 Alpine）。
-      - name: 装照 PATH 找命令的 busybox
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends busybox
-      - name: 门禁（tools/gate.py）
-        run: python3 -I tools/gate.py --no-cap
-
-  # musl 全静态：发行目标 x86_64-unknown-linux-musl（rust-toolchain.toml 列着这个目标，`rustup toolchain install` 一起装上）。
-  # 要装 musl-tools（给 `musl-gcc`）：ring 的 C、汇编用它编（cc 找 `x86_64-linux-musl-gcc`、`musl-gcc`，都没有退回系统的 cc）。
-  # 这里照平常的 `cargo build` 编（cc + GNU ld），只查编得过、全静态、跑得起；排函数（rust-lld）、打包在 release.yml。
-  musl:
-    timeout-minutes: 45
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: 装上 rust-toolchain.toml 钉住的工具链和 musl 的目标
-        run: rustup toolchain install
-      - name: 装 musl-gcc
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-      - name: 取依赖
-        run: cargo fetch --locked
-      - name: 编
-        run: cargo build --release --locked --offline --target x86_64-unknown-linux-musl -p lm2
-      - name: 全静态、跑得起
-        run: |
-          set -euo pipefail
-          program=target/x86_64-unknown-linux-musl/release/litemiyu
-          if readelf -d "$program" | grep -q '(NEEDED)'; then echo "::error::要共享库"; readelf -d "$program"; exit 1; fi
-          if readelf -lW "$program" | grep -q INTERP; then echo "::error::要动态链接器"; exit 1; fi
-          env -i HOME=/nonexistent "$program" --version
-      # 全仓测试在 musl 上再跑一遍（debug）：发出去的是 musl 的程序，libc 不同的地方（DNS、getpwuid、线程栈、时区）只有在这里
-      # 才走得到。
-      - name: 全仓测试（musl）
-        run: |
-          set -euo pipefail
-          read -r -a skips <<< "$(python3 -I tools/gate.py --skips)"
-          cargo test --workspace --no-fail-fast --locked --offline --target x86_64-unknown-linux-musl -- "${skips[@]}"
-
-  # aarch64 musl 全静态（发行目标 aarch64-unknown-linux-musl）：在原生 arm64 的机器上编、跑，不交叉（交叉要另配 aarch64 的 C 编译器
-  # 和 musl 的头文件，见 tools/cross.py）。要装的同 x86_64：rust 的目标、musl-tools（arm64 的 Ubuntu 上给 `musl-gcc`）。
-  aarch64:
     timeout-minutes: 60
-    runs-on: ubuntu-26.04-arm
+    env:
+      # 照发行的级别优化一点：没有优化的跑得太慢，限了时间的测试会来不及。
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
-      - name: 装上 rust-toolchain.toml 钉住的工具链和 musl 的目标
-        run: |
-          rustup toolchain install
-          rustup target add aarch64-unknown-linux-musl
-      - name: 装 musl-gcc
+      - name: 层、平台、许可
+        run: tools/check-layers.sh
+      - name: 装测试要用的
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-      - name: 取依赖
-        run: cargo fetch --locked
-      - name: 编
-        run: cargo build --release --locked --offline --target aarch64-unknown-linux-musl -p lm2
-      - name: 全静态、跑得起
+          sudo apt-get install -y --no-install-recommends bubblewrap busybox dash fish zsh
+          # 测试在自己的命名空间里断网、换挂载，Ubuntu 默认不许。
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: 装工具链
+        run: rustup toolchain install
+      - name: 编测试
         run: |
-          set -euo pipefail
-          program=target/aarch64-unknown-linux-musl/release/litemiyu
-          file "$program"
-          if readelf -d "$program" | grep -q '(NEEDED)'; then echo "::error::要共享库"; readelf -d "$program"; exit 1; fi
-          if readelf -lW "$program" | grep -q INTERP; then echo "::error::要动态链接器"; exit 1; fi
-          env -i HOME=/nonexistent "$program" --version
-          env -i HOME=/nonexistent "$program" --help > /dev/null
-      # 伪终端里起来、说一句、本机假服务器回完、/exit 退出（bench/smoke.py，只用标准库，不连外网）。
-      - name: 冒烟
-        run: python3 -I bench/smoke.py target/aarch64-unknown-linux-musl/release/litemiyu
-      - name: 全仓测试（aarch64 musl）
+          cargo test --workspace --locked --no-run
+          cargo test -p yujian --test host --locked --no-run
+          cargo build -p yujian --examples --profile test --locked
+          cargo test -p yujian --lib --no-default-features --features tls --locked --no-run
+        env:
+          RUSTFLAGS: -Dwarnings
+      - name: 单元测试
+        run: cargo test --workspace --locked
+        env:
+          RUSTFLAGS: -Dwarnings
+      - name: 核心放进别的程序
+        run: cargo test -p yujian --test host --locked
+        env:
+          RUSTFLAGS: -Dwarnings
+      - name: 关着 agent 的核心
+        run: cargo test -p yujian --lib --no-default-features --features tls --locked
+        env:
+          RUSTFLAGS: -Dwarnings
+      - name: 随机种子
         run: |
-          set -euo pipefail
-          read -r -a skips <<< "$(python3 -I tools/gate.py --skips)"
-          cargo test --workspace --no-fail-fast --locked --offline --target aarch64-unknown-linux-musl -- "${skips[@]}"
+          for seed in 7919 15838 23757 31676 39595 47514 55433 63352; do
+            MI_AGENT_TEST_SEED=$seed YUJIAN_TEST_SEED=$seed cargo test --workspace --locked -q -- any_order_of_events
+          done
+        env:
+          RUSTFLAGS: -Dwarnings
+      - name: 安装脚本、迁移、联网脚本
+        run: |
+          tools/install-test.sh
+          python3 tools/migrate-test.py
+          tools/web-tool-test.sh
 
-  # macOS（发行目标 aarch64-apple-darwin）。机器选 macos-15：arm64（Apple 芯片），钉住大版本，不跟 macos-latest 换镜像时悄悄变。
-  # 格式不重复查（和平台无关，check 查过）。
-  #
-  # macOS 的机器按分钟计费约是 Linux 的 10 倍（公开仓库不计费，私有仓库计费），所以：
-  # - 只在推 main 和手动触发时跑，PR 上不跑：PR 合进 main 那一下照样跑一趟；
-  # - 依赖和编出来的东西用官方的 actions/cache 存（键照 Cargo.lock 和工具链）。
+  dist:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+          - loongarch64-unknown-linux-musl
+          - riscv64gc-unknown-linux-musl
+          - aarch64-linux-android
+          - x86_64-linux-android
+    steps:
+      - uses: actions/checkout@v7
+      - name: 装工具链和编译要用的
+        run: tools/ci-setup.sh "${{ matrix.target }}"
+      - name: 编译、打包
+        run: tools/dist.sh "${{ matrix.target }}" "$(tools/release.sh have)" out
+      - name: 运行一次
+        if: ${{ !endsWith(matrix.target, '-android') }}
+        run: tools/release.sh runs out/*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-${{ matrix.target }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  scenes:
+    needs: dist
+    # 别的目标编不出来的，x86-64 的照样跑。
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - name: 装场景要用的
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap busybox dash fish locales strace zsh
+          # 场景里的 shell 按中文的环境运行，没有这个语言环境时 zsh 不认多字节的字。
+          sudo locale-gen zh_CN.UTF-8
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/download-artifact@v8
+        with:
+          name: ci-x86_64-unknown-linux-musl
+          path: out
+      - name: 伪终端场景
+        run: |
+          mkdir program ~/t
+          tar -xzf out/*.tar.gz -C program --strip-components=1
+          # 场景自己放工具，程序旁边的 tools/ 会多出一个 web。
+          rm -r program/tools
+          MI_AGENT_TEST_TMP=$HOME/t tools/scenes.py program/mi --part ${{ matrix.part }}/4
+
+  arm-build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: 装工具链和编译要用的
+        run: tools/ci-setup.sh aarch64-unknown-linux-musl
+      - name: 编 aarch64 的程序和单元测试
+        run: |
+          tools/other-cpu.sh build aarch64-unknown-linux-musl "$HOME/arm"
+          # 上传会丢掉执行位，先打成一个包。
+          tar -czf arm.tar.gz -C "$HOME" arm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-arm
+          path: arm.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  arm:
+    needs: arm-build
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ci-arm
+      - name: 单元测试、一部分场景
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap busybox dash fish zsh
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          tar -xzf arm.tar.gz -C "$HOME"
+          "$HOME/arm/tools/other-cpu.sh" run
+
   macos:
     if: github.event_name != 'pull_request'
-    timeout-minutes: 60
     runs-on: macos-15
+    timeout-minutes: 90
     env:
-      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
-      - name: 装上 rust-toolchain.toml 钉住的工具链
-        run: rustup toolchain install
-      - name: 缓存
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: macos-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: |
-            macos-${{ runner.arch }}-
-      - name: 取依赖
-        run: cargo fetch --locked
-      - name: clippy
-        run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
-      # 端到端测试里读 /proc 的两组（idle_quiet：照 /proc/<pid>/stat 数 CPU；lifeline：照 /proc/<pid>/cwd 找子进程）还没分平台，
-      # macOS 上没有 /proc，先跳过。闲着不转由下面「空闲时不转」一步另外验。
-      # macOS 自带的 bash 是 3.2：空数组配 `set -u` 会报「unbound variable」，这一步不开 `-u`。
-      - name: 测试
+      - name: 装工具链
+        run: tools/ci-setup.sh aarch64-apple-darwin
+      - name: 单元测试
+        run: cargo test --workspace --locked
+      - name: 编译、打包
         run: |
-          set -eo pipefail
-          read -r -a skips <<< "$(python3 -I tools/gate.py --skips)"
-          cargo test --workspace --no-fail-fast --locked --offline -- "${skips[@]}" --skip idle_quiet:: --skip lifeline::
-      - name: 编
-        run: cargo build --release --locked --offline -p lm2
-      # 只许链系统自带的库（xtask dist-check 照同一张表查，这里先印出来看）。
-      - name: 只依赖系统自带的库、跑得起
+          tools/dist.sh aarch64-apple-darwin "$(tools/release.sh have)" out
+          tools/release.sh runs out/*.tar.gz
+      - name: 伪终端场景
         run: |
-          set -euo pipefail
-          program=target/release/litemiyu
-          file "$program"
-          otool -L "$program"
-          env -i HOME=/nonexistent "$program" --version
-          env -i HOME=/nonexistent "$program" --help > /dev/null
-      # 伪终端里起来、说一句、本机假服务器回完、/exit 退出（bench/smoke.py）。这一步连同下一步的空闲 CPU 是在真伪终端上验读按键的
-      # 那条线程（poll(2) 要是对伪终端交回 POLLNVAL，线程会一直醒）。
-      - name: 冒烟
-        run: python3 -I bench/smoke.py target/release/litemiyu
-      # 起来以后闲 5 秒，读按键的线程不该转。
-      - name: 空闲时不转
-        run: |
-          python3 -I - target/release/litemiyu <<'EOF'
-          import os, subprocess, sys, tempfile
-          sys.path.insert(0, "bench")
-          import fake_model, pty_run
-          program = os.path.abspath(sys.argv[1])
-          with tempfile.TemporaryDirectory(prefix="litemiyu-idle-") as root:
-              env = fake_model.home(root, fake_model.start())
-              pid, fd = pty_run.spawn([program], env)
-              try:
-                  out = pty_run.pump(fd, 3.0)
-                  if "❯".encode() not in out:
-                      sys.exit("没画出输入框")
-                  before = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-                  pty_run.pump(fd, 5.0)
-                  after = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-              finally:
-                  pty_run.kill(pid, fd)
-          def seconds(text):
-              total = 0.0
-              for part in text.split(":"):
-                  total = total * 60 + float(part)
-              return total
-          used = seconds(after) - seconds(before)
-          print(f"闲 5 秒用了 {used:.2f} 秒 CPU（{before} → {after}）")
-          if used > 0.5:
-              sys.exit("闲着也在转：读按键的线程多半在空转")
-          EOF
-      # 不进全屏说一句（`litemiyu ask`），连本机明文的假服务器。
-      - name: ask
-        run: |
-          python3 -I - target/release/litemiyu <<'EOF'
-          import os, subprocess, sys, tempfile
-          sys.path.insert(0, "bench")
-          import fake_model
-          program = os.path.abspath(sys.argv[1])
-          with tempfile.TemporaryDirectory(prefix="litemiyu-ask-") as root:
-              env = fake_model.home(root, fake_model.start())
-              env["PATH"] = "/usr/bin:/bin"
-              done = subprocess.run([program, "ask", "你好"], env=env, capture_output=True, text=True, timeout=60)
-          print(done.stdout)
-          print(done.stderr, file=sys.stderr)
-          if done.returncode != 0 or fake_model.ANSWER[-1] not in done.stdout:
-              sys.exit(f"ask 没成：退出码 {done.returncode}")
-          EOF
+          mkdir program ~/t
+          tar -xzf out/*.tar.gz -C program --strip-components=1
+          # 场景自己放工具，程序旁边的 tools/ 会多出一个 web。
+          rm -r program/tools
+          MI_AGENT_TEST_TMP=$HOME/t tools/scenes.py program/mi --jobs 3

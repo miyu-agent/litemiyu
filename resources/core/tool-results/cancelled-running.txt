@@ -1,1 +1,0 @@
-The user interrupted the turn while the call was running. It may have been partly done.

@@ -1,1 +1,0 @@
-"{text}" does not start with "+". Every line of an added file starts with "+".

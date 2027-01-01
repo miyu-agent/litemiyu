@@ -1,1 +1,0 @@
-The tool returned only images or files, in the next message.

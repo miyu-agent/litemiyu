@@ -1,68 +1,89 @@
-# 在 Intel 芯片的 Mac 上编 LiteMiyu（研究记录，不发布）
+# 在 Intel 芯片的 Mac 上编译
 
-> 2026-12 做的可行性研究，留在仓库里作为记录。LiteMiyu 不为 Intel 芯片的 Mac 出发行包（2026-12-19 项目主人定）：用 Intel Mac
-> 的，照下面的做法从源码编译。
+> <sub>本文档由 Anthropic 的 Claude Opus 5.6 生成。</sub>
 
-## 结论
+mi 不为 Intel 芯片的 Mac 提供发行包，安装脚本也不支持这种 Mac。这一页介绍怎样在 Intel 芯片的 Mac 上，从源码编译和安装 mi。源码不需要修改。
 
-- **直接编就能用，源码不用改**：`x86_64-apple-darwin` 是 Rust 的 Tier 1 目标，`cargo build --release -p lm2` 一次过；
-  程序只链接系统自带的 `libiconv`、`libSystem`（同 Apple 芯片的发行包）。
-- 测试都过了（下面的「测试结果」）。
-- **只在 Rosetta 2 下验证过**，没有在真的 Intel Mac 上跑过：功能和测试的结论可信，内存占用的数字不代表真机。
+这里的步骤在 Apple 芯片的 Mac 上通过 Rosetta 2 验证过，还没有在真正的 Intel Mac 上运行过，见 [测试过什么](#测试过什么)。
 
-研究时用的源码是 `a7af767`（2026.12.3），工具链是仓库钉的 `nightly-2026-10-25`（rustc 1.101.0）；机器是一台 Apple 芯片的
-Mac（M4 Max，macOS 26.6），Intel 的程序经 Rosetta 2 运行。
+## 适用的电脑
 
-## 怎么编
+请先点击屏幕左上角的苹果菜单，再点击“关于本机”：
 
-在 Intel Mac 上就是[安装说明里「从源码编译」](../../docs/zh/guide/install.md#从源码编译)那几步，要 Xcode 的命令行工具（C 编译器）和 `rustup`：
+| 显示的内容 | 应该怎样安装 |
+|---|---|
+| “处理器”一行写着 Intel | 按照这一页的步骤编译 |
+| “芯片”一行写着 Apple M1 或者更新的型号 | 使用发行包，见 [安装和迁移](../../docs/安装和迁移.md) |
 
-```sh
-git clone https://github.com/miyu-agent/litemiyu
-cd litemiyu
-cargo build --release -p lm2          # rustup 照 rust-toolchain.toml 自己装好钉的 nightly
-install -m 755 target/release/litemiyu ~/.local/bin/litemiyu
+如果使用 `uname -m` 查看，Intel 芯片显示 `x86_64`，Apple 芯片显示 `arm64`。但是，在通过 Rosetta 2 运行的终端里，Apple 芯片也会显示 `x86_64`，所以请以“关于本机”为准。
+
+根据 Apple 的 [macOS 26.4 发布说明](https://developer.apple.com/documentation/macos-release-notes/macos-26_4-release-notes)，macOS 26 是最后一个支持 Intel 芯片的版本。
+
+## 准备编译用的软件
+
+你需要安装：
+
+- Xcode 的命令行工具，其中包括 `git` 和链接程序。如果还没有安装，请运行 `xcode-select --install`，然后按照窗口中的提示操作；
+- [rustup](https://rustup.rs)。第一次编译时，它会自动下载指定日期的 nightly。
+
+然后把源码下载到 `~/mi`。如果你把它放在其他位置，请相应地修改后面的命令：
+
+```bash
+git clone https://github.com/miyu-agent/mi ~/mi
 ```
 
-在 Apple 芯片的 Mac 上给 Intel Mac 编（交叉编译，研究时就是这样编的）：
+## 编译
 
-```sh
-rustup target add x86_64-apple-darwin
-cargo build --release -p lm2 --target x86_64-apple-darwin
-# 成品：target/x86_64-apple-darwin/release/litemiyu
+第一次编译需要联网下载依赖。运行：
+
+```bash
+cd ~/mi
+TARGET=x86_64-apple-darwin tools/build-min.sh --locked
 ```
 
-这样编的没有排函数（发行包照仓库里录好的清单 `bench/macos-order.txt` 排，见 `bench/macos/README.md`），也带着符号；
-`strip` 一下就是下表里去了符号的大小。排不排只影响起来时读进内存的页数，功能一样。
+完成以后，`target/x86_64-apple-darwin/release/` 里有三个程序：`mi`、`mi-config` 和 `mi-mcp`。它们只使用 macOS 自带的库。
 
-## 测试结果
+## 安装
 
-都在 Rosetta 2 下：
+下面的命令安装三个程序，以及 AI 联网搜索用的脚本：
 
-| 项目 | Intel（`x86_64-apple-darwin`，Rosetta 2） | 对照：Apple 芯片（同一台机器原生） |
-|---|---|---|
-| 程序大小（`cargo build --release`，带符号 / 去了符号） | 7 287 312 / 6 060 936 字节 | 6 624 480 / 5 285 304 字节 |
-| 依赖的库（`otool -L`） | `libiconv`、`libSystem` | 同左 |
-| `cargo clippy --workspace --all-targets -- -D warnings` | 过 | — |
-| `bench/smoke.py`（伪终端里起来、说一句、退出） | 过 | — |
-| 全仓测试（照 `ci.yml` 的 macOS 一项，跳过读 `/proc` 的两组） | 端到端 862 过 4 红，其余全过 | 端到端 865 过 1 红，其余全过 |
-| 闲 5 秒用的 CPU | 0 | 0 |
-| 空闲时的 `phys_footprint` | 2 565 KB | 1 424 KB |
+```bash
+cd ~/mi
+mkdir -p ~/.local/lib/mi-agent ~/.local/bin
+install -m 755 target/x86_64-apple-darwin/release/{mi,mi-config,mi-mcp} ~/.local/lib/mi-agent/
+cp -R assets/tools ~/.local/lib/mi-agent/
+ln -sf ~/.local/lib/mi-agent/{mi,mi-config,mi-mcp} ~/.local/bin/
+```
 
-- 红的 5 条（`attach` 两条、`attach_big` 一条、`shellhook::real_reports::zsh…`、`agents_scroll` 一条）是两种程序同时跑整套测试、
-  机器忙时的时机问题：两种程序各单独重跑 3 遍，全过。
-- Rosetta 下的内存占用偏高不说明真机也这样：Rosetta 的程序是 4 kB 一页（Apple 芯片原生是 16 kB），另有翻译的开销；
-  也没有排函数。真机上的数字没有量过。
+这样程序保存在 `~/.local/lib/mi-agent`，三个命令放在 `~/.local/bin`，和安装脚本使用的位置相同。三个程序和 `tools` 目录必须放在一起，请不要单独移动其中的一个。
 
-## 要出发行包的话还要改什么（没做）
+最后运行 `mi --version`，显示版本号就说明安装成功。如果提示找不到命令，请把 `~/.local/bin` 加入 `PATH`。macOS 默认使用 zsh，可以运行下面的命令，然后重新打开终端：
 
-Rust 源码里没有写死 Apple 芯片的地方；写死的都在发版那一层：
+```bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+```
 
-- `xtask/src/build.rs`：`RELEASES`、`host_release`（现在 macOS x86_64 交回 `None`）、`is_macos`（只认 `aarch64-apple-darwin`）；
-- `xtask/src/packaging.rs` 的 `PLATFORMS`（npm 的平台包，新包名要先在 npm 上配可信发布方）；
-- `packaging/homebrew/litemiyu.rb.in`（`depends_on arch: :arm64`）；
-- `install.sh`：Darwin 上 `uname -m` 是 `x86_64` 的现在拒绝、指到从源码编译（Rosetta 下的转去装 Apple 芯片那一份）；
-- `.github/workflows/release.yml`、`npm.yml`，`tools/release-verify.sh`、`tools/release-notes.py`、`tools/install-test.sh`，安装文档。
+以后更新时，请先退出所有正在运行的 mi，再用 `git pull` 更新源码，然后重新编译和安装。安装脚本不支持 Intel 芯片的 Mac，不能用来更新。
 
-平台本身的期限（2026-12 查的公开资料）：macOS 27 不再支持 Intel；Homebrew 7.0（2026-09）起 Intel Mac 降为最低一档支持，
-2027-09 起不再能用；GitHub Actions 的 Intel 构建机 `macos-15-intel` 到 2027-08、`macos-26-intel` 到 2028-07，之后没有了。
+## 测试过什么
+
+以下结果来自 2026 年 12 月 31 日的源码。测试使用的是一台 Apple M4 Max 的 Mac，系统是 macOS 26.6，Intel 版本的 mi 通过 Rosetta 2 运行：
+
+| 内容 | 结果 |
+|---|---|
+| 这一页的命令 | 从 `git clone` 到 `mi --version`，按照原文运行成功，只把下载源码的网址换成了本机的一份。rustup 和它自动下载的 nightly 都是 Intel 版本，也通过 Rosetta 2 运行。这样安装的一份通过了 12 个场景 |
+| 三个程序的大小 | `mi` 约 2.03 MB，`mi-config` 约 0.59 MB，`mi-mcp` 约 0.87 MB |
+| 依赖的库 | 只有 macOS 自带的 `libSystem` 和 `libiconv` |
+| 界面、对话、第一次打开时的引导、运行命令、撤回、压缩、子代理、配置程序、`mi ask`、MCP（包括在浏览器里登录），使用 HTTP 和 HTTPS（TLS 1.2） | 45 个场景中 42 个通过，3 个因为缺少测试需要的工具而没有运行。其余的场景和单元测试使用的 Intel 版本，是用 Apple 芯片版本的编译工具编译的 |
+| 单元测试 | 测试时共 2337 条，之后又增加了一些。运行了 2334 条，2333 条通过，1 条没有通过；其余 3 条平时就不运行，或者会读取系统的证书信任设置 |
+
+没有通过的是单元测试 `blocks_never_overlap_and_everything_goes_back`。它检查的内容都正确，只有最后一步不符：mi 把不再使用的内存还给系统以后，系统应该显示还占用 1 页，实际显示 11 页，也就是多出 40 KB。Rosetta 2 里的程序看到的一页是 4 KB，而 Apple 芯片一次分配 16 KB，所以页数对不上。用一个十几行的程序单独试过：只写入一个字节，Rosetta 2 里显示占用 4 页，在 Apple 芯片上直接运行则显示 1 页。这可以说明前 4 页，其余 7 页没有找出确切的原因。同一条测试在 Apple 芯片上直接运行时可以通过。
+
+## 没有测试过什么
+
+- **没有在真正的 Intel Mac 上运行过。** Rosetta 2 使用的是 Apple 芯片的内核。
+- **只在 macOS 26.6 上运行过。** 程序文件里标明的最低版本是 macOS 10.12，但是程序用到了 macOS 10.15 才提供的功能，所以至少需要 macOS 10.15。更旧的编译工具能否编译，也没有验证过。
+- **没有测量过内存占用。** Rosetta 2 需要保存转换以后的代码，内存页的大小也不同，测量的结果不能代表 Intel Mac。
+- 没有验证过从系统读取受信任的根证书。测试用环境变量 `SSL_CERT_FILE` 指定了证书。如果程序提示找不到根证书，请参考 [配置](../../docs/配置.md) 里关于 `SSL_CERT_FILE` 的说明。
+- 没有用 TLS 1.3 完整地连接过，因为测试用的服务器只支持 TLS 1.2。
+- 程序崩溃时，`crash.log` 里通常没有崩溃的位置，只有信号的名称。

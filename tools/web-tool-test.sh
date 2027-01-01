@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # 单引号里的 $、反引号是故意原样交给被测脚本的查询
-# 不联网地测随程序安装的工具 web（assets/tools/web；CT-10 以前是技能 web 的两个脚本 web-search.sh、web-fetch.sh）：假的 curl 排在 PATH 里，
-# 照录下来的真回答（tools/web-tool-test/，2026-12-07 用 curl 真调各家录的，裁短了）答。每一种 sh 各跑一遍整套，核对印出来的字（期望的字在
-# tools/web-tool-test/expected/，是另用一份独立的程序照约定的格式从夹具算的）、退出码、假 curl 收到的请求。门禁（tools/gate.py）里跑。
+# 不联网地测随程序装的工具 web（assets/tools/web）：假的 curl 排在 PATH 里，照录下来的真回答（tools/web-tool-test/，2026-12-07 用 curl 真调各家录的，裁短了）
+# 答。每一种 sh 各跑一遍整套，核对印出来的字（期望的字在 tools/web-tool-test/expected/，是另用一份独立的程序照约定的格式从夹具算的）、退出码、
+# 假 curl 收到的请求。伪终端那一套（tools/pty-drive.py）里用一种 sh 跑一遍。脚本和这份测试都取自旧版。
 #
 #   tools/web-tool-test.sh                   找得到的每一种 sh 各跑一遍（dash、bash --posix、busybox sh、zsh 的 sh 模式、mksh；
 #                                            有 nawk 的另用 dash 配 nawk 跑一遍，nawk 是 macOS 的 awk 那一支）
@@ -72,7 +72,7 @@ EOF
 chmod +x "$W/fake/curl"
 
 # 脚本和假 curl 要用的基本命令。
-TOOLS="awk sed tr cat printf mkdir rm"
+TOOLS="awk date sed tr cat printf mkdir rm"
 BUSYBOX=$(command -v busybox || { [ -x /usr/lib/initcpio/busybox ] && echo /usr/lib/initcpio/busybox; } || true)
 mkbin() { # mkbin <目录> <awk 用哪个> <busybox 的或者空>
   local dir=$1 awk=$2 bb=$3 c
@@ -117,8 +117,8 @@ mcp() { # mcp <主机> <答 tools/call 的正文夹具> [头的夹具]：握手�
 run() { # run <参数…>：在沙箱里照 sh web <参数…> 跑，印出的字在 $C/out、$C/err，退出码在 $CODE
   (cd "$C" && env -i HOME="$C" TMPDIR="$C" PATH="$BIN" FAKE="$C" "${SHCMD[@]}" "$TOOL" "$@" >"$C/out" 2>"$C/err")
   CODE=$?
-  if [ -n "$(find "$C" -maxdepth 1 -name 'litemiyu-web.*')" ]; then bad="$bad
-    × web $1 留下了临时文件夹"; rm -rf "$C"/litemiyu-web.*; fi
+  if [ -n "$(find "$C" -maxdepth 1 -name 'mi-agent-web.*')" ]; then bad="$bad
+    × web $1 留下了临时文件夹"; rm -rf "$C"/mi-agent-web.*; fi
 }
 bad=""
 ok() { # ok <说明> <命令…>：命令不成功的记一条
@@ -398,7 +398,6 @@ data: {"result":{"content":[{"type":"text","text":"# Sign in\nURL: https://x\n\n
   done_case "分发：没有子命令、不认识的子命令、用法错"
 }
 
-# 两个脚本里「shared core」那一段要一字不差。
 
 echo "工具 web（不联网）"
 SHELLS=0

@@ -1,1 +1,0 @@
-({job} has reported and is idle.)

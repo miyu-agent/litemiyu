@@ -1,1 +1,0 @@
-The files written before the failure were restored, so no file was changed.

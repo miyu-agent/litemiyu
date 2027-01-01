@@ -1,7 +1,0 @@
-{
-  "_note": "Command-line words added by litemiyu2 (not in resources/tui/cli). acp.effort, acp.effort_default: the \"thinking effort\" config option of litemiyu acp (2026-11-25, helper 22; same words as the full-screen /effort box, effort.loading_title and effort.default).",
-  "cli": {
-    "acp.effort": "Thinking effort",
-    "acp.effort_default": "Default"
-  }
-}

@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+'use strict';
+
+// Starts the program for this command from the platform package. Installation normally replaces this file with
+// a hard link to the program itself (see install.js); this script is what runs when that did not happen.
+
+const fs = require('fs');
+const path = require('path');
+const { COMMANDS, root } = require('../lib/platform.js');
+
+const name = path.basename(__filename);
+let file;
+try {
+  file = path.join(root(), 'bin', COMMANDS[name]);
+} catch (error) {
+  console.error(`${name}: ${error.message}`);
+  process.exit(1);
+}
+const args = process.argv.slice(2);
+
+function failed(why) {
+  console.error(`${name}: cannot start ${file}: ${why}`);
+  process.exit(1);
+}
+
+// Checked first: a failing process.execve() aborts Node.js, and a file that is not a program would be run by the shell.
+try {
+  fs.accessSync(file, fs.constants.X_OK);
+  const head = Buffer.alloc(64);
+  const fd = fs.openSync(file, 'r');
+  const got = fs.readSync(fd, head, 0, 64, 0);
+  fs.closeSync(fd);
+  // ELF, Mach-O
+  if (got < 64 || !['7f454c46', 'cffaedfe'].includes(head.toString('hex', 0, 4))) {
+    failed('the file is damaged, install the package again');
+  }
+} catch (error) {
+  failed(error.message);
+}
+
+// Where Node.js can replace itself with the program, do that: nothing of Node.js stays in memory.
+if (typeof process.execve === 'function') {
+  process.execve(file, [file, ...args], process.env);
+}
+
+// Otherwise stay as its parent. The terminal sends Ctrl+C and Ctrl+\ to both processes, so with a terminal those are only
+// ignored here; signals sent to this process alone are passed on. Ctrl+Z and window size changes reach both anyway.
+let child;
+try {
+  child = require('child_process').spawn(file, args, { stdio: 'inherit' });
+} catch (error) {
+  failed(error.message);
+}
+const passed = ['SIGINT', 'SIGQUIT', 'SIGTERM', 'SIGHUP', 'SIGUSR1', 'SIGUSR2'];
+const terminal = process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY;
+for (const signal of passed) {
+  process.on(signal, () => {
+    if (!(terminal && (signal === 'SIGINT' || signal === 'SIGQUIT'))) {
+      child.kill(signal);
+    }
+  });
+}
+child.on('error', (error) => failed(error.message));
+child.on('exit', (code, signal) => {
+  if (signal) {
+    process.removeAllListeners(signal);
+    process.kill(process.pid, signal);
+  }
+  process.exit(code === null ? 1 : code);
+});

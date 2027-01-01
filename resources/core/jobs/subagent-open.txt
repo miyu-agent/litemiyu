@@ -1,1 +1,0 @@
-<subagent-report job="{job}" title="{title}" reason="{reason}">

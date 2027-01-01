@@ -1,0 +1,30 @@
+//! 全屏终端界面。写着 `pub` 的几样，行式的头、配置程序也用。
+pub mod app;
+mod code;
+mod crash;
+mod footer;
+pub mod geo;
+pub mod input;
+mod jobs;
+pub mod keys;
+pub mod menu;
+pub mod meter;
+pub mod md;
+mod md_table;
+#[cfg(test)]
+mod md_tests;
+pub mod opt;
+mod path;
+mod peek;
+pub mod screen;
+mod status;
+mod titles;
+pub mod style;
+pub mod term;
+pub mod text;
+pub mod theme;
+pub mod timeline;
+mod toast;
+pub mod tx;
+pub mod words;
+mod win;

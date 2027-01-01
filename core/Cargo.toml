@@ -1,0 +1,43 @@
+[package]
+name = "yujian"
+description = "AI agent sessions, tools and model APIs in one small library"
+version = "0.1.0"
+edition.workspace = true
+license = "MPL-2.0"
+
+[lib]
+doctest = false
+
+[[test]]
+# 像别的程序那样用这个库的测试：要不打开 testing 的那一份库，所以不跟着整个仓库的测试一起编，单独叫（见那个文件的开头）。
+name = "host"
+test = false
+
+[dependencies]
+libc = { version = "0.2", default-features = false }
+# 下面这些只给 https 用，见 DESIGN.md「HTTPS」。
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"], optional = true }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"], optional = true }
+aes-gcm = { version = "0.10", default-features = false, features = ["aes"], optional = true }
+sha2 = { version = "0.10", default-features = false, features = ["force-soft-compact"], optional = true }
+hmac = { version = "0.12", default-features = false, optional = true }
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "ecdsa"], optional = true }
+p384 = { version = "0.13", default-features = false, features = ["ecdsa"], optional = true }
+rsa = { version = "0.9", default-features = false, features = ["sha2"], optional = true }
+
+# 旧的 Android 自带的根证书太旧，又不跟着系统更新：7.0 里没有 Let's Encrypt 的。别的系统只用系统的。
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = { version = "1", optional = true }
+
+[features]
+default = ["tls", "agent"]
+# 给别的程序用的 `Agent`，和它们自己的工具。仓库里的程序直接用 `Core`，不打开它。
+agent = []
+# 不带它的版本小一半，连不了 https：给存储很小的设备。
+tls = ["dep:rustls", "dep:webpki", "dep:aes-gcm", "dep:sha2", "dep:hmac", "dep:p256", "dep:p384", "dep:rsa", "dep:webpki-roots"]
+# 测试用的一套：假服务器、每条测试自己的一份配置项和写盘线程、停着的钟。只许写在 [dev-dependencies] 里（tools/check-layers.sh 看着）。
+testing = []
+
+[lints.rust]
+# 见上一层的 `Cargo.toml`。
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(phone)"] }

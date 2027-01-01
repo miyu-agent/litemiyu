@@ -1,118 +1,163 @@
-# 在 MIPS64 的龙芯上编 LiteMiyu（研究记录，不发布）
+# 在 MIPS64 的龙芯上编译
 
-> 2026-12 做的可行性研究，留在仓库里作为记录。LiteMiyu 不为这个平台出发行包（2026-12-19 项目主人定）：想在
-> MIPS64 的机器上用的，可以照这里的做法自己编。
+> <sub>本文档由 Anthropic 的 Claude Opus 5.6 生成。</sub>
 
-适用的机器：龙芯 3A4000 及更早的 MIPS64 处理器（小端，`uname -m` 显示 `mips64`），以及别的小端 MIPS64 Linux 机器。
-龙芯 3A5000 及以后是 LoongArch，用发行包里的 `linux-loongarch64` 那一份，不用看这里。
+mi 不为 MIPS64 的处理器提供发行包。这一页介绍怎样在一台 x86-64 的 Linux 电脑上，为 MIPS64 的龙芯电脑编译 mi，再把它安装到龙芯电脑上。
 
-## 结论
+这里的步骤只在模拟器（`qemu-mips64el` 的用户态模拟）里验证过，还没有在真正的龙芯电脑上运行过，见 [测试过什么](#测试过什么)。
 
-- **编得出来，能用**：全静态的单个文件，6.5 MB 左右；全屏界面、终端原始模式、对话、联网、冒烟测试都正常，闲着不占 CPU。
-- **要额外处理三件事**（下面一件件说）：一个 `libc` 的补丁、不加 `-C relocation-model=static`、标准库和 musl 的 C 库都要自己编。
-- 以上都是在 x86_64 的 Linux 上交叉编译、在 qemu 的用户态模拟器（qemu-mips64el 11.1）里验证的，**没有在真的龙芯机器、真的内核上跑过**。
-- 全仓测试在模拟器里跑过一遍，没有找到指向程序本身的问题（见「测试结果」）。
+## 适用的电脑
 
-研究时用的源码是 `a7af767`（2026.12.3），工具链是仓库钉的 `nightly-2026-10-25`（rustc 1.101.0）。
+请先在龙芯电脑上运行 `uname -m`：
 
-## 三件额外的事
-
-### 1. `libc` 0.2.191 漏掉了 mips64，联网全坏（要打补丁）
-
-`libc` 0.2.191 的 `src/new/linux_uapi/asm/mod.rs` 把 `"mips"`、`"mips32r6"` 写了两遍，漏了 `"mips64"`、`"mips64r6"`，
-mips64 因此用了通用的套接字常量（`SOL_SOCKET` 成了 1，MIPS 上是 0xffff；`SO_RCVTIMEO`、`SO_REUSEADDR` 等也不对）。
-结果是每一次设套接字选项都报 `Protocol not available`（errno 99），程序连不上任何服务器、反复重连；标准库自己的
-`TcpListener::bind`、`set_read_timeout` 一样踩到，所以只改 LiteMiyu 自己的代码不够。
-
-上游 2026-10-20 已经修了（rust-lang/libc `299afed`，「fix typos that rule out mips64{,r6} by accident」），但到 2026-12-19 还没有发新版；
-nightly 的标准库也还是 0.2.191（2026-12-18 的 nightly 也是）。等标准库用上修过的版本，这一条就不用了。
-
-现在的做法：拷一份 `libc` 0.2.191 的源码，打上 [`libc-0.2.191-mips64.patch`](libc-0.2.191-mips64.patch)（只改上面那一处），编的时候用
-cargo 的 `--config 'patch.crates-io.libc.path="<那份源码>"'` 换掉它。发版的编法连标准库一起重编（`-Zbuild-std`），补丁对标准库也生效。
-加了 `patch` 以后 `Cargo.lock` 会变，不能带 `--locked`；编完把 `Cargo.lock` 还原。
-
-验证：一个只开端口、连上、设读超时的小程序，不打补丁 `abort`，打了补丁正常；打了补丁的 LiteMiyu 能连本机的假服务器说完一句。
-另外把 76 个常用常量（套接字、文件、信号、错误码、ioctl……）和 musl 头文件里的逐个比过，打了补丁以后都一致。
-
-### 2. 不能加 `-C relocation-model=static`
-
-发版的编法（`tools/order.py`、`tools/cross.py` 的 `release_flags`）为了省空间加 `-C relocation-model=static`。在 mips64 上这样编，
-有的函数开头照 `$t9`（`$25`）寄存器算全局指针（`$gp`），调用它的地方却是不设 `$t9` 的 `jal`，函数里取到的地址是错的，一用就段错误。
-一个只用标准库 `mpsc::channel` 加 `recv` 的十几行程序就能重现；去掉这个参数就好了，同样的程序在 riscv64 上没事。
-
-这次编出来的 LiteMiyu 碰巧没踩到（反汇编里照 `$t9` 算地址的 341 个函数没有一个被 `jal` 调到），但换一份代码、换一版工具链就可能踩到，
-所以一律不加。不加以后程序仍然是全静态、非位置无关的可执行文件，调用都经 `jalr $25`，大 0.4 MB 左右（6 379 320 → 6 787 840 字节）。
-[`cross.patch`](cross.patch) 里的 `DYNAMIC_MODEL` 就是做这个的。
-
-### 3. 标准库、musl 的 C 库都要自己编
-
-`mips64el-unknown-linux-muslabi64` 是 Rust 的 Tier 3 目标，rustup 没有现成的标准库，也不带 musl 的 C 库：
-
-- 标准库：用 `-Zbuild-std`（仓库钉的就是 nightly，本来就有 `rust-src`）。发版编法本来就这样编，不用另外做什么。
-- musl：`tools/cross.py` 原有的 `libc` 子命令照 32 位 mipsel 的做法从 musl 1.2.5 源码编 `libc.a` 和启动文件，clang 的参数是 `-march=mips64r2`（龙芯 3A 有硬浮点，不用 mipsel 那样的软浮点参数）。
-- 终端库 rustix 在 MIPS 上要加 `--cfg rustix_use_experimental_asm`，同 mipsel（不加的话 `tcsetattr` 的 ioctl 号不对，进不了原始模式）。
-- 没有现成的标准库，目标默认又是动态链接，所以同 riscv64、loongarch64 一样加 `-C target-feature=+crt-static`。
-
-## 怎么编
-
-在 x86_64 的 Linux 上，要 clang、llvm-ar、llvm-strip、make、qemu-user（`qemu-mips64el`，跑测试才要）：
-
-```sh
-git apply experiments/mips64el/cross.patch        # tools/cross.py 加上这个目标
-# libc 的补丁：拷一份 0.2.191 的源码打上
-cp -r ~/.cargo/registry/src/index.crates.io-*/libc-0.2.191 /tmp/libc-mips64
-patch -d /tmp/libc-mips64 -p1 < experiments/mips64el/libc-0.2.191-mips64.patch
-# musl 1.2.5 的源码包：https://musl.libc.org/releases/musl-1.2.5.tar.gz
-python3 -I tools/cross.py headers musl-1.2.5.tar.gz
-python3 -I tools/cross.py libc mips64el-unknown-linux-muslabi64 musl-1.2.5.tar.gz
-LM2_LIBC_PATCH=/tmp/libc-mips64 python3 -I tools/cross.py build mips64el-unknown-linux-muslabi64
-git checkout Cargo.lock
-# 成品：target/cross/mips64el-unknown-linux-muslabi64/litemiyu
-```
-
-编出来的是全静态的 `ELF 64-bit LSB executable, MIPS, MIPS64 rel2`，LOAD 段按 64 kB 对齐，4 kB、16 kB、64 kB 页的内核都能装。
-拷到机器上直接运行。没有排函数（排函数的清单要在真内核上录），空闲时的内存占用会比排过的发行包高一些。
-
-`cross.patch` 里另有两个只为研究加的开关：`LM2_LIBC_PATCH`（上面用的）和 `LM2_TEST_UNWIND`（跑测试用，见下面）。
-
-## 测试结果
-
-全仓测试要展开（unwind），发版编法用的 `panic = "abort"` 不行：设 `LM2_TEST_UNWIND=1`，标准库照 `std,panic_unwind` 重编、打开
-`panic-unwind,llvm-libunwind` 两个特性；`llvm-libunwind` 在 `-Zbuild-std` 下不会自己编 libunwind，要先用 clang 从
-`rust-src` 带的 `src/llvm-project/libunwind` 编一份 `libunwind.a` 放进 `target/cross/sysroot/mips64/usr/lib/`（换掉 `libc` 子命令放的那个空的）：
-C 和汇编的源文件是 `libunwind.cpp`、`UnwindLevel1.c`、`UnwindLevel1-gcc-ext.c`、`Unwind-sjlj.c`、`UnwindRegistersSave.S`、`UnwindRegistersRestore.S`，
-参数 `--target=mips64el-unknown-linux-muslabi64 -march=mips64r2 --sysroot=… -I<libunwind>/include -O2 -funwind-tables -D_LIBUNWIND_IS_NATIVE_ONLY`
-（C++ 另加 `-fno-exceptions -fno-rtti -nostdinc++ -std=c++17`）。然后：
-
-```sh
-LM2_TEST_UNWIND=1 LM2_LIBC_PATCH=/tmp/libc-mips64 python3 -I tools/cross.py test mips64el-unknown-linux-muslabi64 --workspace --no-fail-fast
-```
-
-在 qemu 的用户态模拟器里跑（打了 libc 补丁，2026-12-19，50 分钟上限到时 lm2-ui 还没跑完）：
-
-| 测试程序 | 结果 |
-|---|---|
-| lm2 的单元测试 | 78 / 78 |
-| 端到端（pty） | 860 过，18 红 |
-| lm2-core | 833 过，5 红 |
-| lm2-json、lm2-macmem、lm2-migrate（两组）、lm2-net、lm2-testkit 等 | 全过 |
-| lm2-ui | 没跑完（排版的大测试在模拟器里每条一分钟以上） |
-
-红的逐条查过，**没有一条是程序在 MIPS64 上的毛病**：
-
-| 测试 | 原因 | 依据 |
+| 显示的内容 | 处理器 | 应该怎样安装 |
 |---|---|---|
-| `foreground_more` ×3、`suspend_wrapped` ×2、`program_moved` ×2 | 模拟器：测试照 `/proc` 找名叫 litemiyu 的进程，找到的是 qemu；`/proc/self/exe` 是模拟的 | 同样的测试在 riscv64、loongarch64 的模拟器里也红 |
-| `probe::each_failure_is_told_apart`、`mcp::…falls_back_to_the_old_transport` | 模拟器慢，10 秒的超时不够 | 同上 |
-| `turn::timer_tests::…cannot_start…` | qemu 自己在线程起不来时断言失败（退出码 134） | 同上 |
-| `acp::stacks::…`、`tools::patch::tests::peak` ×2 | 量的是进程的内存，在模拟器里量到的是 qemu 自己的（翻译缓存） | loongarch64 上同样的 |
-| `named_more::…`、`switch_only::…` | 整套并行跑时的时机 | 单独跑就过 |
-| `terminal_end::holding_the_scrollbar…`、`presets` ×2 | 时机：测试编法（没优化）的程序在 mips64 的模拟器里比 riscv64 慢一倍（起来 0.43 s 对 0.22 s，按键后重画 85 ms 对 41 ms），长回答分几帧到时正文按设计停在回答开头；预设那两条每 60 ms 按一次 ↓，重画跟不上就按过了头 | 把 riscv64 拖慢以后同样会停在开头（20 次 7 次）；手动走 `/config` → 预设，mips64 上正常 |
-| `shellhook::real_reports` ×3、`shellhook::stay::…` | 模拟器：litemiyu 给外壳发 `SIGUSR1` 以前看外壳的 `/proc/<pid>/status` 里 `SigCgt` 有没有接这个信号。MIPS 上 `SIGUSR1` 是 16 号，x86 上是 10 号；测试里的外壳是宿主 x86 的 bash，litemiyu 照 16 号查，认为没接，不发 | 实测宿主 bash 接的是第 10 位；真 MIPS 机器上外壳也是 MIPS 程序，编号一致（推测，没在真机上验） |
-| `open_typing::…` | 慢：要打开几十 MB 的会话日志，测试给 300 秒 | 推测，单跑 300 秒内没跑完 |
+| `mips64` | 龙芯 3A4000 以及更早的 3 号系列 | 按照这一页的步骤编译 |
+| `loongarch64` | 龙芯 3A5000 以及更新的型号 | 使用发行包，只支持新世界的系统，见 [安装和迁移](../../docs/安装和迁移.md) |
 
-## 没做的
+其他小端的 MIPS64 电脑，如果处理器支持 MIPS64 第 2 版（`mips64r2`）的指令集，并且运行 64 位的 Linux，也可以使用这一页的步骤。大端的 MIPS64 电脑不适用。
 
-- 没有在真的龙芯机器上跑过；要发版还得有真内核的环境录排函数的清单（照 `bench/loongarch64_order.py`），再量占用。
-- 没有做发行包、系统包、安装脚本（deb 的架构名会是 `mips64el`）。
-- 上游 `libc` 发了修过的版本、nightly 的标准库也换上以后，第 1 件事就不用了；第 2、3 件会一直在。
+因为 Rust 官方没有提供可以在 MIPS64 上运行的编译器，所以不能直接在龙芯电脑上编译。
+
+## 准备编译用的电脑
+
+以下的准备和编译都在 x86-64 的 Linux 电脑上进行。你需要安装：
+
+- [rustup](https://rustup.rs)。第一次编译时，它会自动下载指定日期的 nightly；
+- `clang` 和 `llvm`，用来编译 C 语言的部分和链接程序；
+- `gcc`、`make`、`patch`、`curl`、`git`。
+
+在 Debian 上，除 rustup 以外的用 `sudo apt install clang llvm gcc libc6-dev make patch curl git` 安装，在 Arch Linux 上用 `sudo pacman -S clang llvm gcc make patch curl git` 安装。
+
+然后把源码下载到 `~/mi`。如果你把它放在其他位置，请相应地修改后面的命令：
+
+```bash
+git clone https://github.com/miyu-agent/mi ~/mi
+```
+
+## 准备 C 语言的标准库
+
+其他平台可以用 rustup 下载编译好的 C 语言标准库 `musl`，MIPS64 没有，所以需要自己编译一份。下面的命令把它安装在 `~/mips64el/musl`，不会影响系统里的其他程序：
+
+```bash
+mkdir -p ~/mips64el
+cd ~/mips64el
+curl -fLO https://musl.libc.org/releases/musl-1.2.5.tar.gz
+echo "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  musl-1.2.5.tar.gz" | sha256sum -c
+tar -xf musl-1.2.5.tar.gz
+cd musl-1.2.5
+CC="clang --target=mips64el-linux-muslabi64 -march=mips64r2" AR=llvm-ar RANLIB=llvm-ranlib \
+  ./configure --target=mips64el-linux-muslabi64 --prefix="$HOME/mips64el/musl" --disable-shared
+make -j"$(nproc)" install
+```
+
+Rust 在链接时还会寻找另外三个文件。mi 用不到它们的内容，但是缺少它们就无法链接，所以再建立三个空的：
+
+```bash
+cd ~/mips64el/musl/lib
+clang --target=mips64el-linux-muslabi64 -march=mips64r2 -c -x c /dev/null -o crtbeginS.o
+cp crtbeginS.o crtendS.o
+llvm-ar rcs libunwind.a
+```
+
+## 准备修正过的 libc 库
+
+Rust 的标准库使用一个名为 `libc` 的库，里面写着各个平台的常量。它的 0.2.191 版写错了 MIPS64 的网络常量，指定日期的 nightly 使用的正是这一版。mi 自己使用的是已经修正的 0.2.192 版，所以对话、联网和其他功能都不受影响，只有在浏览器里登录 MCP 服务时会失败，并且提示“无法在本机接收登录结果：Protocol not available”。
+
+如果你需要这个功能，请下载 0.2.191 版的源码，再加上仓库里的补丁。补丁只修改了一处：
+
+```bash
+cd ~/mips64el
+curl -fLO https://static.crates.io/crates/libc/libc-0.2.191.crate
+echo "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a  libc-0.2.191.crate" | sha256sum -c
+tar -xf libc-0.2.191.crate
+patch -d libc-0.2.191 -p1 < ~/mi/experiments/mips64el/libc-0.2.191.patch
+```
+
+`libc` 在 0.2.192 版修正了这个错误，等 Rust 的标准库也使用这一版以后，这一步就不再需要了。2026 年 12 月 31 日查看时，Rust 的开发版本使用的仍然是 0.2.191 版。运行下面的命令，可以查看指定日期的 nightly 使用哪一版：
+
+```bash
+cd ~/mi
+grep -A1 'name = "libc"' "$(rustc --print sysroot)/lib/rustlib/src/rust/library/Cargo.lock"
+```
+
+如果显示的是 0.2.192 或者更新的版本，请跳过这一步，并且使用下一节里不带补丁的编译命令。
+
+## 编译
+
+第一次编译需要联网下载依赖。运行：
+
+```bash
+cd ~/mi
+export MUSL_HOME="$HOME/mips64el/musl"
+TARGET=mips64el-unknown-linux-muslabi64 tools/build-min.sh --config "patch.crates-io.libc.path='$HOME/mips64el/libc-0.2.191'"
+git checkout Cargo.lock
+```
+
+编译时会显示一条警告，内容是 ``patch `libc v0.2.191 …` was not used in the crate graph``。这是正常的：补丁只用于标准库，mi 自己不需要它。因为换用了修正过的 `libc`，编译以后 `Cargo.lock` 会多出几行，最后一条命令用来还原它。
+
+如果你跳过了上一节，请改用下面的命令，这样 `Cargo.lock` 不会改变，也就不需要还原：
+
+```bash
+cd ~/mi
+export MUSL_HOME="$HOME/mips64el/musl"
+TARGET=mips64el-unknown-linux-muslabi64 tools/build-min.sh --locked
+```
+
+完成以后，`target/mips64el-unknown-linux-muslabi64/release/` 里有三个程序：`mi`、`mi-config` 和 `mi-mcp`。它们都是静态链接的，不依赖龙芯电脑上的其他库。
+
+## 安装到龙芯电脑上
+
+先把三个程序，以及 AI 联网搜索用的脚本打包：
+
+```bash
+cd ~/mi
+mkdir -p ~/mips64el/mi-agent
+cp target/mips64el-unknown-linux-muslabi64/release/{mi,mi-config,mi-mcp} ~/mips64el/mi-agent/
+cp -r assets/tools ~/mips64el/mi-agent/
+tar -czf ~/mips64el/mi-agent-mips64el.tar.gz -C ~/mips64el mi-agent
+```
+
+把 `~/mips64el/mi-agent-mips64el.tar.gz` 复制到龙芯电脑上，然后在龙芯电脑上运行：
+
+```bash
+mkdir -p ~/.local/lib ~/.local/bin
+tar -xf mi-agent-mips64el.tar.gz -C ~/.local/lib
+ln -sf ~/.local/lib/mi-agent/{mi,mi-config,mi-mcp} ~/.local/bin/
+```
+
+这样程序保存在 `~/.local/lib/mi-agent`，三个命令放在 `~/.local/bin`，和安装脚本使用的位置相同。三个程序和 `tools` 目录必须放在一起，请不要单独移动其中的一个。联网搜索用的脚本需要系统里有 `curl`。
+
+最后运行 `mi --version`，显示版本号就说明安装成功。如果提示找不到命令，请把 `~/.local/bin` 加入 `PATH`。
+
+以后更新时，请先用 `git pull` 更新源码，再重新编译和安装。`~/mips64el/musl` 可以继续使用；如果新版更换了 nightly 的日期，请重新检查 `libc` 的那一步。安装脚本不支持 MIPS64，不能用来更新。
+
+## 测试过什么
+
+以下结果来自 2026 年 12 月 31 日的源码，在 x86-64 的 Linux 上用 clang 23.1.5 编译，在 `qemu-mips64el` 11.1.4 里运行：
+
+| 内容 | 结果 |
+|---|---|
+| 三个程序的大小 | `mi` 约 2.97 MB，`mi-config` 约 0.86 MB，`mi-mcp` 约 1.28 MB |
+| 界面、对话、运行命令、撤回、压缩、配置程序、应急模式、`mi ask`，使用 HTTP 和 HTTPS（TLS 1.2 和 1.3） | 26 个场景全部通过 |
+| MCP：本机的服务、用 HTTP 和 HTTPS 连接的服务、在浏览器里登录 | 13 个场景中 11 个通过，2 个在模拟器里无法判断。因为模拟器里的环境变量 `MI_AGENT_BIN` 指向模拟器自己，这些场景里的命令改用了程序的完整路径 |
+| 单元测试 | 测试时共 2342 条，之后又增加了一些。运行了 2197 条，2191 条通过，6 条没有通过；其余的在模拟器里无法运行，或者平时就不运行 |
+| 代码里用到的系统常量和数据结构，与 `musl` 的头文件比较 | 345 项全部一致 |
+
+没有通过的测试都逐条检查过原因，没有发现 mi 在 MIPS64 上的错误：
+
+| 测试 | 没有通过的原因 |
+|---|---|
+| 单元测试 `the_writer_takes_no_signals`、`a_command_starts_clean_and_a_failure_says_why` | 模拟器：测试从 `/proc` 读取被屏蔽的信号，读到的是编译用的电脑的信号编号，而 MIPS 的编号不同。用一个只有十几行的程序单独确认过 |
+| 单元测试 `a_waiter_that_leaves_is_let_go_and_a_closed_session_gets_nothing`、`the_model_of_a_session_cannot_wait_and_is_not_told_of_it` | 模拟器：AI 的命令再启动 mi 时，启动的是模拟器。riscv64 的模拟器里同样不能通过 |
+| 单元测试 `anything_else_takes_back_the_question_of_deleting` | 模拟器较慢：无法读取剪贴板的提示出现得晚，覆盖了测试要检查的提示。riscv64 的模拟器里同样不能通过 |
+| 单元测试 `every_zone_of_the_system_agrees_with_the_library` | `musl` 1.2.5 的错误：只切换过一次时间的时区，切换以前的时刻也按照切换以后的规则计算。mi 自己计算时间，结果是正确的。riscv64 的结果相同 |
+| 场景 `many_mcp_calls_leave_nothing_behind`、`mcp_servers_go_with_whatever_ends_first` | 模拟器：前一个测量内存，量到的是模拟器的内存；后一个从 `/proc` 里寻找 mi 的进程，找到的是模拟器 |
+
+## 没有测试过什么
+
+- **没有在真正的龙芯电脑上运行过。** 模拟器使用的是编译用的电脑的内核，所以龙芯的内核、16 kB 的内存页都没有验证过。程序按照 64 kB 对齐，一般可以在 4 kB、16 kB 和 64 kB 的内存页上载入。
+- **没有避开龙芯 3 号处理器的一个硬件缺陷。** 这些处理器执行原子操作的 `ll`、`sc` 指令时，少数情况下会误报成功，Linux 内核为此加了[专门的处理](https://github.com/torvalds/linux/blob/v6.12/arch/mips/include/asm/sync.h#L113-L144)。Rust 使用的编译工具没有对应的选项，所以程序在真机上可能偶尔卡住或者出错。模拟器里看不出这个问题。
+- **没有测量过内存占用。** 这样编译的程序不会把少用的代码单独分开，因此占用的内存会比发行包多。
+- 子代理、会话之间发送消息，以及让 AI 的命令再启动 mi 的功能，在模拟器里无法完整运行，没有全部验证。
+- 程序崩溃时，`crash.log` 里通常没有崩溃的位置，只有信号的名称。

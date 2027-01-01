@@ -1,2 +1,5 @@
-/target/
+target/
+/mi
+/mi-config
+/mi-mcp
 __pycache__/

@@ -1,1 +1,0 @@
-<turn-ended reason="restarted">A planned restart of LiteMiyu stopped this turn.</turn-ended>

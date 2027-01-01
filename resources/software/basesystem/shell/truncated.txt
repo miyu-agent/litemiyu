@@ -1,1 +1,0 @@
-(Showed the start and end of {total} characters.)

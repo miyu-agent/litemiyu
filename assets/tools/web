@@ -11,7 +11,7 @@ export LC_ALL
 NAME0=web
 
 # --- shared core ---
-UA='litemiyu-web/1'
+UA='mi-agent-web/1'
 MCPV='2025-06-18'
 
 # Answers and requests go through files in a private temporary folder, removed on exit: some shells change bytes
@@ -21,7 +21,7 @@ trap 'if [ -n "$tmp" ]; then rm -rf "$tmp"; fi' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 open_tmp() {
-  tmp=${TMPDIR:-/tmp}/litemiyu-web.$$.$(awk 'BEGIN { srand(); print srand() }')
+  tmp=${TMPDIR:-/tmp}/mi-agent-web.$$.$(date +%s)
   (umask 077 && mkdir "$tmp") 2>/dev/null || {
     tmp=''
     echo "$NAME0: cannot create a temporary folder in ${TMPDIR:-/tmp}." >&2
@@ -66,7 +66,7 @@ mcp_post() {
 # handshake, then the call. The answer goes to $tmp/said. On failure writes a reason to $tmp/out and returns 3, or 4
 # when rate limited.
 mcp_call() {
-  mcp_post "$1" '' "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"$MCPV\",\"capabilities\":{},\"clientInfo\":{\"name\":\"litemiyu-web\",\"version\":\"1\"}}}" "$3" "$tmp/said"
+  mcp_post "$1" '' "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"$MCPV\",\"capabilities\":{},\"clientInfo\":{\"name\":\"mi-agent-web\",\"version\":\"1\"}}}" "$3" "$tmp/said"
   rc=$?
   if [ "$rc" != 0 ]; then curl_why "$rc" >"$tmp/out"; return 3; fi
   meta=$(awk '
@@ -356,7 +356,7 @@ do_search() {
   open_tmp
   printf '%s\n' "$*" | json_text >"$tmp/q"
   echo >>"$tmp/q"
-  sid=$(printf '%08x%08x' "$$" "$(awk 'BEGIN { srand(); print srand() }')")
+  sid=$(printf '%08x%08x' "$$" "$(date +%s)")
   : >"$tmp/why"
   for src in exa parallel firecrawl anysearch; do
     st=0
@@ -422,7 +422,7 @@ do_fetch() {
   open_tmp
   printf '%s\n' "$url" | json_text >"$tmp/q"
   echo >>"$tmp/q"
-  sid=$(printf '%08x%08x' "$$" "$(awk 'BEGIN { srand(); print srand() }')")
+  sid=$(printf '%08x%08x' "$$" "$(date +%s)")
   : >"$tmp/why"
   for src in exa firecrawl parallel; do
     st=0

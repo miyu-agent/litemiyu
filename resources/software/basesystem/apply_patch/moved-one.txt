@@ -1,1 +1,0 @@
-Moved "{path}" to "{to}": 1 hunk.

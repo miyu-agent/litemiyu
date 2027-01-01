@@ -1,1 +1,0 @@
-An image was attached here ({name}, from {path}), but it is over 2000 pixels per side, so it was left out.

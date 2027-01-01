@@ -1,1 +1,0 @@
-[{mime}, {bytes} bytes, not shown]

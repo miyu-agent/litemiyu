@@ -1,1 +1,0 @@
-The tool "{name}" was uninstalled.

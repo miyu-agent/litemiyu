@@ -1,7 +1,8 @@
 {
-  "source": "docs/zh/guide/benchmark.md 的「轻度使用」表（2026-12-10）；数字照表里写的原样抄，light_use_chart.py 只照它画、不改数",
+  "source": "docs/性能测试.md 的「轻度使用」表（2026-12-31）；数字照表里写的原样抄，light_use_chart.py 只照它画、不改数；有 _text 的照它写，条的长短仍照数画",
+  "note": {"zh": "mi 的数据来自 2026-12-31 的开发版。", "en": "The figures for mi are from the development build of 2026-12-31."},
   "apps": [
-    {"name": "LiteMiyu", "mark": "accent", "memory_mib": "2.2", "cpu_percent": "0.052", "install_mib": "4.9"},
+    {"name": "mi", "mark": "accent", "memory_mib": "0.55", "memory_mib_text": "562 KB", "cpu_percent": "0.015", "install_mib": "3.5"},
     {"name": "NullClaw", "memory_mib": "12.1", "cpu_percent": "0.019", "install_mib": "5.2"},
     {"name": "Miyu", "mark": "accent2", "memory_mib": "20.1", "cpu_percent": "0.086", "install_mib": "65.8"},
     {"name": "jcode", "memory_mib": "97.0", "cpu_percent": "0.148", "install_mib": "148.4"},
