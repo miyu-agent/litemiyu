@@ -16642,13 +16642,14 @@ def data_left_in_the_old_place_is_not_a_first_run():
 def script_tests(*cmd):
     """跑 `tools/` 里安装脚本的一份测试，没有全过的把它印的话交出来。`sh` 用这台机器上的；别的 sh、awk 手工跑，用法在两份测试的开头。"""
     here = os.path.dirname(os.path.abspath(__file__))
-    p = subprocess.run([cmd[0], f"{here}/{cmd[1]}", *cmd[2:]], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=580, env={**os.environ, "JOBS": "4"})
+    p = subprocess.run([cmd[0], f"{here}/{cmd[1]}", *cmd[2:]], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, env={**os.environ, "JOBS": "4"})
     bad = [l for l in p.stdout.splitlines() if not re.match(r"过了 |  过  ", l)]
     assert p.returncode == 0, "\n".join(bad)[-3000:] + p.stderr[-2000:]
 
 
 def the_installer_installs_updates_and_removes():
-    script_tests("bash", "install-test.sh", "--every", "4", "--shell", "dash" if shutil.which("dash") else "bash")
+    """断在中途的几组每隔 25 个命令断一次；每一个都断、别的 sh，改了 `install.sh` 时单独跑，`ci.yml` 里也是单独一个任务。"""
+    script_tests("bash", "install-test.sh", "--every", "25", "--shell", "dash" if shutil.which("dash") else "bash")
 
 
 def the_installer_moves_the_old_data():
@@ -18115,7 +18116,7 @@ def certificates_are_read_after_the_program_was_replaced():
 
 class Names:
     """假的 mDNSResponder，macOS 上解析域名问的那个系统服务，写法照苹果开源的 `dnssd_ipc.h`。`say` 是收到一个名字以后做什么：`(4 或者 6, 地址)` 是一个答复，
-    地址空的是没有这一种，`None` 是到了系统的时限，`(5, "")` 是中间的一个别名；连问题收没收到都不说的，`say` 是 `None`。答完了不挂断，等问的人自己走。
+    `fe80::1%7` 是第 7 个网口上的，地址空的是没有这一种，`None` 是到了系统的时限，`(5, "")` 是中间的一个别名；连问题收没收到都不说的，`say` 是 `None`。答完了不挂断，等问的人自己走。
 
     系统带的客户端库只连固定的地方，所以往程序里插一小段代码（`env`），连那里的改连这里；程序另起的那一份没有环境变量，问的是真的。"""
 
@@ -18163,8 +18164,9 @@ __attribute__((used, section("__DATA,__interpose"))) static struct { int (*to)(i
                 s.sendall(bytes(4))
                 for i, (kind, ip) in enumerate(self.say):
                     err = -65568 if ip is None else -65554
+                    ip, _, on = (ip or "").partition("%")
                     ip = b"\5alias\4test\0" if kind == 5 else socket.inet_pton(socket.AF_INET6 if kind == 6 else socket.AF_INET, ip) if ip else b""
-                    body = struct.pack(">IIi", (2 if ip else 0) | (i + 1 < len(self.say)), 0, 0 if ip else err) + name + struct.pack(">3H", {4: 1, 5: 5, 6: 28}[kind], 1, len(ip)) + ip + struct.pack(">I", 60)
+                    body = struct.pack(">IIi", (2 if ip else 0) | (i + 1 < len(self.say)), int(on or 0), 0 if ip else err) + name + struct.pack(">3H", {4: 1, 5: 5, 6: 28}[kind], 1, len(ip)) + ip + struct.pack(">I", 60)
                     s.sendall(struct.pack(">4I8sI", 1, len(body), 0, 72, who, 0) + body)
             f.read(1)       # 问的人挂断
         self.on -= 1
@@ -18179,7 +18181,8 @@ def a_name_is_resolved_without_the_big_library():
     都说没有的，另起一份程序用 `getaddrinfo` 再问一次（那一份问的是真的系统服务，认得本机的名字）。问完了都收干净，占用不涨。"""
     for name, say, times in [("two", [(5, ""), (6, "::1"), (5, ""), (4, "127.0.0.1")], 1), ("late", [(4, "127.0.0.1")], 1), ("none", [(6, ""), (4, "")], 1), ("many", [(4, "127.0.0.1"), (6, "")], 8)]:
         names = Names(say)
-        t = start("names-" + name, [reply(said(f"第{i}句到了😀")) for i in range(times)], host=name + ".localhost", env=names.env)     # 不留连接：一句解析一次
+        host = SYSTEM.named if name == "none" else name + ".localhost"       # 另起的那一份问的是真的系统服务，它要认得
+        t = start("names-" + name, [reply(said(f"第{i}句到了😀")) for i in range(times)], host=host, env=names.env)     # 不留连接：一句解析一次
         held = lambda: (names.on, len(SYSTEM.kids(t.pid)), len(SYSTEM.fds(t.pid)), SYSTEM.threads(t.pid))
         for i in range(times):
             t.type(f"第{i}次问")
@@ -18188,7 +18191,7 @@ def a_name_is_resolved_without_the_big_library():
                 until(t, lambda: held()[:2] == (0, 0), "头一次收干净")
                 t.pump(0.5)
                 first = held()
-        assert names.asked == [(15, 3, name + ".localhost")] * times and "重试" not in t.screen.text(), (names.asked, t.screen.text())
+        assert names.asked == [(15, 3, host)] * times and "重试" not in t.screen.text(), (names.asked, t.screen.text())
         until(t, lambda: held() == first, f"描述符、线程、子进程回到头一次以后的样子 {first}")
         assert unreaped(t.pid) == [], "解析的那一份退出了没有收掉"
         t.close()
@@ -18210,12 +18213,15 @@ def a_name_is_resolved_without_the_big_library():
 
 
 ONCE = "[request]\nretries = 0\n"
+# 哪个网络上都去不了的一个地址。
+FAR = [(6, "fe80::1%9999"), (4, "")]
 
 
 def an_address_that_leads_nowhere_is_looked_up_once_more():
-    """问到的都去不了（只有 IPv6 的网络上，IPv4 的地址是这样），也另起一份问：它问到了的用它的（那一份问的是真的系统服务，认得这个名字）。"""
-    names = Names([(4, "255.255.255.255"), (6, "")])
-    t = start("names-far", [reply(said("到了😀"))], host="far.localhost", env=names.env, prep=lambda root: write_config(root, ONCE))
+    """问到的都去不了（只有 IPv6 的网络上，IPv4 的地址是这样；这里用一个不存在的网口上的），也另起一份问：它问到了的用它的（那一份问的是真的系统服务，
+    认得这个名字）。"""
+    names = Names(FAR)
+    t = start("names-far", [reply(said("到了😀"))], host=SYSTEM.named, env=names.env, prep=lambda root: write_config(root, ONCE))
     t.type("在吗")
     answered(t, "到了😀")
     until(t, lambda: names.on == 0 and not SYSTEM.kids(t.pid), "收干净")
@@ -18226,7 +18232,7 @@ def an_address_that_leads_nowhere_is_looked_up_once_more():
 
 def an_address_that_stays_out_of_reach_is_not_called_unknown():
     """另起的一份也没有问到（换成一段什么都不说的脚本）：用原来那几个去连，说的是连不上，不是没有这个名字。"""
-    names = Names([(4, "255.255.255.255"), (6, "")])
+    names = Names(FAR)
     t = start("names-gone", [], host="gone.localhost", env=names.env, own=True, prep=lambda root: write_config(root, ONCE))
     script(t.root + "/bin/new", f"echo 1 >> '{t.root}/asked'")
     os.rename(t.root + "/bin/new", t.root + "/bin/mi")
@@ -18242,9 +18248,9 @@ def an_address_that_stays_out_of_reach_is_not_called_unknown():
 def a_name_the_system_gave_up_on_is_not_looked_up_again():
     """系统说等到了时限、一个地址都没有的，不再另起一份（那一份认得这个名字，起了就连上了）：再问一次只是再等一遍。"""
     names = Names([(6, None), (4, None)])
-    t = start("names-slow", [reply(said("不该到"))], host="slow.localhost", env=names.env, prep=lambda root: write_config(root, ONCE))
+    t = start("names-slow", [reply(said("不该到"))], host=SYSTEM.named, env=names.env, prep=lambda root: write_config(root, ONCE))
     t.type("在吗")
-    t.wait(lambda s: "无法解析域名 slow.localhost" in s or "不该到" in s)
+    t.wait(lambda s: f"无法解析域名 {SYSTEM.named}" in s or "不该到" in s)
     until(t, lambda: names.on == 0, "收干净")
     assert len(names.asked) == 1 and not t.fake.requests and not SYSTEM.kids(t.pid), (names.asked, t.screen.text())
     t.close()
@@ -22629,10 +22635,20 @@ def what_cannot_be_seen_never_runs(kind):
     t.send("\r")
     t.back("第一遍😀")
     assert heard(t.fake.requests[0])[0].strip("'\"") == at, heard(t.fake.requests[0])
-    ran = lambda: os.path.exists(t.root + "/work/坏了")
-    for before, after in [("cat ", ""), ("cat '", "'"), ('cat "', '"')]:
+    ran, times = lambda: os.path.exists(t.root + "/work/坏了"), iter(range(1, 9))
+
+    def paste(before, seen):
+        """写到一半时贴，等贴的字出来再按后面的。"""
         t.send(f"{before}\x16")
-        t.pump(0.4)
+        t.wait(lambda s: seen in s.rpartition("> ")[2])
+
+    def finish(after):
+        """写完、运行，等提示符回来：接着写的一条印得出来，前面的就都运行完了。"""
+        n = next(times)
+        t.send(f"{after}\recho 第$((40 + {n}))条\r")
+        t.back(f"\n第{40 + n}条")
+    for before, after in [("cat ", ""), ("cat '", "'"), ('cat "', '"')]:
+        paste(before, "坏")
         t.send(after + "; echo\r")
         t.back("里面的字😀")
         assert not ran(), before
@@ -22640,10 +22656,8 @@ def what_cannot_be_seen_never_runs(kind):
         t.wait(lambda s: s.strip() == ">")
     if kind != "fish":
         for before, after in [('echo "头\r', '"'), ("cat <<E\r", "\rE"), ("echo `echo ", "`")]:
-            t.send(f"{before}\x16")
-            t.pump(0.4)
-            t.send(after + "\r")
-            t.pump(0.3)
+            paste(before, "坏")
+            finish(after)
             assert not ran(), before
     pasteboard(t.root, text_plain=b"$(touch \xe5\x9d\x8f\xe4\xba\x86);\n" * 12)
     t.send("\x15\x16")
@@ -22668,10 +22682,8 @@ def what_cannot_be_seen_never_runs(kind):
     if kind != "fish":
         for before, name, after in [("echo `", "w.txt", "`"), ("true |\r", "w!", "")]:
             copy(name)
-            t.send(f"{before}\x16")
-            t.pump(0.4)
-            t.send(after + "\r")
-            t.pump(0.5)
+            paste(before, "w")
+            finish(after)
             assert not ran(), before
     t.leave()
 
@@ -24171,7 +24183,7 @@ class Mac(System):
     cut, full = ("a" + "字" * 1500, "a" + "字" * 341, "a" + "字" * 341), "第25行"
     half = 340, "ab" + "字" * 340, "│ +字{30}", "ab" + "字" * 340
     streams = '[__import__("fcntl").fcntl(k, 50, bytes(1024)).split(b"\\0")[0].decode() for k in range(3)]'    # F_GETPATH
-    named = "model.localhost"
+    named = "LOCALHOST"      # 名字不分大小写。写成 `model.localhost` 的，macOS 26 起才认
     LACKS = {
         "strace": "没有 strace：卡不住硬盘，也看不到读了什么",
         "sections": "代码不分段，看不到各载入了多少",

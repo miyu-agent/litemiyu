@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """伪终端场景（pty-drive.py）几个同时跑，每个单独一个进程、单独一个目录：
-  tools/scenes.py <mi 的路径> [--jobs <同时几个，默认 4>] [--part <第几份>/<一共几份>] [场景名…]
+  tools/scenes.py <mi 的路径> [--jobs <同时几个，默认 4>] [--part <第几份>/<一共几份>] [--without <场景名,场景名>] [场景名…]
 没有过的，等别的都跑完，一个一个再跑一次：限了时间的，机器忙时会来不及。写出有哪些是第二次才过的；第二次也没有过的算红，以非零退出。"""
 import concurrent.futures, os, re, shutil, subprocess, sys, tempfile, time
 
@@ -29,16 +29,17 @@ def scene(exe, top, name):
 
 
 def main(exe, *args):
-    jobs, part, names = 4, (1, 1), []
+    jobs, part, without, names = 4, (1, 1), [], []
     args = iter(args)
     for a in args:
         if a == "--jobs": jobs = int(next(args))
         elif a == "--part": part = tuple(map(int, next(args).split("/")))
+        elif a == "--without": without = next(args).split(",")
         else: names.append(a)
     known, start = every(), time.time()
-    names = names or known[part[0] - 1::part[1]]
-    if not names or set(names) - set(known) or not 1 <= part[0] <= part[1]:
-        sys.exit(f"没有这些场景：{' '.join(set(names) - set(known)) or part}")
+    names = names or [n for n in known if n not in without][part[0] - 1::part[1]]
+    if not names or set(names + without) - set(known) or not 1 <= part[0] <= part[1]:
+        sys.exit(f"没有这些场景：{' '.join(set(names + without) - set(known)) or part}")
     exe, late, red, count = os.path.abspath(exe), [], [], {"ok": 0, "skip": 0}
     with tempfile.TemporaryDirectory(prefix="s.", dir=os.environ.get("MI_AGENT_TEST_TMP")) as top:
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:

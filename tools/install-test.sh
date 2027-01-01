@@ -3528,19 +3528,20 @@ none:sudo" "沙箱里找到的 getprop、pkg、apt-get、uname、sudo"
   # ---- 每一行不超过 78 列（中文一个字两列）----
   finish_case
   CASE=width; BAD=0
-  for f in "$W/$SHN"/*/out.*; do
-    case "$f" in */fake-*) continue ;; esac   # 只有假的包管理器自己的话
-    wide=$(python3 -I -c 'import sys,unicodedata
-for l in open(sys.argv[1], encoding="utf-8"):
-    l = l.rstrip("\n")
-    # 别的程序的输出、缩进四格的命令、开头那一块的命令、记录文件和沙箱的路径、用法那一行（没改）、结尾那一列里再运行的命令都不算：
-    # 命令比 78 列宽的不折行，折了就不能整行复制
-    if l.startswith(("    ", "  命令    ", "  Command  ", "用法：", "usage:")) or "/tmp" in l or "target/install-test" in l: continue
-    if "install.sh" in l or "misetup |" in l: continue
-    w = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in l)
-    if w > 78: print(w, l)' "$f" 2>&1)
-    [ -z "$wide" ] || no "${f#"$W"/} 里有超过 78 列的行：$wide"
-  done
+  while IFS= read -r wide; do no "$wide"; done < <(python3 -I - "$W/$SHN" <<'EOF' 2>&1
+import glob, os, sys, unicodedata
+for f in sorted(glob.glob(glob.escape(sys.argv[1]) + "/*/out.*")):
+    if "/fake-" in f: continue   # 只有假的包管理器自己的话
+    for l in open(f, encoding="utf-8", newline="\n"):
+        l = l.rstrip("\n")
+        # 别的程序的输出、缩进四格的命令、开头那一块的命令、记录文件和沙箱的路径、用法那一行（没改）、结尾那一列里再运行的命令都不算：
+        # 命令比 78 列宽的不折行，折了就不能整行复制
+        if l.startswith(("    ", "  命令    ", "  Command  ", "用法：", "usage:")) or "/tmp" in l or "target/install-test" in l: continue
+        if "install.sh" in l or "misetup |" in l: continue
+        w = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in l)
+        if w > 78: print(f"{os.path.relpath(f, sys.argv[1] + '/..')} 里有超过 78 列的行：{w} {l}")
+EOF
+)
 
   finish_case
 }

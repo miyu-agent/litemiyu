@@ -1,11 +1,13 @@
 # 平常的检查：推 main、开或者更新 PR 时都跑，也可以手动启动。检查是哪些、怎样在自己的电脑上跑，见 DESIGN.md「合并以前的检查」。
-# - check：层检查，单元测试，核心放进别的程序，关着 agent 的核心，几个随机种子，安装脚本和联网脚本的测试；
+# - check：层检查，单元测试，核心放进别的程序，关着 agent 的核心，几个随机种子；
+# - install：安装脚本和数据迁移的测试，四种 sh 各一份；
 # - dist：照发行的办法编出 Linux、Android 的各个包，查有没有超过上限，Linux 的各运行一次；
-# - scenes：上一步的 x86-64 的包解开，伪终端场景全部跑一遍，分成几份；
+# - scenes：上一步的 x86-64 的包解开，伪终端场景跑一遍，分成几份，安装脚本的那几个不在里面，由 install 跑；
 # - arm：aarch64 的单元测试和一部分场景，在真的 aarch64 机器上跑；
 # - macos：单元测试、场景，编出发行包。macOS 的机器少、慢，PR 上不跑，合进 main 时跑。
 # 不在这里跑的：占用要和改以前比，这里的机器各不相同，照不出来；八十个以上的随机种子、龙芯和 riscv64 的单元测试（经模拟器要半小时）、
 # 真模型的实测，由改的人在自己的电脑上跑，发版以前再跑一遍（docs/发版.md）。
+# 一步没有过，和它无关的后面几步照样跑，一次看得到全部的问题，任务最后照样算没有过。
 # 不用密钥，只读仓库。只用 GitHub 官方的动作。
 name: ci
 
@@ -39,14 +41,17 @@ jobs:
       - name: 层、平台、许可
         run: tools/check-layers.sh
       - name: 装测试要用的
+        if: ${{ !cancelled() }}
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap busybox dash fish zsh
           # 测试在自己的命名空间里断网、换挂载，Ubuntu 默认不许。
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: 装工具链
+        if: ${{ !cancelled() }}
         run: rustup toolchain install
       - name: 编测试
+        if: ${{ !cancelled() }}
         run: |
           cargo test --workspace --locked --no-run
           cargo test -p yujian --test host --locked --no-run
@@ -55,29 +60,59 @@ jobs:
         env:
           RUSTFLAGS: -Dwarnings
       - name: 单元测试
-        run: cargo test --workspace --locked
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --locked --no-fail-fast
         env:
           RUSTFLAGS: -Dwarnings
       - name: 核心放进别的程序
+        if: ${{ !cancelled() }}
         run: cargo test -p yujian --test host --locked
         env:
           RUSTFLAGS: -Dwarnings
       - name: 关着 agent 的核心
+        if: ${{ !cancelled() }}
         run: cargo test -p yujian --lib --no-default-features --features tls --locked
         env:
           RUSTFLAGS: -Dwarnings
       - name: 随机种子
+        if: ${{ !cancelled() }}
         run: |
+          bad=0
           for seed in 7919 15838 23757 31676 39595 47514 55433 63352; do
-            MI_AGENT_TEST_SEED=$seed YUJIAN_TEST_SEED=$seed cargo test --workspace --locked -q -- any_order_of_events
+            MI_AGENT_TEST_SEED=$seed YUJIAN_TEST_SEED=$seed cargo test --workspace --locked --no-fail-fast -q -- any_order_of_events || bad=1
           done
+          exit $bad
         env:
           RUSTFLAGS: -Dwarnings
-      - name: 安装脚本、迁移、联网脚本
+
+  install:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shell: dash
+            sh: dash
+          - shell: bash
+            sh: bash --posix
+          - shell: busybox
+            sh: busybox sh
+          - shell: zsh
+            sh: zsh --emulate sh
+    steps:
+      - uses: actions/checkout@v7
+      - name: 装测试要用的
         run: |
-          tools/install-test.sh
-          python3 tools/migrate-test.py
-          tools/web-tool-test.sh
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap busybox dash fish zsh
+          # 测试在自己的命名空间里断网、换挂载，Ubuntu 默认不许。
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: 安装脚本
+        run: tools/install-test.sh --shell ${{ matrix.shell }}
+      - name: 迁移
+        if: ${{ !cancelled() }}
+        run: python3 tools/migrate-test.py --sh "${{ matrix.sh }}"
 
   dist:
     runs-on: ubuntu-26.04
@@ -137,7 +172,8 @@ jobs:
           tar -xzf out/*.tar.gz -C program --strip-components=1
           # 场景自己放工具，程序旁边的 tools/ 会多出一个 web。
           rm -r program/tools
-          MI_AGENT_TEST_TMP=$HOME/t tools/scenes.py program/mi --part ${{ matrix.part }}/4
+          MI_AGENT_TEST_TMP=$HOME/t tools/scenes.py program/mi --part ${{ matrix.part }}/4 \
+            --without the_installer_installs_updates_and_removes,the_installer_moves_the_old_data,the_installer_goes_on_after_it_was_stopped
 
   arm-build:
     runs-on: ubuntu-26.04
@@ -168,13 +204,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: ci-arm
-      - name: 单元测试、一部分场景
+      - name: 装测试要用的，解开
+        id: unpack
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap busybox dash fish zsh
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           tar -xzf arm.tar.gz -C "$HOME"
-          "$HOME/arm/tools/other-cpu.sh" run
+      - name: 单元测试
+        run: $HOME/arm/tools/other-cpu.sh run unit
+      - name: 一部分场景
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        run: $HOME/arm/tools/other-cpu.sh run pty
 
   macos:
     if: github.event_name != 'pull_request'
@@ -188,12 +229,16 @@ jobs:
       - name: 装工具链
         run: tools/ci-setup.sh aarch64-apple-darwin
       - name: 单元测试
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: 编译、打包
-        run: |
-          tools/dist.sh aarch64-apple-darwin "$(tools/release.sh have)" out
-          tools/release.sh runs out/*.tar.gz
+        id: pack
+        if: ${{ !cancelled() }}
+        run: tools/dist.sh aarch64-apple-darwin "$(tools/release.sh have)" out
+      - name: 运行一次
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: tools/release.sh runs out/*.tar.gz
       - name: 伪终端场景
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         run: |
           mkdir program ~/t
           tar -xzf out/*.tar.gz -C program --strip-components=1

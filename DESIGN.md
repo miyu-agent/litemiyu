@@ -598,7 +598,7 @@ tools/other-cpu.sh build loongarch64-unknown-linux-musl ~/loong    # 成品、�
 | 伪终端 | `MI_AGENT_TEST_TMP=<目录> python3 tools/pty-drive.py <最小构建的 mi>` | 真的程序在终端里的画面、按键、占用。`tools/scenes.py <程序>` 几个同时跑，快一些 |
 | 实测 | 见“量法” | 改后的程序用真模型真的画完一次；最高占用不超过 1024 kB，和改前比没有变差 |
 
-改了 `install.sh` 以后，另外运行 `tools/install-test.sh` 和 `python3 tools/migrate-test.py`。它们在草稿目录里运行，`sudo`、包管理器和 `curl` 都换成假的，不会改动这台机器。
+改了 `install.sh` 以后，另外运行 `tools/install-test.sh` 和 `python3 tools/migrate-test.py`；伪终端场景里只用一种 sh，断在中途的几组也只抽着试。它们在草稿目录里运行，`sudo`、包管理器和 `curl` 都换成假的，不会改动这台机器。
 
 ## 上下文管理
 

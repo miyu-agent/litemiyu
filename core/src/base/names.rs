@@ -238,12 +238,19 @@ mod tests {
         all.iter().map(|a| a.parse().unwrap()).collect()
     }
 
-    /// `/etc/hosts` 里的、本机的、没有的。两边都有的，IPv6 在前。
+    /// `/etc/hosts` 里的、本机的、没有的。两边都有的，IPv6 在前。`localhost` 前面带着别的字的，macOS 26 起系统才认（mDNSResponder-2881 的
+    /// `mDNS_StartQuery_internal` 改成 `localhost` 再问，15 的 2600 没有这一段），`getaddrinfo` 也是问它：认不认都要一样。
     #[test]
     fn the_system_service_knows_what_the_hosts_file_says() {
         let (stop, _here) = pipe().unwrap();
         assert_eq!(find("broadcasthost", 80, &stop), at(&["255.255.255.255:80"]));
-        assert_eq!(find("模型.localhost", 1, &stop), at(&["[::1]:1", "127.0.0.1:1"]));
+        assert_eq!(find("LOCALHOST", 1, &stop), at(&["[::1]:1", "127.0.0.1:1"]));
+        let sort = |mut all: Vec<SocketAddr>| {
+            all.sort();
+            all
+        };
+        let there = ("模型.localhost", 1).to_socket_addrs().map(|all| all.collect()).unwrap_or_default();
+        assert_eq!(sort(find("模型.localhost", 1, &stop)), sort(there));
         assert_eq!(find("nowhere.invalid", 80, &stop), []);
         assert_eq!(find("一半\0一半", 80, &stop), []);
         assert_eq!(find("127.1", 9, &stop), at(&["127.0.0.1:9"]));
@@ -274,30 +281,32 @@ mod tests {
         assert!(NOWHERE > class(false, Some(first(ours)), first(other)) && NOWHERE > four);
     }
 
-    /// 收到的答复怎样记：哪一边答完了、还有没有跟着来的，地址照先后排好（真的问一遍系统：两个本机的地址有路，广播的没有）。
+    /// 收到的答复怎样记：哪一边答完了、还有没有跟着来的，地址照先后排好（真的问一遍系统：两个本机的地址有路，
+    /// 在一个不存在的网口上的没有；广播的有没有，看那里的网络）。
     #[test]
     fn what_the_system_service_says_is_put_in_order() {
         let mut to = Heard { port: 9, all: Vec::new(), done: 0, more: false };
         let mut say = |ip: &str, flags: u32, err: i32| {
             // SAFETY: 全是零的地址是合法的；长度、种类照各自的写。
             let mut six: libc::sockaddr_in6 = unsafe { core::mem::zeroed() };
+            let (ip, on) = ip.split_once('%').unwrap_or((ip, "0"));
             match ip.parse::<IpAddr>().unwrap() {
                 IpAddr::V4(ip) => {
                     let four = (&raw mut six).cast::<libc::sockaddr_in>();
                     // SAFETY: IPv6 的装得下 IPv4 的。
                     unsafe { ((*four).sin_len, (*four).sin_family, (*four).sin_addr.s_addr) = (16, libc::AF_INET as u8, u32::from_ne_bytes(ip.octets())) };
                 }
-                IpAddr::V6(ip) => (six.sin6_len, six.sin6_family, six.sin6_addr.s6_addr) = (28, libc::AF_INET6 as u8, ip.octets()),
+                IpAddr::V6(ip) => (six.sin6_len, six.sin6_family, six.sin6_addr.s6_addr, six.sin6_scope_id) = (28, libc::AF_INET6 as u8, ip.octets(), on.parse().unwrap()),
             }
             told(null_mut(), flags, 0, err, null_mut(), (&raw const six).cast(), 0, (&raw mut to).cast());
             (to.done, to.more)
         };
-        assert_eq!(say("255.255.255.255", ADD | MORE, 0), (1, true));
         assert_eq!(say("127.0.0.1", ADD | MORE, 0), (1, true));
         assert_eq!(say("127.0.0.2", MORE, 0), (1, true), "拿掉的不算");
+        assert_eq!(say("fe80::1%9999", ADD | MORE, 0), (3, true));
         assert_eq!(say("::1", ADD, 0), (3, false));
         assert_eq!(say("::", ADD, -65554), (3, false), "说没有的不是地址");
-        assert_eq!(to.all.iter().map(|a| a.1).collect::<Vec<_>>(), at(&["[::1]:9", "127.0.0.1:9", "255.255.255.255:9"]));
+        assert_eq!(to.all.iter().map(|a| a.1).collect::<Vec<_>>(), at(&["[::1]:9", "127.0.0.1:9", "[fe80::1%9999]:9"]));
         to.done = 0;
         told(null_mut(), 0, 0, -65537, null_mut(), null_mut(), 0, (&raw mut to).cast());
         assert_eq!((to.done, to.all.len()), (3, 3));

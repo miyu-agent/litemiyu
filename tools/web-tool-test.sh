@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016 # 单引号里的 $、反引号是故意原样交给被测脚本的查询
 # 不联网地测随程序装的工具 web（assets/tools/web）：假的 curl 排在 PATH 里，照录下来的真回答（tools/web-tool-test/，2026-12-07 用 curl 真调各家录的，裁短了）
 # 答。每一种 sh 各跑一遍整套，核对印出来的字（期望的字在 tools/web-tool-test/expected/，是另用一份独立的程序照约定的格式从夹具算的）、退出码、
-# 假 curl 收到的请求。伪终端那一套（tools/pty-drive.py）里用一种 sh 跑一遍。脚本和这份测试都取自旧版。
+# 假 curl 收到的请求。伪终端那一套（tools/pty-drive.py）里也整套跑一遍。脚本和这份测试都取自旧版。
 #
 #   tools/web-tool-test.sh                   找得到的每一种 sh 各跑一遍（dash、bash --posix、busybox sh、zsh 的 sh 模式、mksh；
 #                                            有 nawk 的另用 dash 配 nawk 跑一遍，nawk 是 macOS 的 awk 那一支）

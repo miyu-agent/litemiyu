@@ -1851,7 +1851,7 @@ do_install() {
     { read -r KIND && read -r PKG && read -r NPM_AT && read -r mine; } <"$RESUME" || KIND=none
     case "$KIND" in deb) tool=dpkg ;; root) tool=true ;; aur) tool=pacman ;; *) tool=$KIND ;; esac
     [ "$RESUME" = "$WAS_RESUME" ] || AGAIN=1
-    if [ "$KIND" != none ] && [ -d "$(dirname "$mine")" ] && ! foreign "$mine" && (PATH="$NPM_AT/bin:$PATH"; "$tool" --version </dev/null) >/dev/null 2>&1; then
+    if [ "$KIND" != none ] && [ -d "$(dirname "$mine")" ] && ! foreign "$mine" && (PATH="${NPM_AT:+$NPM_AT/bin:}$PATH"; "$tool" --version </dev/null) >/dev/null 2>&1; then
       SHOWN=$(t "$KIND 包 $PKG" "$KIND package $PKG")
       how=update_steps
       case "$KIND" in aur) ! can_aur || how=aur_install ;; brew) [ "$AS_ROOT" = 1 ] || how=brew_install ;; esac
@@ -2505,11 +2505,12 @@ look_space() {
     [ "$how" = copy ] || continue
     kb=$(du -sk "$p" 2>/dev/null | awk '{ print $1; exit }'); kb=${kb:-0}; need=$((need + kb))
     # 原来的目录不在备份所在的分区的，移过去时还要再占一份。
-    if [ "$(df -Pk "$p" | awk 'NR == 2 { print $1 }')" != "$(df -Pk "$(near "$NEW")" | awk 'NR == 2 { print $1 }')" ]; then need=$((need + kb)); fi
+    if [ "$(df -Pk "$p" 2>/dev/null | awk 'NR == 2 { print $1 }')" != "$(df -Pk "$(near "$NEW")" 2>/dev/null | awk 'NR == 2 { print $1 }')" ]; then need=$((need + kb)); fi
   done <"$tmp/moves"
   first=$(awk -F "$TAB" 'NR == 1 { print $4 }' "$tmp/moves")
   [ -n "$first" ] || return 0
-  room=$(df -Pk "$(near "$first")" | awk 'NR == 2 { for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+%$/) print $(i - 1) }')
+  # 没有 /proc 的容器里，df 照样答，另有一句读不到挂载表的警告。
+  room=$(df -Pk "$(near "$first")" 2>/dev/null | awk 'NR == 2 { for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+%$/) print $(i - 1) }')
   if [ -n "$room" ] && [ "$room" -lt $((need + need / 20 + 1024)) ]; then
     refuse "磁盘空间不足：需要 $(((need + need / 20) / 1024 + 1)) MB，可用 $((room / 1024)) MB" \
            "not enough disk space ($(((need + need / 20) / 1024 + 1)) MB needed, $((room / 1024)) MB free)"
