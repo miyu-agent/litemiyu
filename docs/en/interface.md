@@ -419,7 +419,7 @@ Some terminals can run a program again after they restart. mi uses the public [P
 Some things to note:
 
 - The restore command uses the name you typed to start mi. If this name is not found in `PATH`, it uses the full path of the program.
-- The restore command does not include environment variables written in front of the command (such as `MI_AGENT_HOME=… mi`). If you need them, write a start script that sets them and put it in a directory in `PATH`.
+- The restore command does not include environment variables written in front of the command (such as `MI_AGENT_HOME=… mi`). If you need them, make sure the terminal itself starts with them, for example by setting them in the startup file of your login shell.
 - A terminal that supports this protocol gives mi a token, which confirms who sent the restore command. mi removes it from the environment as soon as it starts. Commands run by the AI, MCP servers and editors never receive it, and it is not written to any file.
 
 ## Use in herdr
@@ -436,7 +436,7 @@ When you create a session with `/new` or exit mi, the earlier restore command is
 Some things to note:
 
 - The restore command uses the name you typed to start mi. This name must be found in `PATH` and consist only of letters, digits, `.`, `_` and `-`. Otherwise herdr shows only the state and does not open the session again.
-- herdr does not save environment variables written in front of the command (such as `MI_AGENT_HOME=… mi`). If you need them, write a start script that sets them and put it in a directory in `PATH`.
+- herdr does not save environment variables written in front of the command (such as `MI_AGENT_HOME=… mi`). If you need them, make sure the terminal itself starts with them, for example by setting them in the startup file of your login shell.
 - [Rescue mode](rescue.md) does not save sessions, so it reports only the state.
 
 When mi reports in this way, it does not report the state again with [OSC 7501](#tell-the-terminal-what-the-ai-is-doing). Outside herdr, this feature does nothing at all.
