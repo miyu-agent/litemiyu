@@ -194,6 +194,11 @@ impl App {
             // 选中的换成了这一条，别的离它几行跟着变。
             s.hits.push(hit);
             s.hits.iter_mut().filter(|h| go && h.side.1 == 0).for_each(|h| h.down -= down);
+            // 一行里的另一格（[`super::providers::Form::draw`]）只对画的时候停着的那一行算数。
+            if go && down != 0 {
+                s.hits.retain(|h| h.slow || h.side.0 != Key::Right || h.side.1 == 0);
+                s.hits.iter_mut().for_each(|h| h.picked = false);
+            }
         });
         if !go {
             return;

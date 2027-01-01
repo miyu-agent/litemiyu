@@ -137,6 +137,7 @@ pub struct Field {
 
 impl Field {
     /// 没有自己写的时候，要勾选的一行（[`Cell::Ticks`]）是哪几样。资料里没有的，图片照常发送，所以都勾着。
+    #[cold]
     fn given(&self) -> &str {
         if self.known { &self.other } else { IMAGE }
     }
@@ -145,7 +146,7 @@ impl Field {
     #[lean]
     fn ticks(&self) -> [bool; 2] {
         let now = if self.val.is_empty() { self.given() } else { &self.val };
-        ["text", "image"].map(|one| now.contains(one))
+        [now != ONLY_IMAGE, now != TEXT]
     }
 }
 

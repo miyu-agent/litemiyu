@@ -1472,6 +1472,14 @@ fn a_click_ticks_the_one_under_it() {
             shows(&mut a, [true, true], 0);
             click(&mut a, image);
             shows(&mut a, [true, false], 1);
+            // 没有画过的时候从别的行绕回来再点：只走回这一行，不点错。
+            let at = |a: &mut App, s: &str| find(&a.frame().0, s);
+            let (other, back) = (at(&mut a, heat), at(&mut a, words));
+            for (y, x, press) in [(other.0, other.1, false), (back.0, back.1, false), (back.0, back.1, true)] {
+                a.point(x, y, press);
+            }
+            shows(&mut a, [true, false], 0);
+            a = press(a, "l");
             // 上下的行照样点得准；回来时从头一格起。
             click(&mut a, heat);
             find(&a.frame().0, &["┃ ", heat].concat());
