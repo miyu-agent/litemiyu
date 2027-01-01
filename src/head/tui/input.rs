@@ -389,8 +389,7 @@ fn label(body: &str, out: &mut String) {
     }
 }
 
-/// 双击时和字母、数字、下划线连成一串的：各种文字都算，标点、符号、表情不算。标准库的 `is_alphanumeric` 要带进来 2 kB 的表，只列后面这几样。
-#[lean]
+/// 分词时和字母、数字、下划线连成一串的：各种文字都算，标点、符号、表情不算。标准库的 `is_alphanumeric` 要带进来 2 kB 的表，只列后面这几样。
 fn wordy(c: char) -> bool {
     match c {
         ..'\u{c0}' => c.is_ascii_alphanumeric() || c == '_',
@@ -739,8 +738,16 @@ fn is_atom(c: char) -> bool {
     (c as u32).wrapping_sub(ATOM) < ATOMS
 }
 
-fn is_space(c: char) -> bool {
-    c.is_whitespace() || crate::EDITS_FILE && c == TAB_CHAR
+/// 按词移动、删除和双击照它分词，连着的同一种算一个词：空白是 0，字、标点各一种，粘贴块一个一种。
+#[inline(never)]
+fn kind(c: char) -> u32 {
+    if c.is_whitespace() || crate::EDITS_FILE && c == TAB_CHAR {
+        0
+    } else if is_atom(c) {
+        c as u32
+    } else {
+        1 + !wordy(c) as u32
+    }
 }
 
 /// 输入框空着时轮着显示的有几句。
@@ -1213,11 +1220,10 @@ impl Input {
         self.cur
     }
 
-    /// 双击：选中光标那里的一串，空白、字、标点各算一类（照旧版的 `word_at`）。
+    /// 双击：选中光标那里连着的同一种字（[`kind`]，照旧版的 `word_at`）。
     #[lean]
     pub fn pick_word(&mut self) {
         let t = &self.d.text;
-        let kind = #[cold] |c: char| if is_atom(c) { c as u32 } else if c.is_whitespace() { 0 } else { 1 + !wordy(c) as u32 };
         // 从这一行开头看起；上一行末尾的空白和它连着，算在内。
         let line = t[..self.cur].rfind('\n').map_or(0, |n| t[..n].trim_end().len());
         let (mut from, mut at, mut last) = (line, line, None);
@@ -1251,10 +1257,9 @@ impl Input {
         self.insert(&s);
     }
 
-    /// 光标前一个字从哪开始（零宽的跟着前面的字走）。
-    fn before(&self) -> usize {
-        let mut at = self.cur;
-        for (i, c) in self.d.text[..self.cur].char_indices().rev() {
+    /// `at` 前一个字从哪开始（零宽的跟着前面的字走）。
+    fn before(&self, mut at: usize) -> usize {
+        for (i, c) in self.d.text[..at].char_indices().rev() {
             at = i;
             if text::char_width(c) > 0 || c == '\n' {
                 break;
@@ -1263,20 +1268,20 @@ impl Input {
         at
     }
 
-    fn after(&self) -> usize {
-        self.cur + text::cluster(&self.d.text[self.cur..]).0.max(self.d.text[self.cur..].chars().next().map_or(0, char::len_utf8))
+    fn after(&self, at: usize) -> usize {
+        at + text::cluster(&self.d.text[at..]).0.max(self.d.text[at..].chars().next().map_or(0, char::len_utf8))
     }
 
-    /// 往前、往后一个词的边界。
+    /// 往前、往后一个词的边界：走过空白，再走过连着的同一种字（[`kind`]）。
     fn word(&self, back: bool) -> usize {
-        let t = &self.d.text;
-        if back {
-            let head = t[..self.cur].trim_end_matches(is_space);
-            head.rfind(is_space).map_or(0, |i| i + head[i..].chars().next().map_or(1, char::len_utf8))
-        } else {
-            let tail = &t[self.cur..];
-            let skip = tail.len() - tail.trim_start_matches(is_space).len();
-            self.cur + skip + tail[skip..].find(is_space).unwrap_or(tail.len() - skip)
+        let (mut at, mut last) = (self.cur, 0);
+        loop {
+            let next = if back { self.before(at) } else { self.after(at) };
+            let now = self.d.text[at.min(next)..].chars().next().map_or(0, kind);
+            if next == at || last != 0 && now != last {
+                return at;
+            }
+            (at, last) = (next, now);
         }
     }
 
@@ -1781,11 +1786,11 @@ impl Input {
         match key {
             Key::Char(BANG) if plain && self.bangs && self.cur == 0 && self.shout() => {}
             Key::Back if self.d.bang && self.is_empty() => self.turn(false),
-            Key::Char('h') if mods & CTRL != 0 => self.delete(self.before(), self.cur),
-            Key::Back => self.delete(self.before(), self.cur),
-            Key::Del => self.delete(self.cur, self.after()),
-            Key::Left => self.go(self.before()),
-            Key::Right => self.go(self.after()),
+            Key::Char('h') if mods & CTRL != 0 => self.delete(self.before(self.cur), self.cur),
+            Key::Back => self.delete(self.before(self.cur), self.cur),
+            Key::Del => self.delete(self.cur, self.after(self.cur)),
+            Key::Left => self.go(self.before(self.cur)),
+            Key::Right => self.go(self.after(self.cur)),
             Key::Home | Key::End => {
                 self.eol = eol;
                 self.layout(width);
@@ -2080,6 +2085,60 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"text\":\"早先的一句\"}\n");
     }
 
+    /// 按词移动和删除：空白、字、标点各算一类，连着的同一类是一个词；组合符号跟着前面的字，粘贴块一个算一个。
+    #[test]
+    fn a_word_ends_at_punctuation_as_well_as_at_spaces() {
+        // 竖线是往左走时停的地方，往右走时停的地方。
+        for (left, right) in [
+            ("|中文|，|测试|，|第三段|。", "中文|，|测试|，|第三段|。|"),
+            ("|帮我看一下这个函数", "帮我看一下这个函数|"),
+            ("|cargo |test  |--|lib", "cargo| test|  --|lib|"),
+            ("|看 |src|/|head|/|a_b|.|rs|:|12", "看| src|/|head|/|a_b|.|rs|:|12|"),
+            ("|一二 |abc|，|三|😀", "一二| abc|，|三|😀|"),
+            ("|第一行\n\n  |第二行  ", "第一行|\n\n  第二行|  |"),
+            ("|cafe\u{301} |1\u{fe0f}\u{20e3}|👩\u{200d}🚀👍🏽🇯🇵|字", "cafe\u{301}| 1\u{fe0f}\u{20e3}|👩\u{200d}🚀👍🏽🇯🇵|字|"),
+            ("", ""),
+            ("|  ", "  |"),
+        ] {
+            let walk = |key, from| {
+                let mut i = typed(&left.replace('|', ""));
+                i.go(if from { i.text().len() } else { 0 });
+                let mut stops = Vec::new();
+                loop {
+                    let was = i.cur;
+                    i.key(key, CTRL, 40);
+                    if i.cur == was {
+                        break;
+                    }
+                    stops.push(i.cur);
+                }
+                stops.sort();
+                stops.iter().rev().for_each(|&at| i.d.text.insert(at, '|'));
+                i.d.text
+            };
+            assert_eq!((walk(Key::Left, true).as_str(), walk(Key::Right, false).as_str()), (left, right));
+            let (mut i, mut kept) = (typed(&left.replace('|', "")), left.to_string());
+            while let Some(at) = kept.rfind('|') {
+                kept.truncate(at);
+                i.key(Key::Char('w'), CTRL, 40);
+                assert_eq!(i.text(), kept.replace('|', ""));
+            }
+            assert!(i.is_empty());
+        }
+        // 块挨着标点、挨着别的块，都单独算；删的时候整个删。
+        let mut i = typed("看，");
+        i.paste("一行😀\n".repeat(12));
+        i.paste("两行😀\n".repeat(13));
+        i.insert("。好");
+        let mut seen = Vec::new();
+        (0..6).for_each(|_| (i.key(Key::Left, CTRL, 40), seen.push(i.seen())).1);
+        let (a, b) = ("[已粘贴 12 行]", "[已粘贴 13 行]");
+        assert_eq!(seen, [format!("看，{a}{b}。|好"), format!("看，{a}{b}|。好"), format!("看，{a}|{b}。好"), format!("看，|{a}{b}。好"), format!("看|，{a}{b}。好"), format!("|看，{a}{b}。好")]);
+        (0..3).for_each(|_| _ = i.key(Key::Right, CTRL, 40));
+        i.key(Key::Char('w'), CTRL, 40);
+        assert_eq!(i.seen(), format!("看，|{b}。好"));
+    }
+
     /// 编辑用的几个按键换成别的：新的管用，旧的不再做那件事。
     #[test]
     fn editing_keys_follow_the_config() {
@@ -2093,6 +2152,7 @@ mod tests {
             i.key(key, mods, 40);
             i.cur
         };
+        assert_eq!(at(&mut i, Key::Char('b'), ALT), end - "😀".len());
         assert_eq!(at(&mut i, Key::Char('b'), ALT), "你好 world ".len());
         assert_eq!(at(&mut i, Key::Char('a'), ALT), 0);
         assert_eq!(at(&mut i, Key::Char('f'), ALT), "你好".len());
@@ -2749,8 +2809,10 @@ mod tests {
             (&[(Key::Left, SHIFT), (Key::Left, SHIFT), (Key::Right, SHIFT)], Some("😀")),
             (&[(Key::Left, SHIFT), (Key::Right, SHIFT)], None),
             (&[(Key::Left, SHIFT), (Key::Left, 0)], None),
-            (&[(Key::Left, SHIFT | CTRL)], Some("abc，三😀")),
-            (&[(Key::Left, SHIFT | CTRL), (Key::Left, SHIFT | CTRL)], Some(words)),
+            (&[(Key::Left, SHIFT | CTRL)], Some("😀")),
+            (&[(Key::Left, SHIFT | CTRL); 4], Some("abc，三😀")),
+            (&[(Key::Left, SHIFT | CTRL); 5], Some(words)),
+            (&[(Key::Left, SHIFT | CTRL), (Key::Left, SHIFT | CTRL), (Key::Right, SHIFT | CTRL)], Some("😀")),
             (&[(Key::Char('a'), CTRL), (Key::Right, SHIFT | CTRL)], Some("一二")),
             (&[(Key::Char('a'), CTRL), (Key::Right, SHIFT), (Key::End, SHIFT)], Some("一二 abc，")),
             (&[(Key::Home, SHIFT)], Some("三😀")),
@@ -2767,7 +2829,7 @@ mod tests {
         assert_eq!((i.seen().as_str(), i.sel()), ("一二 abc，四A|", None));
         opt::item("keys.word_left", "shift+left").unwrap();
         press(&mut i, &[(Key::Left, SHIFT)]);
-        assert_eq!((i.seen().as_str(), i.sel()), ("一二 |abc，四A", None));
+        assert_eq!((i.seen().as_str(), i.sel()), ("一二 abc，|四A", None));
     }
 
     /// 滚轮只滚字，光标滚到外面就不画；打字、动光标又回到光标那里。拖出上下边的，字一行一行跟着滚。

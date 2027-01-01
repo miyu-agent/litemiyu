@@ -57,7 +57,7 @@ set -as terminal-features ',*:extkeys'
 | Key | Effect |
 |---|---|
 | `!` typed at the very beginning | Runs a command yourself; see [Run a command yourself](interface.md#run-a-command-yourself). If no command has been typed, `Esc` or `Backspace` returns to ordinary input |
-| `←`, `→` | Moves the cursor; with `Ctrl`, by word. With an empty input box, `←` returns to the home screen; see [Recent sessions](#recent-sessions) |
+| `←`, `→` | Moves the cursor; with `Ctrl`, by word. Letters and digits next to each other are one word, and so are punctuation marks next to each other, so the cursor stops at spaces and at punctuation. Chinese text without either is one word. With an empty input box, `←` returns to the home screen; see [Recent sessions](#recent-sessions) |
 | `Home`, `End` | Moves to the beginning or the end of the line |
 | `Shift+←`, `Shift+→`, `Shift+Home`, `Shift+End`, `Ctrl+Shift+←`, `Ctrl+Shift+→` | Moves the cursor and selects the text it passes; see [below](#select-text-in-the-input-box). `Shift+↑` and `Shift+↓` cannot select text because they change the reasoning effort |
 | `Ctrl+A`, `Ctrl+E` | Moves to the beginning or the end of the whole content |

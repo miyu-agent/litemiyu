@@ -19330,7 +19330,7 @@ def a_provider_is_chosen_from_everyone_in_the_catalog():
     assert open(t.file).read() == want
     t.send("\r")
     t.wait("Ctrl+V 粘贴")
-    t.send("\x15" + "\x17" * 9 + url + "/v1")
+    t.send("\x15" + "\x17" * 30 + url + "/v1")
     taken(t)
     t.send("\r")
     t.wait("┃ 密钥")
@@ -19397,7 +19397,7 @@ def the_guide_takes_a_provider_from_the_catalog():
         t.wait(lambda s: "┃ Azure" in s and "302.AI" not in s)
         t.send("\r")
         has(t.wait("地址中的 ${…} 需要换成实际的值"), "Azure", "https://${AZURE_RESOURCE_NAME}.example/v1")
-        t.send("\x15" + "\x17" * 9 + url + "/v1")
+        t.send("\x15" + "\x17" * 30 + url + "/v1")
         taken(t)
         t.send("\r")
         t.wait("❯ 密钥")
@@ -19602,7 +19602,7 @@ def the_guide_asks_who_you_are():
     taken(t)
     t.send("\r")
     t.wait("最多 64 个字")
-    t.send("\x17" * 9 + "小林\"😀")
+    t.send("\x17" * 30 + "小林\"😀")
     taken(t)
     t.send("\r")
     has(t.wait("❯ 用户名称      小林\"😀"), "下一步 →")
@@ -19822,7 +19822,7 @@ def the_steps_of_the_guide_fit_in_any_window():
 
 def filled_here(t, words, seen):
     """正填着的一行换成 `words`、确定。"""
-    t.send("\x17" * 9 + words)
+    t.send("\x17" * 30 + words)
     taken(t)
     t.send("\r")
     t.wait(seen)
@@ -20291,7 +20291,7 @@ def saved(t, want, seen):
 
 def filled(t, words, what):
     """正填着的一行换成 `words`、确定，屏幕上有了 `what`。"""
-    t.send("\x17" * 9 + words)
+    t.send("\x17" * 30 + words)
     taken(t)    # 和回车挤在一次里的，会当成一次粘贴
     t.send("\r")
     t.wait(lambda s: "s 保存" in s and what in s)
