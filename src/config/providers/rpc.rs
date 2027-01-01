@@ -287,7 +287,7 @@ fn model_in(all: &[Field], custom: bool, usable: bool, out: &mut Vec<u8>) {
     kv(out, "id", &name.val);
     kv(out, "name", &name.val);
     flag(out, "selectable", usable);
-    flag(out, "images", inputs.sees());
+    flag(out, "images", inputs.ticks()[1]);
     raw(out, "efforts", "[");
     if let Cell::Pick(levels) = &effort.cell {
         for l in levels.lines().filter(|l| !l.is_empty()) {
@@ -301,10 +301,8 @@ fn model_in(all: &[Field], custom: bool, usable: bool, out: &mut Vec<u8>) {
     flag(out, "custom", custom);
     let number = |s: &str| fmt::parse_u64(s).map_or_else(|| "null".into(), |n| decimal(n as usize));
     let word = |s: &str| if s.is_empty() { "null".into() } else { fmt::fill("\"@\"", &[S(s)]) };
-    // 资料里没有写看不看得了图的，图照发。
-    let sees = if inputs.known { &inputs.other } else { IMAGE };
     for (f, key, own, known) in [
-        (inputs, "inputs", if inputs.val.is_empty() { "null".into() } else { inputs.val.clone() }, String::from(sees)),
+        (inputs, "inputs", if inputs.val.is_empty() { "null".into() } else { inputs.val.clone() }, inputs.given().into()),
         (window, "window", number(&window.val), number(&window.other)),
         (most, "maxOutput", number(&most.val), number(&most.other)),
         (effort, "effort", word(&effort.val), "null".into()),

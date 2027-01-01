@@ -22,7 +22,7 @@ use crate::head::env;
 use crate::head::line::{self, cause};
 use crate::head::tui::input::{Input, TAB_CHAR};
 use crate::head::tui::screen::Screen;
-use crate::head::tui::style::{BOLD, Bg, Line, Role, Sty};
+use crate::head::tui::style::{BOLD, Bg, Line, Role, Sty, UNDER};
 use crate::head::tui::term::{self, Act, CTRL, Decoder, Input as Got, Key, Term};
 use crate::head::tui::{geo, keys, menu, meter, opt, text, theme, tx, words};
 use say::T;

@@ -1432,6 +1432,56 @@ fn a_click_is_enter_on_what_is_under_it() {
     assert!(a.page.is_some() && a.over.is_none());
 }
 
+/// 输入类型的两格各点各的，不用先按左右键；点这一行别的地方，换的是停着的那一格。停在别的行上时，头一下只走到这一行：那时还没有画出停在哪一格。
+#[test]
+fn a_click_ticks_the_one_under_it() {
+    let _back = table::Back;
+    let dir = setup(test_dir("click-ticks"), false, "[providers.relay]\nbase_url = \"http://127.0.0.1:9/v1\"\nmodels.\"看图😀\".inputs = [\"text\", \"image\"]\n");
+    for (lang, [words, image, inputs, heat]) in [("zh", ["文字", "图像", "输入类型", "温度"]), ("en", ["Text", "Images", "Input types", "Temperature"])] {
+        for w in [120, 50] {
+            let mut a = app(lang, &dir);
+            (a.w, a.h, a.tab) = (w, 34, 2);
+            a.show(VENDOR_SUB, 0);
+            a = press(a, "ll\n");
+            let click = |a: &mut App, s: &str| {
+                let (y, x, _) = find(&a.frame().0, s);
+                opt::DOUBLE_CLICK_MS.set(0);
+                a.point(x, y, true);
+            };
+            let shows = |a: &mut App, on: [bool; 2], at: usize| {
+                let rows = a.frame().0;
+                let all = [words, image];
+                let shown = [0, 1].map(|k| [if on[k] { "[*] " } else { "[ ] " }, all[k]].concat());
+                find(&rows, &shown.join("  "));
+                assert_eq!([0, 1].map(|k| find(&rows, &shown[k]).2.attr & UNDER != 0), [0, 1].map(|k| k == at), "{lang} {w}");
+            };
+            // 鼠标刚到、还没有画过的那一下也一样。
+            opt::DOUBLE_CLICK_MS.set(0);
+            let (y, x, _) = find(&a.frame().0, image);
+            a.point(x, y, false);
+            a.point(x, y, true);
+            shows(&mut a, [true, true], 0);
+            click(&mut a, image);
+            shows(&mut a, [true, false], 1);
+            click(&mut a, words);
+            // 最后一格也去掉了，照资料：没有资料的都勾着。
+            shows(&mut a, [true, true], 0);
+            click(&mut a, words);
+            shows(&mut a, [false, true], 0);
+            click(&mut a, inputs);
+            shows(&mut a, [true, true], 0);
+            click(&mut a, image);
+            shows(&mut a, [true, false], 1);
+            // 上下的行照样点得准；回来时从头一格起。
+            click(&mut a, heat);
+            find(&a.frame().0, &["┃ ", heat].concat());
+            a = press(a, "\x1b");
+            click(&mut a, image);
+            shows(&mut a, [true, false], 0);
+        }
+    }
+}
+
 /// 存过一次以后重新读的、接着存的，还是自己这一份：测试不碰跑它的人的配置。
 #[test]
 fn what_is_changed_goes_back_to_where_it_was_read() {

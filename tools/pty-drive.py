@@ -20469,9 +20469,9 @@ def models_are_added_changed_and_removed():
     t.send("\r")
     t.wait("Enter 确定")
     filled(t, "128000", "上下文窗口  128000")
-    # 没有资料的图片照发，所以勾着，就是没有写；空格去掉、再勾上、再去掉，每一下都换。左右键不管它。
+    # 没有资料的图片照发，所以勾着，就是没有写；空格去掉、再勾上、再去掉，每一下都换。左右键走到要换的那一格。
     t.send("jjl")
-    t.wait("空格 勾选")
+    t.wait("h/l 选择   空格 勾选")
     t.send(" ")
     t.wait(lambda s: "上下文窗口  128000" in s and re.search(r"\[\*\] 文字  \[ \] 图像 +自定义", s))
     t.send(" ")
@@ -20498,6 +20498,19 @@ def models_are_added_changed_and_removed():
     t.send("hhhs")
     until(t, lambda: "effort" not in now(), "删掉一项")
     assert now().replace(one.replace('effort = "medium"\n', ""), "") == head + relay + tail, now()
+    # 文字也勾得上、去得掉，两格都去掉就照资料；存下的读得回来。方向键和 `h`、`l` 一样，走过头回到另一头。
+    t.send("\r")
+    t.wait("上下文窗口  128000")
+    t.send("jjj ")
+    t.wait(lambda s: re.search(r"\[\*\] 文字  \[\*\] 图像 +未知", s))
+    t.send("\x1b[D\x1b[D ")
+    t.wait(lambda s: re.search(r"\[ \] 文字  \[\*\] 图像 +自定义", s))
+    t.send("s")
+    until(t, lambda: 'inputs = ["image"]\n' in now(), "只留图像")
+    t.send("\r")
+    t.wait(lambda s: re.search(r"\[ \] 文字  \[\*\] 图像 +自定义", s))
+    t.send("jjj\x1b[C s")
+    until(t, lambda: "inputs" not in now(), "两格都去掉")
     # 自己加一个，排在前面；重名的不收。
     t.send("n")
     t.wait("添加模型")

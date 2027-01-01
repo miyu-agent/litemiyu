@@ -184,7 +184,7 @@ impl App {
         let Some(hit) = with(|s| s.hits.iter().rposition(|h| h.y == y && h.x.contains(&x)).map(|i| s.hits.remove(i))) else { return };
         let there = hit.side.1 == 0 && hit.down == 0 && hit.nth.is_none();
         let go = self.leave(there, press) && (press || !hit.slow && hit.side.1 == 0);
-        let (side, down, slow, nth, said) = (hit.side, hit.down, hit.slow, hit.nth, (self.said.0.clone(), self.said.1));
+        let (side, down, slow, picked, nth, said) = (hit.side, hit.down, hit.slow, hit.picked, hit.nth, (self.said.0.clone(), self.said.1));
         with(|s| {
             s.still |= go;
             if press && go {
@@ -207,7 +207,8 @@ impl App {
             // 挪过去不收掉说着的话。
             return self.said = said;
         }
-        if slow && !there {
+        // 要勾选的一行有几格，画成停着的以后才认得出点的是哪一格：这一下只走到这一行。
+        if slow && !there || side.1 == 0 && !picked && self.ticking() {
             return;
         }
         if side.1 == 0 || matches!(side.0, Key::Left | Key::Right) {

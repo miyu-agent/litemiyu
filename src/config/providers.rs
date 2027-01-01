@@ -14,9 +14,10 @@ pub mod rpc;
 pub const VENDORS: &str = "opencode\nopencode-go\ncline-pass\ndeepseek\nanthropic\nopenai\nopenrouter\nopendesign\nmoonshotai\nmoonshotai-cn\nzhipuai\nzai\nalibaba\nalibaba-cn\nminimax\nminimax-cn\ncommandcode\nmeta\n";
 /// 前面几家的名字，哪种语言都一样；后面几家的分语言写。
 const NAMES: &str = "OpenCode Zen\nOpenCode Go\nClinePass\nDeepSeek\nAnthropic\nOpenAI\nOpenRouter\nOpenDesign\n";
-/// 看不看得了图的两种写法。
+/// 接受哪几种输入的几种写法。
 const TEXT: &str = r#"["text"]"#;
 const IMAGE: &str = r#"["text", "image"]"#;
+const ONLY_IMAGE: &str = r#"["image"]"#;
 /// 目录里的地址有这个的，后面一段要换成自己的，例如 `https://${AZURE_RESOURCE_NAME}.openai.azure.com/openai/v1`。
 const HOLE: &str = "${";
 const TOKENS: Kind = Kind::Num(0, 100_000_000);
@@ -118,7 +119,7 @@ pub enum Cell {
     Key,
     /// 从几种写法里挑，每种后面跟一个换行；空的是默认。
     Pick(String),
-    /// 接受哪几种输入，一种一格，按空格勾上、去掉；文字总有。空的是照资料。
+    /// 接受哪几种输入，一种一格：左右键走到一格上，空格勾上、去掉。空的是照资料。
     Ticks,
 }
 
@@ -135,10 +136,16 @@ pub struct Field {
 }
 
 impl Field {
-    /// 要勾选的一行（[`Cell::Ticks`]）勾没勾图像。资料里没有的，图片照常发送，所以勾着。
+    /// 没有自己写的时候，要勾选的一行（[`Cell::Ticks`]）是哪几样。资料里没有的，图片照常发送，所以都勾着。
+    fn given(&self) -> &str {
+        if self.known { &self.other } else { IMAGE }
+    }
+
+    /// 要勾选的一行勾着哪几样：文字、图像。
     #[lean]
-    fn sees(&self) -> bool {
-        if self.val.is_empty() { !self.known || self.other == IMAGE } else { self.val == IMAGE }
+    fn ticks(&self) -> [bool; 2] {
+        let now = if self.val.is_empty() { self.given() } else { &self.val };
+        ["text", "image"].map(|one| now.contains(one))
     }
 }
 
@@ -154,6 +161,8 @@ pub struct Form {
     plain: bool,
     pub fields: Vec<Field>,
     pub at: usize,
+    /// 停在要勾选的一行上时，停在它的第几格。
+    pick: usize,
     pub edit: Option<Input>,
     pub wrong: String,
     /// 引导里的表单，下面还有哪几行可以按；别处是空的。
@@ -594,8 +603,11 @@ fn settings(c: &Conf, text: &str, id: &str, row: &str, own: &str) -> Vec<Field> 
     }
     let inputs = match words(&got("inputs")) {
         none if none.is_empty() => "",
-        all if table::index(&all, b'\n', "image").is_some() => IMAGE,
-        _ => TEXT,
+        all => match ["text", "image"].map(|one| table::index(&all, b'\n', one).is_some()) {
+            [true, true] => IMAGE,
+            [false, true] => ONLY_IMAGE,
+            _ => TEXT,
+        },
     };
     let seen = if !row.contains('\t') || marks.contains('u') { "" } else if marks.contains('i') { IMAGE } else { TEXT };
     let mut fields = Vec::new();
@@ -1265,30 +1277,40 @@ impl Form {
         while let Some(next) = if down { Some(at + 1) } else { at.checked_sub(1) }.filter(|&n| n < self.fields.len() + self.acts.len()) {
             at = next;
             if self.has(at) && !matches!(self.fields.get(at), Some(Field { cell: Cell::Fixed, .. })) {
-                return self.at = at;
+                return (self.at, self.pick) = (at, 0);
             }
         }
     }
 
-    /// 停着的一行挑下一种、上一种写法。
+    /// 停着的一行挑下一种、上一种写法；要勾选的走到另一格，只有两格，两头接着。
     #[lean]
     fn turn(&mut self, down: bool) {
-        if let Some(one) = self.fields.get_mut(self.at)
-            && let Cell::Pick(all) = &one.cell
-        {
-            let (at, n) = (table::index(all, b'\n', &one.val).unwrap_or(0), all.lines().count());
-            one.val = table::nth(all, '\n', App::step(at, down, n)).into();
+        let Some(one) = self.fields.get_mut(self.at) else { return };
+        match &one.cell {
+            Cell::Pick(all) => {
+                let (at, n) = (table::index(all, b'\n', &one.val).unwrap_or(0), all.lines().count());
+                one.val = table::nth(all, '\n', App::step(at, down, n)).into();
+            }
+            Cell::Ticks => self.pick ^= 1,
+            _ => {}
         }
     }
 
-    /// 停着的是要勾选的一行：勾上或者去掉图像。和资料里一样了就不另外写，照资料；资料里没有的，勾着就是没有写。
+    /// 停着的是要勾选的一行：勾上或者去掉停着的那一格。和资料里一样了就不另外写；一格都不勾的也是，照资料。
     #[lean]
     fn tick(&mut self) {
         if let Some(one) = self.fields.get_mut(self.at)
             && let Cell::Ticks = one.cell
         {
-            let new = if one.sees() { TEXT } else { IMAGE };
-            one.val = if new == if one.known { &one.other } else { IMAGE } { "" } else { new }.into();
+            let mut on = one.ticks();
+            on[self.pick] ^= true;
+            let new = match on {
+                [true, true] => IMAGE,
+                [true, false] => TEXT,
+                [false, true] => ONLY_IMAGE,
+                _ => "",
+            };
+            one.val = if new == one.given() { "" } else { new }.into();
         }
     }
 
@@ -1363,7 +1385,7 @@ impl Form {
         let col = b.half(col);
         // 引导里的一行是一格，中间空一行；小窗里的和页面一样。
         let guided = !self.acts.is_empty();
-        let mut cursor = None;
+        let (mut cursor, mut other) = (None, None);
         if self.shared {
             b.para(2, say::FROM_SHARED.get(), theme::DIM);
             b.rows.push(Line::new());
@@ -1406,7 +1428,17 @@ impl Form {
                 b.put(5 + col + text::width(now), "›", arrow);
             } else if ticks {
                 // 没有自己写的，照资料里的，暗色。
-                b.put(2 + col, &["[*] ", say::IN_TEXT.get(), if one.sees() { "  [*] " } else { "  [ ] " }, say::IN_IMAGE.get()].concat(), if one.val.is_empty() { theme::DIM } else { theme::TEXT });
+                let mut x = 2 + col;
+                for (k, (on, name)) in one.ticks().into_iter().zip([say::IN_TEXT, say::IN_IMAGE]).enumerate() {
+                    let (shown, stay) = ([if on { "[*] " } else { "[ ] " }, name.get()].concat(), here && k == self.pick);
+                    b.put(x, &shown, if one.val.is_empty() { theme::DIM } else { theme::TEXT }.with(if stay { UNDER } else { 0 }));
+                    let end = x + text::width(&shown);
+                    // 另一格点得到：走过去，再勾上、去掉。
+                    if here && !stay {
+                        other = Some((b.rows.len() - 1, x..end));
+                    }
+                    x = end + 2;
+                }
             } else if !guided {
                 b.put(2 + col, val, sty);
             }
@@ -1422,6 +1454,10 @@ impl Form {
             if guided {
                 b.rows.push(Line::new());
             }
+        }
+        // 记在几行后面：鼠标照先后数行。
+        if let Some((y, x)) = other {
+            mouse::button(y, x, Key::Right, 1);
         }
         for (i, &name) in self.acts.iter().enumerate() {
             if i > 0 {
@@ -1596,6 +1632,12 @@ impl App {
             self.stop();
         }
         true
+    }
+
+    /// 停在要勾选的一行上。
+    #[cold]
+    pub fn ticking(&self) -> bool {
+        matches!(&self.prov, Some(Page { over: Some(Over::Form(f)), .. }) if matches!(f.fields.get(f.at), Some(Field { cell: Cell::Ticks, .. })))
     }
 
     /// 三栏里按下一个键；离开这一页的交回 false。
@@ -2257,23 +2299,47 @@ mod tests {
         }
     }
 
-    /// 输入类型：文字总勾着；图像勾上、去掉一次就是自己写的，回到和资料一样就不写了。资料里没有的图片照发，所以勾着，每按一下都换。
+    /// 输入类型：左右键走到一格上，空格只换停着的那一格，停着的有下划线。和资料一样、一格都不勾的就不写了，照资料。资料里没有的图片照发，所以都勾着。
     #[test]
     fn the_inputs_are_ticked_one_by_one() {
-        for (known, was, want) in [(TEXT, "", [IMAGE, "", IMAGE]), (IMAGE, "", [TEXT, "", TEXT]), (IMAGE, IMAGE, [TEXT, "", TEXT]), ("", "", [TEXT, "", TEXT]), ("", TEXT, ["", TEXT, ""]), ("", IMAGE, [TEXT, "", TEXT])] {
+        let all = [
+            (TEXT, "", "l ", &[IMAGE, "", IMAGE]),
+            (IMAGE, "", "l ", &[TEXT, "", TEXT]),
+            (IMAGE, IMAGE, "l ", &[TEXT, "", TEXT]),
+            ("", "", "h ", &[TEXT, "", TEXT]),
+            ("", TEXT, "l ", &["", TEXT, ""]),
+            ("", IMAGE, "l ", &[TEXT, "", TEXT]),
+            (IMAGE, "", " ", &[ONLY_IMAGE, "", ONLY_IMAGE]),
+            (TEXT, "", " ", &["", "", ""]),
+            (TEXT, ONLY_IMAGE, " ", &[IMAGE, ONLY_IMAGE, IMAGE]),
+            ("", ONLY_IMAGE, "l ", &["", TEXT, ""]),
+            ("", "", " l ", &["", TEXT, ""]),
+        ];
+        for (known, was, keys, want) in all {
             let mut fields = Vec::new();
             // 表单里前几行的位置是定死的，这里都放成它。
             (0..=MODEL).for_each(|_| field(&mut fields, say::INPUTS, "inputs", Cell::Ticks, was.into(), if known.is_empty() { "未知" } else { known }, !known.is_empty()));
             let mut f = Form { fields, model: Some("看图的😀".into()), ..Form::default() };
-            for want in want {
-                f.tick();
-                assert_eq!(f.fields[0].val, want, "{known} {was}");
+            for (n, &want) in want.iter().enumerate() {
+                for k in if n == 0 { keys } else { " " }.chars() {
+                    match k {
+                        ' ' => f.tick(),
+                        _ => f.turn(k == 'l'),
+                    }
+                }
+                assert_eq!(f.fields[0].val, want, "{known} {was} {keys:?} {n}");
                 let mut b = Block { w: 60, mark: "┃ ", rows: Vec::new() };
                 f.draw(&mut b);
                 let row = b.rows[0].text.trim_end();
                 let now = if !want.is_empty() { want } else if known.is_empty() { IMAGE } else { known };
                 let from = if !want.is_empty() { say::CUSTOM } else if known.is_empty() { say::UNKNOWN } else { say::CATALOG }.get();
-                assert!(row.contains(&format!("[*] {}  [{}] {}", say::IN_TEXT.get(), if now == IMAGE { '*' } else { ' ' }, say::IN_IMAGE.get())) && row.ends_with(from), "{row}");
+                let [words, image] = ["text", "image"].map(|one| if now.contains(one) { "[*] " } else { "[ ] " });
+                let (words, image) = ([words, say::IN_TEXT.get()].concat(), [image, say::IN_IMAGE.get()].concat());
+                assert!(row.contains(&[&*words, "  ", &image].concat()) && row.ends_with(from), "{row}");
+                // 有下划线的正好是停着的那一格。
+                let mut from = 0;
+                let under: String = b.rows[0].spans.iter().map(|s| (core::mem::replace(&mut from, s.0 as usize), s)).filter(|s| s.1.1.attr & UNDER != 0).map(|(from, s)| &b.rows[0].text[from..s.0 as usize]).collect();
+                assert_eq!(under, if f.pick == 0 { words } else { image });
             }
         }
     }
