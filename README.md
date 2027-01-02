@@ -21,17 +21,50 @@ mi 是一个架构简洁，新手友好，无需动态链接，开箱即用，�
   <a href="docs/assets/preview-home-zh.webp"><img src="docs/assets/preview-home-zh.webp" alt="mi 首页：输入框和最近会话" width="860"></a>
 </p>
 
-<p align="center">
-  <a href="docs/assets/preview-chat-zh.webp"><img src="docs/assets/preview-chat-zh.webp" alt="对话中：执行命令、修改代码并回答" width="30%"></a>
-  <a href="docs/assets/preview-answer-zh.webp"><img src="docs/assets/preview-answer-zh.webp" alt="回答里的项目结构、代码块和命令" width="30%"></a>
-  <a href="docs/assets/preview-commands-zh.webp"><img src="docs/assets/preview-commands-zh.webp" alt="输入 / 打开的命令列表" width="30%"></a><br>
-  <a href="docs/assets/preview-oobe-zh.webp"><img src="docs/assets/preview-oobe-zh.webp" alt="首次启动引导：操作方式" width="30%"></a>
-  <a href="docs/assets/preview-provider-zh.webp"><img src="docs/assets/preview-provider-zh.webp" alt="首次启动引导：选择模型供应商" width="30%"></a>
-  <a href="docs/assets/preview-shell-zh.webp"><img src="docs/assets/preview-shell-zh.webp" alt="终端无缝集成后，在 shell 提示符后面直接对话" width="30%"></a><br>
-  <a href="docs/assets/preview-settings-zh.webp"><img src="docs/assets/preview-settings-zh.webp" alt="设置：配置菜单" width="30%"></a>
-  <a href="docs/assets/preview-settings-general-zh.webp"><img src="docs/assets/preview-settings-general-zh.webp" alt="设置：通用页" width="30%"></a>
-  <a href="docs/assets/preview-status-zh.webp"><img src="docs/assets/preview-status-zh.webp" alt="会话状态：模型、上下文、用量和缓存命中" width="30%"></a>
-</p>
+<table>
+  <tr>
+    <td align="center" width="33.33%">
+      <strong>对话中</strong><br>
+      <a href="docs/assets/preview-chat-zh.webp"><img src="docs/assets/preview-chat-zh.webp" alt="对话中：执行命令、修改代码并回答" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>回答排版</strong><br>
+      <a href="docs/assets/preview-answer-zh.webp"><img src="docs/assets/preview-answer-zh.webp" alt="回答里的项目结构、代码块和命令" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>命令列表</strong><br>
+      <a href="docs/assets/preview-commands-zh.webp"><img src="docs/assets/preview-commands-zh.webp" alt="输入 / 打开的命令列表" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.33%">
+      <strong>首次引导</strong><br>
+      <a href="docs/assets/preview-oobe-zh.webp"><img src="docs/assets/preview-oobe-zh.webp" alt="首次启动引导：操作方式" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>选择模型供应商</strong><br>
+      <a href="docs/assets/preview-provider-zh.webp"><img src="docs/assets/preview-provider-zh.webp" alt="首次启动引导：选择模型供应商" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>终端集成对话</strong><br>
+      <a href="docs/assets/preview-shell-zh.webp"><img src="docs/assets/preview-shell-zh.webp" alt="终端无缝集成后，在 shell 提示符后面直接对话" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.33%">
+      <strong>设置</strong><br>
+      <a href="docs/assets/preview-settings-zh.webp"><img src="docs/assets/preview-settings-zh.webp" alt="设置：配置菜单" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>通用设置</strong><br>
+      <a href="docs/assets/preview-settings-general-zh.webp"><img src="docs/assets/preview-settings-general-zh.webp" alt="设置：通用页" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>会话状态</strong><br>
+      <a href="docs/assets/preview-status-zh.webp"><img src="docs/assets/preview-status-zh.webp" alt="会话状态：模型、上下文、用量和缓存命中" width="100%"></a>
+    </td>
+  </tr>
+</table>
 
 ## 特点
 

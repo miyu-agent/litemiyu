@@ -23,17 +23,50 @@ Being light does not cost you the experience. A carefully designed setup guide g
   <a href="docs/assets/preview-home-en.webp"><img src="docs/assets/preview-home-en.webp" alt="mi home screen with recent sessions" width="860"></a>
 </p>
 
-<p align="center">
-  <a href="docs/assets/preview-chat-en.webp"><img src="docs/assets/preview-chat-en.webp" alt="In a conversation: running commands, changing code and answering" width="30%"></a>
-  <a href="docs/assets/preview-answer-en.webp"><img src="docs/assets/preview-answer-en.webp" alt="An answer with project layout, code blocks and commands" width="30%"></a>
-  <a href="docs/assets/preview-commands-en.webp"><img src="docs/assets/preview-commands-en.webp" alt="The command list opened by typing /" width="30%"></a><br>
-  <a href="docs/assets/preview-oobe-en.webp"><img src="docs/assets/preview-oobe-en.webp" alt="First-run guide: controls" width="30%"></a>
-  <a href="docs/assets/preview-provider-en.webp"><img src="docs/assets/preview-provider-en.webp" alt="First-run guide: choosing a model provider" width="30%"></a>
-  <a href="docs/assets/preview-shell-en.webp"><img src="docs/assets/preview-shell-en.webp" alt="After shell integration: talking to mi at the shell prompt" width="30%"></a><br>
-  <a href="docs/assets/preview-settings-en.webp"><img src="docs/assets/preview-settings-en.webp" alt="Settings: configuration menu" width="30%"></a>
-  <a href="docs/assets/preview-settings-general-en.webp"><img src="docs/assets/preview-settings-general-en.webp" alt="Settings: General page" width="30%"></a>
-  <a href="docs/assets/preview-status-en.webp"><img src="docs/assets/preview-status-en.webp" alt="Session status: model, context, usage and cache hits" width="30%"></a>
-</p>
+<table>
+  <tr>
+    <td align="center" width="33.33%">
+      <strong>In a conversation</strong><br>
+      <a href="docs/assets/preview-chat-en.webp"><img src="docs/assets/preview-chat-en.webp" alt="In a conversation: running commands, changing code and answering" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>Answer formatting</strong><br>
+      <a href="docs/assets/preview-answer-en.webp"><img src="docs/assets/preview-answer-en.webp" alt="An answer with project layout, code blocks and commands" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>Command list</strong><br>
+      <a href="docs/assets/preview-commands-en.webp"><img src="docs/assets/preview-commands-en.webp" alt="The command list opened by typing /" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.33%">
+      <strong>First-run guide</strong><br>
+      <a href="docs/assets/preview-oobe-en.webp"><img src="docs/assets/preview-oobe-en.webp" alt="First-run guide: controls" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>Choose a model provider</strong><br>
+      <a href="docs/assets/preview-provider-en.webp"><img src="docs/assets/preview-provider-en.webp" alt="First-run guide: choosing a model provider" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>Shell integration</strong><br>
+      <a href="docs/assets/preview-shell-en.webp"><img src="docs/assets/preview-shell-en.webp" alt="After shell integration: talking to mi at the shell prompt" width="100%"></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33.33%">
+      <strong>Settings</strong><br>
+      <a href="docs/assets/preview-settings-en.webp"><img src="docs/assets/preview-settings-en.webp" alt="Settings: configuration menu" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>General settings</strong><br>
+      <a href="docs/assets/preview-settings-general-en.webp"><img src="docs/assets/preview-settings-general-en.webp" alt="Settings: General page" width="100%"></a>
+    </td>
+    <td align="center" width="33.33%">
+      <strong>Session status</strong><br>
+      <a href="docs/assets/preview-status-en.webp"><img src="docs/assets/preview-status-en.webp" alt="Session status: model, context, usage and cache hits" width="100%"></a>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
