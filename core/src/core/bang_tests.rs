@@ -90,11 +90,7 @@ fn a_session_that_is_not_there_is_told_at_once() {
         since.elapsed().as_millis()
     };
     assert!(ask("".as_ref()) < 1000 && ask(&dir) < 1000);
-    sys::close(sys::listen(&dir));
-    // 别的测试正在起子进程的话，它换成要跑的命令以前也拿着这个套接字，还连得上：等到没有人拿着。
-    while sys::dial(&dir, false).map_or_else(|e| e.kind() == std::io::ErrorKind::WouldBlock, |_| true) {
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
+    sys::hush(sys::listen(&dir), &dir);
     assert!(dir.join("sock").exists() && ask(&dir) < 1000);
 }
 

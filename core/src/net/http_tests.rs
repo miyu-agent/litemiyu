@@ -776,6 +776,8 @@ fn a_request_the_other_side_never_took_is_told_from_one_it_may_have() {
     // 对面早就关了，我们还没有看见：一个字节都没有收下。
     let (mut conn, s) = used();
     drop(s);
+    // 别的测试正起子进程的那一瞬间，子进程手里也有这条连接，丢掉了不算关，发去的还收得下：等到真的关了。
+    assert!(sys::ready(conn.fd, false, 60_000) > 0);
     let (mut src, _) = asking(&mut conn, "第二个😀");
     assert!(settle(&mut conn, &mut src) == Step::Failed);
     assert!(conn.unseen(), "{}", conn.error());

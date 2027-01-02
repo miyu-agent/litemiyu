@@ -452,7 +452,7 @@ fn an_old_socket_and_a_long_path_are_no_trouble() {
     let id = r.core.id(s).to_owned();
     r.restart();
     disk::wait();
-    sys::close(sys::listen(&dir));
+    sys::hush(sys::listen(&dir), &dir);
     assert!(dir.join("sock").exists());
     assert_eq!(door::state(&dir), State::Closed, "没有人在听");
     assert_eq!(sys::dial(&dir, false).unwrap_err().kind(), ErrorKind::ConnectionRefused);
@@ -977,7 +977,7 @@ fn a_session_whose_program_is_leaving_opens_once_it_lets_go() {
     opt::LEAVING_MS.set(60);
     let ear = sys::listen(&dir);
     assert_eq!(r.core.load_session(&id, &mut r.lp).err(), busy);
-    sys::close(ear);
+    sys::hush(ear, &dir);
     opt::LEAVING_MS.set(30);
     assert_eq!(r.core.load_session(&id, &mut r.lp).err(), busy);
     opt::LEAVING_MS.set(600_000);

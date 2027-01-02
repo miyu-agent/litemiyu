@@ -527,7 +527,7 @@ fn a_session_just_spoken_in_is_the_latest_before_its_time_is_written() {
     }
     let (dir, last) = (root.join(id(1)), || crate::core::meta::last(&root));
     assert_eq!(last(), Some(id(2)));
-    sys::close(sys::listen(&dir));
+    sys::hush(sys::listen(&dir), &dir);
     assert_eq!(last(), Some(id(2)), "被强行结束的，留着套接字的文件");
     let held = std::fs::File::open(dir.join("log.jsonl")).unwrap();
     fsx::let_go(&held);
@@ -536,7 +536,7 @@ fn a_session_just_spoken_in_is_the_latest_before_its_time_is_written() {
     std::fs::remove_file(dir.join("sock")).unwrap();
     let ear = sys::listen(&dir);
     assert_eq!(last(), Some(id(2)), "有人在听");
-    sys::close(ear);
+    sys::hush(ear, &dir);
     assert_eq!(last(), Some(id(1)));
     opt::LEAVING_MS.set(600_000);
     let other = std::thread::spawn(move || {
@@ -562,7 +562,7 @@ fn a_program_that_is_leaving_has_the_last_say_in_which_session_is_the_latest() {
         put(n, at);
     }
     let dir = root.join(id(2));
-    sys::close(sys::listen(&dir));
+    sys::hush(sys::listen(&dir), &dir);
     let held = std::fs::File::open(dir.join("log.jsonl")).unwrap();
     fsx::let_go(&held);
     fsx::lock(&held).unwrap();

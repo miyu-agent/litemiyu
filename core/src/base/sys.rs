@@ -1252,6 +1252,18 @@ pub fn dial(dir: &Path, wait: bool) -> std::io::Result<Pipe> {
     }
 }
 
+/// 关掉 [`listen`] 在 `dir` 里开的，等到真的没有人听为止。道理同 [`fsx::let_go`]：别的测试正起子进程的那一瞬间，子进程手里也有它，
+/// 换上要跑的程序才关，这以前还连得上。
+#[cfg(test)]
+pub fn hush(ear: Fd, dir: &Path) {
+    close(ear);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while dial(dir, false).map_or_else(|e| e.kind() == std::io::ErrorKind::WouldBlock, |_| true) {
+        assert!(std::time::Instant::now() < end, "等了一分钟，还有人在听：{dir:?}");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// 收下描述符 `fd`：刚交回来的，还没有别处拿着它，丢掉时关上。
 pub fn own(fd: Fd) -> Pipe {
     // SAFETY: 见上。

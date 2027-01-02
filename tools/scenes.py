@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """伪终端场景（pty-drive.py）几个同时跑，每个单独一个进程、单独一个目录：
   tools/scenes.py <mi 的路径> [--jobs <同时几个，默认 4>] [--part <第几份>/<一共几份>] [--without <场景名,场景名>] [场景名…]
-没有过的，等别的都跑完，一个一个再跑一次：限了时间的，机器忙时会来不及。写出有哪些是第二次才过的；第二次也没有过的算红，以非零退出。"""
+没有过的，等别的都跑完，一个一个再跑一次：限了时间的，机器忙时会来不及。写出有哪些是第二次才过的，和头一次印了什么；第二次也没有过的算红，以非零退出。"""
 import concurrent.futures, os, re, shutil, subprocess, sys, tempfile, time
 
 DRIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pty-drive.py")
@@ -55,7 +55,7 @@ def main(exe, *args):
                 print(f"FAIL {name}\n{said[-6000:]}", flush=True)
             else:
                 count[how] += 1
-                print(f"第二次才过：{name}", *re.findall(r"(?m)^FAIL .*: (.*)", first)[:1] or [first[-300:]], sep="\n  头一次：", flush=True)
+                print(f"第二次才过：{name}\n  头一次：{first[-6000:]}", flush=True)
     print(f"伪终端：{len(names)} 个场景，过 {count['ok']} 个，跳过 {count['skip']} 个，红 {len(red)} 个，{time.time() - start:.0f} 秒")
     sys.exit(bool(red))
 

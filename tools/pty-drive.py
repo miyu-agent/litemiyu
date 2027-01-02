@@ -5227,8 +5227,10 @@ def a_session_left_in_the_background_moves_to_the_window_that_asks():
         x.type("/sessions " + name, enter=False)
     for x, _, _ in want:
         x.send("\r")
+    # 等这一个的时候，另一个窗口也要有人读（`nap`）：它停在写里的话，不会把会话让出来。
     for x, name, answer in want:
-        has(x.wait(answer), "┃ " + name)
+        until(x, lambda: answer in x.screen.text() or nap(), answer)
+        has(x.screen.text(), "┃ " + name)
     assert len(t.fake.requests) == 4
     u.close()
     t.close()
@@ -6346,8 +6348,14 @@ def a_terminal_that_changes_its_colours_is_asked_again():
     # 人叫它再问的，说一声怎么样了。
     for colors, said in [(NIGHT, "终端的配色没有改变"), (LATTE, "已读取终端的新配色"),
                          (None, "无法读取终端的配色")]:
+        # 隔了两秒才打的头一个字，自己就问了一轮：等它照旧的颜色答完再换，不然换没换是它先看出来的，`/color` 说没有改变。
+        t.type("/color", enter=False)
+        t.wait("❯ /color")
+        taken(t)
+        until(t, lambda: not t.answers, "打字问的那一轮答完")
+        t.pump(0.1)
         t.colors = colors
-        t.type("/color")
+        t.send("\r")
         t.wait(said)
         t.wait(lambda s: said not in s)
     assert ground in t.raw[t.raw.rindex(b"\x1b[2J"):]
@@ -6440,15 +6448,22 @@ def a_signal_has_the_terminal_asked_again():
     t.close()
 
     root = sandbox("ask-signal")
-    fake = Fake([reply(said("先看"), run_call("等一等", "sleep 0.5; echo 输出"), finish="tool_calls"), reply(said("前半句，"), 0.8, said("后半句，结尾是表情😀"))])
+    # 命令在跑、回答说到一半，各等到来过二十几个信号才接着：照时间等的话，睡得久的机器上来不了几个。
+    full, half = root + "/work/够了", threading.Event()
+    fake = Fake([reply(said("先看"), run_call("等一等", "while [ ! -e 够了 ]; do sleep 0.02; done; echo 输出"), finish="tool_calls"), reply(said("前半句，"), half, said("后半句，结尾是表情😀"))])
     p = subprocess.Popen([EXE, "ask", "说"], cwd=root + "/work", env=ask_env(root, fake), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    n = 0
-    while p.poll() is None and n < 1000:
-        n += 1
-        time.sleep(0.03)
+    n = [0, 0, 0]       # 头一个请求来了以后、第二个来了以后，各发了几个
+    while p.poll() is None and sum(n) < 3000:
+        time.sleep(0.01)
+        k = len(fake.requests)
         p.send_signal(signal.SIGWINCH)
+        n[k] += 1
+        if n[1] == 25:
+            open(full, "w").close()
+        if n[2] == 25:
+            half.set()
     out, err = p.communicate(timeout=30)
-    assert (p.returncode, out.decode(), uncounted(err)) == (0, "先看\n前半句，后半句，结尾是表情😀\n", "$ 等一等\n") and n > 20, (n, p.returncode, out.decode(), err.decode())
+    assert (p.returncode, out.decode(), uncounted(err)) == (0, "先看\n前半句，后半句，结尾是表情😀\n", "$ 等一等\n") and min(n[1:]) >= 25, (n, p.returncode, out.decode(), err.decode())
 
 
 def reload_reaches_every_interface_that_is_running():
@@ -7309,7 +7324,7 @@ def the_times_and_the_session_list_follow_the_settings():
         reply(said("一。")), reply(said("二。")), reply(said("三。")),
         reply(*(x for i in range(200) for x in (said(f"{i} "), 0.02)), gates[0]),
         reply(thought("想"), gates[1]),
-    ], prep=lambda root: write_config(root, "[tui]\nnotice_ms = 400\nesc_window_ms = 300\nsession_rows = 2\nanimation_interval_ms = 1000\nframe_ms = 1000\nmax_rows = 50\npaste_fold_lines = 1000\n"))
+    ], prep=lambda root: write_config(root, "[tui]\nnotice_ms = 400\nesc_window_ms = 500\nsession_rows = 2\nanimation_interval_ms = 1000\nframe_ms = 1000\nmax_rows = 50\npaste_fold_lines = 1000\n"))
     for n in "甲乙丙":
         t.type(n + "的问题")
         t.wait("▣ ")
@@ -7336,10 +7351,10 @@ def the_times_and_the_session_list_follow_the_settings():
     assert 1 <= n <= 6, f"模型出字，两秒画了 {n} 帧"
     t.send("\x1b")
     t.wait("再按一次 Esc 中断")
-    t.pump(0.5)
+    t.pump(0.8)
     t.send("\x1b")
     t.pump(1.3)                 # 画面一秒才刷新一次
-    assert "已中断" not in t.screen.text(), "隔了半秒的两次 Esc 不算连着"
+    assert "已中断" not in t.screen.text(), "隔了 0.8 秒的两次 Esc 不算连着"
     esc(t)
     t.send("\x1b")
     t.wait("已中断")
@@ -8668,7 +8683,8 @@ def dozens_of_messages_while_the_catalog_is_out_of_reach_cost_nothing():
         t.close()
         held.set()
     usual = grown.pop("有资料")
-    assert all(k - usual[0] < 48 and fds <= 0 and lag < usual[2] + 0.1 for k, fds, lag in grown.values()), (usual, grown)
+    # macOS 上换到别的核也会涨（见 `Mac.empty`），量到过 80。
+    assert all(k - usual[0] < SYSTEM.most(48, 144) and fds <= 0 and lag < usual[2] + 0.1 for k, fds, lag in grown.values()), (usual, grown)
 
 
 def an_address_known_only_to_the_catalog_is_waited_for():
@@ -9067,7 +9083,8 @@ def a_guard_that_is_stuck_never_ends_the_wrong_ones():
     [g] = guards(t.pid)
     until(t, lambda: SYSTEM.state(g) == "S", "看门的等着")
     used = SYSTEM.memory(g, "Pss")
-    assert used < SYSTEM.most(max(130, 10 * PAGE // 1024), 112), f"看门的占 {used} kB"    # 页大的，零头多：16 kB 一页的 136 到 144
+    # 页大的，零头多：16 kB 一页的 136 到 144。macOS 上平常 0 到 32，二十次里有两次是 96、112（换过核，见 `Mac.empty`）。
+    assert used < SYSTEM.most(max(130, 10 * PAGE // 1024), 144), f"看门的占 {used} kB"
     if not SYSTEM.sees("pipes"):
         return t.close()
     os.kill(g, signal.SIGSTOP)
@@ -18487,7 +18504,9 @@ def a_name_is_resolved_without_the_big_library():
     t.type("在吗")
     t.wait("无法解析域名 nowhere.invalid", timeout=30)
     until(t, lambda: "重试" not in t.screen.text() and not SYSTEM.kids(t.pid), "重试完了", 30)
-    assert unreaped(t.pid) == [] and t.status("VmHWM") < 304, f"断网重试以后最高到过 {t.status('VmHWM')} kB"
+    # 每一次在一条新的线程上问，又另起一份，轮着用到各个核上系统分配器的那一份（见 `Mac.empty`）：三个核的机器上量了二十来遍，272 到 416，再问也不涨了。带起那一串
+    # 框架的是 1,040 以上。
+    assert unreaped(t.pid) == [] and t.status("VmHWM") < 480, f"断网重试以后最高到过 {t.status('VmHWM')} kB"
     t.close()
     # 占用用真的系统服务量：插进去的那一段自己也占。
     t = start("names-real", [reply(said(f"第{i}句到了😀")) for i in range(8)], host=SYSTEM.named)
@@ -24680,15 +24699,21 @@ esac"""}
 
     def empty(self):
         """什么都不做的程序占多少（kB），都是系统的。系统带的 `tail` 等着一根没有人写的管道，关掉它就自己走。
-        各版系统不一样，所以每次跑时量一回；和定界限时的 976 差得多的，界限要重新量，不能照着比下去。"""
+        各版系统不一样，所以每次跑时量一回；和定界限时的 976 差得多的，界限要重新量，不能照着比下去。
+
+        系统的分配器给每个核各备一份，用到了才占：起来的时候从一个核换到另一个核上的，多占一份，96 到 112 kB，几十次里有一次。所以起三个，取最小的。"""
         if not self.bare:
-            p, seen = subprocess.Popen(["/usr/bin/tail"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL), []
-            while len(seen) < 100 and (len(seen) < 3 or len({*seen[-3:]}) > 1):     # 刚起来，还在涨
-                time.sleep(0.05)
-                seen.append(self.foot(p.pid))
-            p.stdin.close()
-            assert p.wait(20) == 0 and abs(seen[-1] - 976) <= 48 and len({*seen[-3:]}) == 1, f"什么都不做的程序占 {seen[-3:]} kB，定界限的时候是 976"
-            self.bare = seen[-1]
+            all_ = []
+            for _ in range(3):
+                p, seen = subprocess.Popen(["/usr/bin/tail"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL), []
+                while len(seen) < 100 and (len(seen) < 3 or len({*seen[-3:]}) > 1):     # 刚起来，还在涨
+                    time.sleep(0.05)
+                    seen.append(self.foot(p.pid))
+                p.stdin.close()
+                assert p.wait(20) == 0 and len({*seen[-3:]}) == 1, f"什么都不做的程序占多少，一直在变：{seen[-3:]} kB"
+                all_.append(seen[-1])
+            assert abs(min(all_) - 976) <= 48, f"什么都不做的程序占 {all_} kB，定界限的时候是 976"
+            self.bare = min(all_)
         return self.bare
 
     def memory(self, pid, key):
@@ -24696,7 +24721,8 @@ esac"""}
         if key == "VmSize":
             return self.task(pid)[0] >> 10
         more = (got := self.foot(pid, key == "VmHWM")) - self.empty()
-        assert more > 0, f"{pid} 的占用没有读对：{got} kB，什么都不做的程序占 {self.bare} kB"
+        # 几乎什么都不做的（看门的）和它一样多，零头上下差一两页。
+        assert more > -48, f"{pid} 的占用没有读对：{got} kB，什么都不做的程序占 {self.bare} kB"
         return more
 
     def most(self, here, mac):
@@ -25057,7 +25083,8 @@ def the_system_answers_what_it_is_asked():
     says("reads", True, t.pid)
     assert idle(t, 0.5) == (0, 0) and not is_guard(t.pid)
     before = SYSTEM.used(t.pid), SYSTEM.woke(t.pid)
-    until(t, lambda: (t.send("字"), t.pump(0.01), SYSTEM.used(t.pid) != before[0])[2], "用时变多")
+    # 打一个字用不了多少，一回多打几个：一回一个的，睡得久的机器上 45 秒也凑不满 10 毫秒。
+    until(t, lambda: ([(t.send("字"), t.pump(0)) for _ in range(20)], SYSTEM.used(t.pid) != before[0])[1], "用时变多")
     taken(t)
     says("woke", lambda got: got > before[1], t.pid)
     os.kill(t.pid, signal.SIGSTOP)
