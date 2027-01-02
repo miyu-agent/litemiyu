@@ -1,4 +1,15 @@
 <p align="center">
+  <img src="docs/assets/logo.png" alt="mi" width="160">
+</p>
+
+<p align="center">
+  <a href="https://github.com/miyu-agent/mi/stargazers"><img src="https://img.shields.io/github/stars/miyu-agent/mi?style=flat&logo=github&label=Stars" alt="GitHub Stars"></a>
+  <a href="https://github.com/miyu-agent/mi/blob/main/LICENSE"><img src="https://img.shields.io/github/license/miyu-agent/mi?style=flat&label=License" alt="License"></a>
+  <a href="https://space.bilibili.com/9202840"><img src="https://img.shields.io/badge/-bilibili-00A1D6?style=flat&logo=bilibili&logoColor=white" alt="bilibili"></a>
+  <a href="https://github.com/SHORiN-KiWATA/.github/blob/main/SPONSOR.md"><img src="https://img.shields.io/badge/-%E8%B5%9E%E5%8A%A9-ea4aaa?style=flat&logo=githubsponsors&logoColor=white" alt="赞助"></a>
+</p>
+
+<p align="center">
   简体中文 | <a href="README.en.md">English</a>
 </p>
 
@@ -6,25 +17,21 @@
 
 mi 是一个架构简洁，新手友好，无需动态链接，开箱即用，占用仅 KiB 级别的终端 AI Agent Harness。
 
-## 预览图片
+<p align="center">
+  <a href="docs/assets/preview-home-zh.webp"><img src="docs/assets/preview-home-zh.webp" alt="mi 首页：输入框和最近会话" width="860"></a>
+</p>
 
-**对话中**
-
-![对话中](docs/assets/tui-chat-zh.webp)
-
-<details>
-<summary>更多截图（新会话、设置）</summary>
-<br>
-
-**新会话**
-
-![新会话](docs/assets/tui-new-zh.webp)
-
-**设置**
-
-![设置](docs/assets/tui-settings-zh.webp)
-
-</details>
+<p align="center">
+  <a href="docs/assets/preview-chat-zh.webp"><img src="docs/assets/preview-chat-zh.webp" alt="对话中：执行命令、修改代码并回答" width="30%"></a>
+  <a href="docs/assets/preview-answer-zh.webp"><img src="docs/assets/preview-answer-zh.webp" alt="回答里的项目结构、代码块和命令" width="30%"></a>
+  <a href="docs/assets/preview-commands-zh.webp"><img src="docs/assets/preview-commands-zh.webp" alt="输入 / 打开的命令列表" width="30%"></a><br>
+  <a href="docs/assets/preview-oobe-zh.webp"><img src="docs/assets/preview-oobe-zh.webp" alt="首次启动引导：操作方式" width="30%"></a>
+  <a href="docs/assets/preview-provider-zh.webp"><img src="docs/assets/preview-provider-zh.webp" alt="首次启动引导：选择模型供应商" width="30%"></a>
+  <a href="docs/assets/preview-shell-zh.webp"><img src="docs/assets/preview-shell-zh.webp" alt="终端无缝集成后，在 shell 提示符后面直接对话" width="30%"></a><br>
+  <a href="docs/assets/preview-settings-zh.webp"><img src="docs/assets/preview-settings-zh.webp" alt="设置：配置菜单" width="30%"></a>
+  <a href="docs/assets/preview-settings-general-zh.webp"><img src="docs/assets/preview-settings-general-zh.webp" alt="设置：通用页" width="30%"></a>
+  <a href="docs/assets/preview-status-zh.webp"><img src="docs/assets/preview-status-zh.webp" alt="会话状态：模型、上下文、用量和缓存命中" width="30%"></a>
+</p>
 
 ## 特点
 
