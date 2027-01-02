@@ -428,6 +428,10 @@ pub fn due(now: [String; FACTS], last: &mut [String; FACTS]) -> String {
     out
 }
 
+/// 记忆、技能的列表和人说的话之间的一行。这两样很长，写的又是怎么记、有什么，「记住……」这样的一句直接接在后面，模型会当成它们的一部分，说没有看到要做的事：
+/// 实测 24 次里有 19 次，有这一行的 12 次里没有（deepseek flash，都是「记住……」）。
+pub const WORDS_OF_USER: &str = "\nThe user's message:\n";
+
 /// 说完一轮程序就退出的（`session` 的 `single`），每一句前面都说一声：工具的说明里写着这两样，同一个会话以后可能在界面里接着说，说明不能跟着变，缓存照它的
 /// 字节认。只说这一轮，换到界面里接着说的时候不用收回，所以不算教学，不记带过没有。
 pub const ONE_TURN: &str = apart!("cold", "The program exits after this turn: run_in_background and schedule_wakeup do not work here. Wait for commands in the foreground.\n");
@@ -491,7 +495,8 @@ pub fn seen(mut context: &str, f: &mut dyn FnMut(usize, &str)) {
                 f(i, line);
                 rest
             }
-            None if line.is_empty() => rest,
+            // 人的话前面那一行也在这里认，平常的会话头一句都有：交给下面的话，要载入少用的代码。
+            None if line.is_empty() || WORDS_OF_USER.contains(line) => rest,
             _ => notes(context, rest, f),
         };
     }

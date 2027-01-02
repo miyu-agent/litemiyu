@@ -46,7 +46,7 @@ fn the_first_words_carry_the_memory_once_and_the_rest_of_the_session_never_reads
     r.pump(|seen| seen.iter().any(|l| l.contains(" end ")));
     let context = field(&r.log_lines(s)[0], &["context"]);
     let at = |what: &str| context.find(what).unwrap_or_else(|| panic!("{what}\n{context}"));
-    assert!(at("<model ") < at("Need the result") && at("--help`.\n<memory folder=") < at(INDEX) && context.ends_with("create it with the first memory)\n</memory>\n"), "{context}");
+    assert!(at("<model ") < at("Need the result") && at("--help`.\n<memory folder=") < at(INDEX) && context.ends_with(&["create it with the first memory)\n</memory>\n", prompt::WORDS_OF_USER].concat()), "{context}");
     assert_eq!((blocks(&context), first(&fake.bodies()[0])), (2, format!("{context}头一句，结尾是中文")));
     // AI 改了目录，文件夹没有了：后面的几句都一样，前面发过的一字不变。
     r.note_down("- 改过了");
@@ -155,7 +155,7 @@ fn a_slow_disk_holds_back_only_the_words() {
     drop(hold);
     r.pump(|seen| seen.iter().any(|l| l.contains(" end EndTurn")));
     assert_eq!(fake.bodies().len(), 1);
-    assert!(first(&fake.bodies()[0]).ends_with("</memory>\n再说😀\n\n两句"));
+    assert!(first(&fake.bodies()[0]).ends_with(&["</memory>\n", prompt::WORDS_OF_USER, "再说😀\n\n两句"].concat()));
     assert_eq!(r.given(s), [0]);
     // 一句都不剩了的，这一轮没有开成。
     let s = r.new_session();
@@ -474,12 +474,14 @@ fn whatever_opens_a_turn_carries_it() {
     r.core.repeat(s, "1h 看一眼😀", &mut r.lp).unwrap();
     r.pump(ended(s));
     assert_eq!((r.given(s), r.log_lines(s).len(), r.ends(s)), (vec![0], 3, 1));
+    assert!(!r.log_lines(s).concat().contains("The user's message:"), "不是人敲的话");
     let _ = r.core.repeat(s, "off", &mut r.lp);
     let s = r.new_session();
     r.core.ask(s, "问一句😀", None, &mut r.lp);
     assert_eq!(r.core.log(s).len(), 1, "就地读好的");
     r.pump(ended(s));
     assert_eq!(r.given(s), [0]);
+    assert!(first(fake.bodies().last().unwrap()).ends_with(&[prompt::WORDS_OF_USER, "问一句😀"].concat()));
     // 重做头一句：带的还是原来那一份，马上就写下；下一回合再看一遍，目录变了，再带。
     let was = first(fake.bodies().last().unwrap());
     r.note_down("- 新的一条😀");
@@ -545,6 +547,8 @@ fn a_checkpoint_keeps_the_copy_and_the_next_turn_looks_again() {
     r.talk(s, "头一句😀");
     r.talk(s, "第二句");
     let (was, context) = (r.minds(s), field(&r.log_lines(s)[0], &["context"]));
+    // 检查点后面接着的不一定是人的话，那一行不抄。
+    let context = context.strip_suffix(prompt::WORDS_OF_USER).unwrap().to_owned();
     assert!(r.compact(s));
     assert_eq!((field(&r.row(s), &["context"]), r.minds(s)), (context.clone(), (was.0, true)));
     let shut = r.reopen(s);
@@ -558,7 +562,7 @@ fn a_checkpoint_keeps_the_copy_and_the_next_turn_looks_again() {
     r.note_down("- 只剩这一条😀");
     r.talk(shut, "变了");
     let last = fake.bodies().last().unwrap().clone();
-    assert!(blocks(&last) == 4 && first(&last).contains(INDEX) && first(&last).ends_with("create it with the first memory)\n</memory>\n变了"), "{last}");
+    assert!(blocks(&last) == 4 && first(&last).contains(INDEX) && first(&last).ends_with(&["create it with the first memory)\n</memory>\n", prompt::WORDS_OF_USER, "变了"].concat()), "{last}");
     assert_ne!(r.minds(shut).0, was.0);
     r.talk(shut, "再说一句");
     assert_eq!(blocks(fake.bodies().last().unwrap()), 4);

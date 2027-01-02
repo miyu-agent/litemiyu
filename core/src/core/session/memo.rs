@@ -66,10 +66,12 @@ impl Session {
         self.off & preset::SHELL == 0 && self.shelf[0].len() + self.shelf[1].len() == 0 && (c.memory.is_some() || !c.skills.as_os_str().is_empty())
     }
 
-    /// 读好了的接在这一句的 `context` 后面；和带过的一样的不带。技能的列表没有带过、也一个都没有的，不用说。
+    /// 读好了的接在这一句的 `context` 后面；和带过的一样的不带。技能的列表没有带过、也一个都没有的，不用说。带了的，人敲的话（照 `tail` 认）前面写明
+    /// 从这里起是他说的，见 [`prompt::WORDS_OF_USER`]。
     #[boot("turn")]
     #[inline(never)]
-    pub(super) fn recall(&mut self, context: &mut String) {
+    pub(super) fn recall(&mut self, tail: &str, context: &mut String) {
+        let before = context.len();
         let [mut text, list] = core::mem::take(&mut self.shelf);
         if !text.is_empty() {
             let was = core::mem::replace(&mut self.told[0], memory::print(&text));
@@ -80,11 +82,16 @@ impl Session {
             self.stale = false;
         }
         let (was, print) = (self.told[1], memory::print(&list));
+        let [mut open, mut body, mut close] = [""; 3];
         if !list.is_empty() && was != print && (was > 0 || list != skills::NONE) {
-            let [open, close] = if was > 0 { [skills::CHANGED, skills::CLOSE] } else { [""; 2] };
-            fmt::put(context, &[open, &list, close]);
-            self.told[1] = print;
+            if was > 0 {
+                [open, close] = [skills::CHANGED, skills::CLOSE];
+            }
+            (body, self.told[1]) = (&list, print);
         }
+        let typed = tail.is_empty() || tail.starts_with(PASTED) || tail.starts_with(IMAGES);
+        let mark = if typed && !self.sub && context.len() + body.len() > before { prompt::WORDS_OF_USER } else { "" };
+        fmt::put(context, &[open, body, close, mark]);
     }
 }
 

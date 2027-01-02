@@ -50,11 +50,11 @@ fn the_list_comes_with_the_first_words_and_again_only_when_it_changes() {
     let s = r.new_session();
     r.talk(s, "头一句，结尾是中文");
     let pdf = r.line("pdf", "读 PDF😀");
-    assert!(last(&fake).ends_with(&format!("\n{OPEN}{pdf}头一句，结尾是中文")), "{}", last(&fake));
+    assert!(last(&fake).ends_with(&format!("\n{OPEN}{pdf}{}头一句，结尾是中文", prompt::WORDS_OF_USER)), "{}", last(&fake));
     r.talk(s, "没有变");
     assert_eq!((last(&fake).as_str(), lists(&fake)), ("没有变", 1));
     // 加一个、改一个、删一个、全删、又有了：各交一份完整的，前面发过的一字不变。
-    let changed = |all: &str, said: &str| format!("{CHANGED}{all}{CLOSE}{said}");
+    let changed = |all: &str, said: &str| format!("{CHANGED}{all}{CLOSE}{}{said}", prompt::WORDS_OF_USER);
     r.teach("doc", "写文档");
     r.talk(s, "加了😀");
     assert_eq!(last(&fake), changed(&format!("{OPEN}{}{pdf}", r.line("doc", "写文档")), "加了😀"));
@@ -134,7 +134,7 @@ fn it_shares_one_trip_with_memory_and_stops_the_same() {
     drop(hold);
     r.talk(s, "再说😀");
     let said = last(&fake);
-    assert!(said.find("<memory folder=").unwrap() < said.find("</memory>\nSkills you can use").unwrap() && said.ends_with("SKILL.md)\n再说😀"), "{said}");
+    assert!(said.find("<memory folder=").unwrap() < said.find("</memory>\nSkills you can use").unwrap() && said.ends_with(&["SKILL.md)\n", prompt::WORDS_OF_USER, "再说😀"].concat()), "{said}");
     // 后来的每一回合还看技能，记忆不再看：慢的盘上话等着，不写进日志。
     let n = r.core.log(s).len();
     let hold = HOLD.lock().unwrap();
@@ -168,7 +168,7 @@ fn what_was_read_for_words_taken_back_is_not_kept() {
     r.teach("doc", "写文档");
     assert!(r.core.set_preset(s, "a", false, &mut r.lp) && r.core.soon(s).is_empty());
     r.talk(s, "再说😀");
-    assert!(last(&fake).ends_with(&format!("\n{OPEN}{}再说😀", r.line("doc", "写文档"))) && !last(&fake).contains("<memory folder="), "{}", last(&fake));
+    assert!(last(&fake).ends_with(&format!("\n{OPEN}{}{}再说😀", r.line("doc", "写文档"), prompt::WORDS_OF_USER)) && !last(&fake).contains("<memory folder="), "{}", last(&fake));
 }
 
 /// 自带的那一份只在会话还没有带过列表的时候核对：后来的每一句都不再读它、不再写它。

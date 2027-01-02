@@ -3435,7 +3435,7 @@ impl Core {
                 s.teach(&mut context);
             }
             if s.shelf[0].len() + s.shelf[1].len() > 0 {
-                s.recall(&mut context);
+                s.recall(tail, &mut context);
             }
             // 日志头一行也记着用的是哪一张：`meta.json` 没了，[`scan`] 照它补。
             let mark = s.rest.get(..s.cut).filter(|_| s.log.len() == 0).unwrap_or_default();
