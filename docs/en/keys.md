@@ -102,7 +102,7 @@ If the clipboard holds several kinds of content, files are pasted first, then im
 
 Images are first saved to the data directory. If the disk is full or the directory cannot be written, the interface shows `Cannot save the image; check disk space and directory permissions`. Pasting text is not affected.
 
-PNG, JPEG, WebP and GIF are supported. By default an image may be at most 5 MB in size and 2000 pixels in width and height. Beyond that, the interface asks you to crop or compress it. The limits are the same as for images viewed by the AI; see [Viewing files](configuration.md#viewing-files).
+PNG, JPEG, WebP and GIF are supported. By default an image may be at most 5 MB in size and 2000 pixels in width and height. If a screenshot is larger, the interface asks you to crop or compress it; for image files, see [Paste files](#paste-files). The limits are the same as for images viewed by the AI; see [Viewing files](configuration.md#viewing-files).
 
 If the current model cannot view images, the image is still saved in the session, but the model is sent a note with the name and the location of the image. If you switch to a model that can view images later, it sees the earlier ones. You can also choose another model that describes the images in text; see [When the model cannot view images](sessions.md#when-the-model-cannot-view-images). If there is no information about a model, the program first tries to send the image; see [Model data](configuration.md#model-data).
 
@@ -114,7 +114,7 @@ Drag files or folders into the terminal window, or copy them in a file manager a
 
 - PNG, JPEG, WebP and GIF images are shown as `[image 1]`, the same as pasted screenshots.
 - Other files are shown by name, such as `[main.rs]`, and folders as `[src/]`. The middle of a name longer than 24 columns is left out. The AI receives the full path, in quotes if it contains spaces, separated from the surrounding text by a space. The AI reads the content of the file itself.
-- Images beyond the limits are treated as other files, and the interface asks you to crop or compress them.
+- Images beyond the limits are treated as other files: they are shown as a name such as `[photo.png]`, and the AI receives the path.
 
 `[main.rs]` counts as one character when you move the cursor or delete. After sending, it is shown in the same way in the conversation: click it to open the file with the default program of the system, or click elsewhere in the message to expand it and see the full path.
 

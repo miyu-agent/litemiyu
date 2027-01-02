@@ -149,12 +149,17 @@ impl Into<'_> {
         let said = quoted(&whole);
         // 管道一类的，打开了就要一直等。
         if let Some(mut file) = Some(path).filter(|p| p.is_file()).and_then(|p| File::open(p).ok()) {
-            let one = self.keeper.keep(&mut file, path, false, self.on).into();
-            let kept = matches!(one, Clip::Image(_));
-            if !matches!(one, Clip::Nothing) {
-                got.push(one);
-                if kept || self.how & NAME == 0 {
-                    return;
+            let named = self.how & NAME != 0;
+            match self.keeper.keep(&mut file, path, false, self.on).into() {
+                Clip::Nothing => {}
+                // 太大的图照样收成文件，AI 拿得到路径，没有少了什么要说。
+                Clip::Big(..) if named => {}
+                one => {
+                    let kept = matches!(one, Clip::Image(_));
+                    got.push(one);
+                    if kept || !named {
+                        return;
+                    }
                 }
             }
         }

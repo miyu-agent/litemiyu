@@ -344,7 +344,7 @@ fn a_dropped_text_is_files_only_if_all_of_it_is() {
     }
     assert_eq!(drop(&format!("{}\n{}\n/dev/null\n{}", at("管道"), dir.display(), at("没权限.md")), 0), [file("管道"), format!("文件夹 {}", dir.display()), "文件 /dev/null".into(), file("没权限.md")]);
     assert_eq!(drop(&at(" 头尾 "), 0), [file(" 头尾 ")]);
-    assert_eq!(drop(&at("大.png"), NAME), ["太大 5 2000".into(), file("大.png")]);
+    assert_eq!(drop(&at("大.png"), NAME), [file("大.png")]);
     assert_eq!(drop(&at("大.png"), 0), ["太大 5 2000"]);
     assert_eq!(drop(&format!("{}\n{b}", at("大.png")), PATHS), [format!("字 {}", at("大.png")), format!("字 '{b}'")]);
     for s in [format!("{a}\n{}", at("没有的")), format!("{a} 和"), format!("'{a}"), at("断链"), at("坏\n的.md"), "a.md".to_string(), "/help".into(), "file://别处/a.md".into(), " \n".into(), "''".into()] {

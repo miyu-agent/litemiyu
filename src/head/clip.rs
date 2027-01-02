@@ -18,7 +18,7 @@ use crate::core::{Core, Keeper, SessionId, script};
 
 pub use files::{quoted, word};
 
-/// [`start`] 的 `how`：图留不下来的（超出限制、存不进去），也交回它是哪个文件。
+/// [`start`] 的 `how`：图留不下来的也交回它是哪个文件：超出限制的只交回这个，存不进去的连同 `Lost`。
 pub const NAME: u8 = 1;
 /// 只要路径，图也是：交回的是字，照 shell 的写法（[`word`]）。
 pub const PATHS: u8 = 2;

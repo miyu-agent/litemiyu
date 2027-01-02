@@ -363,7 +363,7 @@ fn what_was_copied_goes_into_the_box_under_a_window() {
     assert!(app.clip.is_none() && app.input.is_empty());
 }
 
-/// 从文件管理器复制的几个：图一张一块，别的文件也是一块；里面有一张太大的，收成文件，说为什么，等着发送的不发。
+/// 从文件管理器复制的几个：图一张一块，别的文件也是一块；里面有一张太大的，收成文件，不提示，等着发送的照发。
 #[test]
 fn copied_files_come_in_together() {
     let (mut app, _fake, data) = ready("app-clip-files", &[], false);
@@ -380,10 +380,22 @@ fn copied_files_come_in_together() {
     } else {
         press(&mut app, Key::Enter, 0);
         land(&mut app, &data);
-        assert!(!app.busy());
+        // 发出去了；这里的模型看不了图，另外说一声。
+        assert!(app.input.is_empty() && !toast(&app).starts_with("图片超出限制"), "{}", toast(&app));
+        press(&mut app, Key::Up, 0);
         assert_eq!(app.input.seen(), "[图片 1] [b.png] [c.md] [图片 2]|");
-        assert!(toast(&app).starts_with("图片超出限制"), "{}", toast(&app));
+        // 图自己在剪贴板里、没有文件的，没有东西可以收：照样说为什么。
+        clear(&mut app);
+        clipboard(&data, &[("image/png", &png(9000, 2, 900))]);
+        press(&mut app, Key::Char('v'), CTRL);
+        land(&mut app, &data);
+        assert!(app.input.is_empty() && toast(&app).starts_with("图片超出限制"), "{}", toast(&app));
     }
+    // 粘贴的是它的路径，也一样。
+    clear(&mut app);
+    app.on_input(term::Input::Paste(at("b.png")));
+    land(&mut app, &data);
+    assert_eq!((app.input.seen(), toast(&app)), ("[b.png]|".into(), ""));
     // 磁盘满了，图存不下：说的是这个，不是没有内容。
     clear(&mut app);
     std::fs::write(data.join("full"), "").unwrap();
