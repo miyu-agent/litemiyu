@@ -238,6 +238,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: 装工具链
         run: tools/ci-setup.sh aarch64-apple-darwin
+      - name: 定时到点就叫醒
+        # 这里的程序都算在后台跑，系统把它们的定时凑到一起才叫醒：要睡 30 毫秒的，睡成 80，场景里的先后就乱了。人在终端里用的不是这样。
+        run: sudo sysctl kern.timer.coalescing_enabled=0
       - name: 只运行这一段
         if: inputs.mac
         run: bash -euo pipefail -c "$MAC"
