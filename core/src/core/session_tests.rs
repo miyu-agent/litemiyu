@@ -303,6 +303,35 @@ fn shell_args(command: &str, extra: &str) -> String {
     format!(r#"{{"command":{},"description":"跑一下😀"{extra}}}"#, quote(command))
 }
 
+/// 会话的目录中途没有了：发现的那一条不运行，同一条回答里后面的也不运行（后台的也是），目录只新建、不往里写；模型知道以后再调就运行。
+#[test]
+fn commands_wait_until_the_model_knows_that_the_directory_was_gone() {
+    let args = ["echo 前 >> 甲", "rm -rf ../别处", "echo 后 >> 甲; cat 甲"].map(|c| shell_args(c, ""));
+    let bg = shell_args("echo 后台 >> 甲", ",\"run_in_background\":true");
+    let fake = serve(move |_, n| {
+        Canned::whole(match n {
+            0 => call_reply(&[("z", "shell", "[1]"), ("a", "shell", &args[0]), ("b", "shell", &args[1]), ("c", "shell", &bg)]),
+            1 => call_reply(&[("d", "shell", &args[2])]),
+            _ => text_reply("好了，结尾是表情😀"),
+        })
+    });
+    let mut r = rig("s-gone", &fake, false);
+    let s = r.new_session();
+    let (work, other) = (r.dir.join("work"), r.dir.join("别处"));
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::remove_dir_all(&work).unwrap();
+    r.core.prompt(s, "跑几条😀", &mut r.lp);
+    r.pump(|seen| seen.iter().any(|l| l.starts_with("0 end")));
+    let said: Vec<String> = r.log_lines(s).iter().filter(|l| l.starts_with(r#"{"k":"tool""#)).map(|l| field(l, &["output"])).collect();
+    // 参数写坏了的照样说参数，不去新建。
+    assert!(said[0].contains("not a JSON object"), "{}", said[0]);
+    let said = &said[1..];
+    assert_eq!((said.len(), &said[1], &said[2]), (4, &said[0], &said[0]));
+    assert!(said[0].starts_with(&format!("Not run: the working directory {} no longer exists.", work.display())), "{}", said[0]);
+    assert!(said[3].starts_with("后\n"), "{}", said[3]);
+    assert!(other.is_dir() && !r.core.busy(s));
+}
+
 #[test]
 fn a_turn_with_a_tool_call_emits_updates_and_writes_the_log() {
     let args = shell_args("printf '中文输出😀\\n'; echo $TESTHOST_EFFORT >&2", "");

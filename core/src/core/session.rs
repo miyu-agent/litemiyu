@@ -151,6 +151,8 @@ struct Run {
     sh: Option<Box<shell::Shell>>,
     /// 这一批里头一次要看的，那以前是什么样子，见 [`conf::Watch`]。
     was: Option<String>,
+    /// 这一批里有一条命令发现会话的目录没有了：为什么不运行，见 [`shell::gone`]。后面的几条也不运行，它们是还不知道的时候写的。
+    gone: Option<String>,
     /// 正在存的图。
     pic: Option<Arc<Mutex<tools::Image>>>,
     /// 跑着的 `sh` 是人自己运行的：哪条命令，什么时候开始的。这时 `calls` 是空的。
@@ -4075,7 +4077,7 @@ impl Core {
             return self.go_on(i, tell, lp, sink);
         }
         s.full = 0;
-        s.st = St::Tool(Box::new(Run { calls: reply.calls, cur: 0, line, said: Box::default(), sh: None, was: None, pic: None, bang: None }));
+        s.st = St::Tool(Box::new(Run { calls: reply.calls, cur: 0, line, said: Box::default(), sh: None, was: None, gone: None, pic: None, bang: None }));
         self.run_calls(i, lp, sink);
     }
 
@@ -4279,6 +4281,8 @@ impl Core {
                 tools::unknown(&c.name)
             } else if c.bad {
                 tools::not_an_object(&c.name)
+            } else if c.name == "shell" && let Some(why) = { if run.gone.is_none() { run.gone = shell::gone(&s.cwd) } &run.gone } {
+                tools::failed(why.clone())
             } else if c.name == "schedule_wakeup" {
                 s.awaits = true;
                 schedule(&args, s.single.is_none().then_some((&mut s.wake, &mut s.woken)), (&s.log, &s.notes), self.second_ms, (lp, K_WAKE | i as u32), &mut tail)

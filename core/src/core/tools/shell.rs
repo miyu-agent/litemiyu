@@ -507,6 +507,18 @@ pub(super) fn cstr(lead: &str, rest: &[u8]) -> CString {
     CString::new([lead.as_bytes(), rest].concat()).unwrap_or_default()
 }
 
+/// 会话的目录 `cwd` 在不在。不在的在原处新建一个空的，交回告诉模型的话，这一条命令不运行：它是以为东西还在的时候写的，目录原来是别的仓库里面的工作树
+/// 时，`git` 会改到外面那个仓库。建不成的每次都再试，放回来了就接着用。
+pub fn gone(cwd: &Path) -> Option<String> {
+    (!cwd.is_dir()).then(#[cold] #[inline(never)] || {
+        let at = cwd.to_string_lossy();
+        match std::fs::create_dir_all(cwd) {
+            Ok(()) => say(&["Not run: the working directory ", &at, " no longer exists. It was deleted or moved, or its disk is not mounted. It has been created again, empty, and commands can run there now. Git commands there may act on a repository in a parent directory."]),
+            Err(e) => say(&["Not run: the working directory ", &at, " cannot be used or created again: ", &fsx::strerror(e.raw_os_error().unwrap_or(0)), ". It may have been deleted or moved, or its disk is not mounted. Commands can run once it is back."]),
+        }
+    })
+}
+
 pub fn start(args: String, ctx: &Ctx) -> Outcome {
     let Some(root) = object(&args) else {
         return not_an_object("shell");
@@ -544,9 +556,6 @@ pub fn start(args: String, ctx: &Ctx) -> Outcome {
             return failed(say(&["Running in the background is not available here."]));
         }
         timeout = 0;
-    }
-    if !ctx.cwd.is_dir() {
-        return failed(say(&["The working directory ", &ctx.cwd.to_string_lossy(), " no longer exists."]));
     }
     // 命令全程只留参数里的这一份：就在原地解掉转义，把它前面改写成变量名、后面补上 NUL，原地成了一条环境变量，
     // 指针直接交给系统。前面一定放得下（`{"command":"` 比变量名长），解出来的不会更长。

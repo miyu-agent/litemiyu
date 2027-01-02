@@ -223,11 +223,28 @@ fn argument_errors_use_the_original_sentences() {
         assert_eq!(text("shell", &args, &d), (false, "Running in the background is not available here.\n".into()), "{args}");
     }
     assert_eq!(text("view", "{}", &d), (false, "Bad arguments: `path` is required.\n".into()));
-    let gone = d.join("没有的目录");
-    assert_eq!(
-        text("shell", "{\"command\":\"ls\",\"description\":\"x\"}", &gone),
-        (false, format!("The working directory {} no longer exists.\n", gone.display()))
-    );
+}
+
+/// 会话的目录没有了的新建一个空的，上面几层也没有了的一起；建不成的说为什么，放回来了就不再说。
+#[test]
+fn a_working_directory_that_is_gone_is_created_again() {
+    let d = test_dir("tools-gone");
+    assert_eq!(shell::gone(&d), None);
+    for at in [d.join("项目😀"), d.join("上面/也 没有/了")] {
+        assert_eq!(shell::gone(&at), Some(format!("Not run: the working directory {} no longer exists. It was deleted or moved, or its disk is not mounted. It has been created again, empty, and commands can run there now. Git commands there may act on a repository in a parent directory.\n", at.display())));
+        assert_eq!((std::fs::read_dir(&at).unwrap().count(), shell::gone(&at)), (0, None));
+    }
+    let (file, link) = (d.join("文件"), d.join("链接"));
+    std::fs::write(&file, "内容😀").unwrap();
+    assert!(std::process::Command::new("ln").arg("-s").arg(d.join("盘/没有挂上")).arg(&link).status().unwrap().success());
+    for (at, why) in [(file.clone(), "File exists"), (file.join("里面"), "Not a directory"), (link.clone(), "File exists")] {
+        for _ in 0..2 {
+            assert_eq!(shell::gone(&at), Some(format!("Not run: the working directory {} cannot be used or created again: {why}. It may have been deleted or moved, or its disk is not mounted. Commands can run once it is back.\n", at.display())));
+        }
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "内容😀");
+    std::fs::create_dir_all(d.join("盘/没有挂上")).unwrap();
+    assert_eq!(shell::gone(&link), None);
 }
 
 #[test]

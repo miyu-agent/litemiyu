@@ -23,6 +23,18 @@ If a command uses a variable that is not set, it stops immediately and the rest 
 
 If the output of a command is longer than 10000 characters (change with `tool.output_chars`), the AI receives only the beginning and the end, with the number of omitted characters in between and the file that holds the full output at the end, which the AI can view when needed. For the location of the file and how long it is kept, see [Sessions](sessions.md#output-of-background-commands). Sessions not saved to disk ([rescue mode](rescue.md#memory-use) and `mi ask --ephemeral`) do not have this file, and the AI receives only the beginning and the end.
 
+## When the working directory is deleted
+
+If the working directory of a session is deleted or moved away while you are using it, the next time the AI runs a command, mi creates an empty directory in the same place. That command and any later ones in the same reply are not run, and the AI is told that the original content is gone. When the AI runs a command again, it runs normally in the new directory. The same applies to commands you run with `!`: enter it once more and it runs.
+
+The first command is not run because the AI wrote it before it knew that the directory was gone. For example, suppose the working directory is a Git worktree inside another repository. After it is deleted, running `git add -A` in the new empty directory would change the outer repository.
+
+- If parent directories were deleted too, they are created as well. The original content is not restored.
+- If the directory cannot be created, for example because of missing permission, commands still cannot run, and the AI is told the reason. Once you put the directory back, commands can run. You do not need to open the session again.
+- If the directory is on a disk or network drive that is not mounted at the moment, and you can write to the mount point, the new directory is on the local disk. Before you mount the drive again, move away the files written in the meantime and delete this directory. Otherwise some programs refuse to mount, or the files cannot be seen after mounting.
+- When several sessions (including subagents) use the same working directory, only the first one to find it missing is told that the original content is gone. Commands of the others run directly in the new directory.
+- If you only moved the directory away for a while, delete the new empty directory before you move it back. Otherwise `mv` puts it inside the empty one.
+
 ## Block the most dangerous commands
 
 Before running a command of the AI in `shell`, mi checks its content. The following five kinds of commands are hard to recover from, so mi does not run them. The step is shown as failed, and the AI is told the reason and the right way and then does it differently. mi does not open a window to ask you.

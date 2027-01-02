@@ -70,7 +70,7 @@ impl Core {
         let route = s.route(&self.conf).clone();
         let prog = self.prog.get_or_insert_with(#[cold] || shell::Prog::find(&self.conf.shell, self.conf.env));
         let ctx = tools::Ctx { cwd: &s.cwd, vision: false, model: &route.model, effort: prompt::effort_name(&route.effort), dir: &s.dir, prog, hide: &self.conf.hidden_env, background: false, env: self.conf.env, own: None, #[cfg(any(target_os = "android", test, feature = "testing", phone))] machine: &s.facts[0] };
-        match tools::start("shell", tools::fill("{\"command\":\"@\",\"description\":\"\"}", &[S(&said)]), &ctx) {
+        match shell::gone(&s.cwd).map_or_else(|| tools::start("shell", tools::fill("{\"command\":\"@\",\"description\":\"\"}", &[S(&said)]), &ctx), tools::failed) {
             Outcome::Running(sh) => {
                 if let Some(fd) = sh.fd() {
                     lp.set(fd, K_PIPE | i as u32, ev::READ);
@@ -78,7 +78,7 @@ impl Core {
                 if self.conf.guard.is_some() {
                     lp.timer(opt::GUARD_AFTER_MS.get() as u64, K_TIME | i as u32);
                 }
-                s.st = St::Tool(Box::new(Run { calls: Vec::new(), cur: 0, line: 0, said: Box::default(), sh: Some(sh), was: None, pic: None, bang: Some((said, t0)) }));
+                s.st = St::Tool(Box::new(Run { calls: Vec::new(), cur: 0, line: 0, said: Box::default(), sh: Some(sh), was: None, gone: None, pic: None, bang: Some((said, t0)) }));
             }
             // 没有起来的照 shell 找不到命令时的退出码记。
             Outcome::Done(done) => self.ran(i, &said, t0, (",\"exit\":", "Exit status ", 127), "exited", &done.output, lp, sink),

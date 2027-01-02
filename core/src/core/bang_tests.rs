@@ -262,9 +262,15 @@ fn a_command_that_cannot_start_is_recorded_and_one_said_too_early_waits() {
     r.core.say(t, bang("echo 跑不了"), &mut r.lp);
     r.pump(ended);
     let line = &r.log_lines(t)[0];
-    let why = format!("The working directory {} no longer exists.\n", r.dir.join("work").display());
+    let why = field(line, &["output"]);
+    assert!(why.starts_with("Not run: the working directory ") && why.contains("created again, empty"), "{why}");
     assert_eq!((field(line, &["exit"]), field(line, &["output"])), ("127".into(), why.clone()));
     assert!(field(line, &["text"]).ends_with(&format!("$ echo 跑不了\n{why}Exit status 127.\n</user-shell>\n")));
+    // 目录新建好了，再说一次就运行。
+    r.seen.clear();
+    r.core.say(t, bang("echo 又能跑了😀"), &mut r.lp);
+    r.pump(ended);
+    assert!(r.log_lines(t).iter().any(|l| field(l, &["output"]) == "又能跑了😀\n"));
 }
 
 /// 几句话接成一句：中间隔一个空行，贴的位置跟着挪；只有一条命令的还是命令。
