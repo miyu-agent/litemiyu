@@ -6,7 +6,7 @@ cargo-features = ["different-binary-name"]
 members = ["core"]
 
 [workspace.package]
-version = "2027.1.0"
+version = "2027.1.1"
 edition = "2024"
 
 [package]
