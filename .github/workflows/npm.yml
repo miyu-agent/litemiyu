@@ -60,21 +60,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir assets
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets -p SHA256SUMS -p '*-linux-x86_64.tar.gz' -p '*-linux-aarch64.tar.gz' -p '*-macos-aarch64.tar.gz'
-          cd assets
+          mkdir files
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files -p SHA256SUMS -p '*-linux-x86_64.tar.gz' -p '*-linux-aarch64.tar.gz' -p '*-macos-aarch64.tar.gz'
+          cd files
           sha256sum -c --strict --ignore-missing SHA256SUMS
           cd ..
-          tools/release.sh made "$TAG" assets/*.tar.gz
+          tools/release.sh made "$TAG" files/*.tar.gz
       - name: 出四个包，打成 .tgz
         run: |
           set -euo pipefail
-          tools/pkg.py fill "${TAG#v}" assets/SHA256SUMS out assets
+          tools/pkg.py fill "${TAG#v}" files/SHA256SUMS out files
           mkdir tgz
           for dir in out/npm/*/; do npm pack "./$dir" --pack-destination tgz; done
           [ "$(ls tgz/*.tgz | wc -l)" = 4 ]
       - name: 装一遍，运行
-        run: tools/npm-try.sh tgz assets "${TAG#v}"
+        run: tools/npm-try.sh tgz files "${TAG#v}"
       - name: 每个包走一遍 npm publish --dry-run
         run: |
           set -euo pipefail
