@@ -9,7 +9,9 @@ impl Rig {
         let id = self.core.id(s).to_owned();
         self.core.release(&id, &mut self.lp).unwrap();
         disk::wait();
-        assert!(door::state(&self.core.session_dir(&id)) == State::Closed);
+        let dir = self.core.session_dir(&id);
+        sys::hushed(&dir);
+        assert!(door::state(&dir) == State::Closed);
         id
     }
 
@@ -170,7 +172,7 @@ fn one_that_opens_elsewhere_at_that_moment_gets_it_there() {
     let dir = r.core.session_dir(&id);
     let log = std::fs::File::open(dir.join("log.jsonl")).unwrap();
     fsx::lock(&log).unwrap();
-    drop(sys::own(sys::listen(&dir)));
+    sys::hush(sys::listen(&dir), &dir);
     assert!(door::leaving(&dir));
     let gone = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));

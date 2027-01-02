@@ -10,6 +10,7 @@
 # 一步没有过，和它无关的后面几步照样跑，一次看得到全部的问题，任务最后照样算没有过。
 # 有的测试只在 macOS 上偶尔没有过，手边没有 Mac：手动启动时在 `mac` 里写一段命令，就只在那里运行它，别的检查都不跑，例如
 #   gh workflow run ci.yml --ref <分支> -f mac='cargo test --locked -p yujian --lib -- <测试名>'
+# 定时在那里照样是关掉合并的（见 macos 那一项）；要看合并时的样子，命令里先写 `sudo sysctl kern.timer.coalescing_enabled=1`。
 # 不用密钥，只读仓库。只用 GitHub 官方的动作。
 name: ci
 
@@ -26,7 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # 只在 macOS 上运行一段命令的，和整套的各算各的，不互相取消。
+  group: ci-${{ github.ref }}${{ inputs.mac && '-mac' }}
   cancel-in-progress: true
 
 env:
@@ -247,7 +249,7 @@ jobs:
         env:
           MAC: ${{ inputs.mac }}
       - name: 单元测试
-        if: ${{ !inputs.mac }}
+        if: ${{ !cancelled() && !inputs.mac }}
         run: cargo test --workspace --locked --no-fail-fast
       - name: 编译、打包
         id: pack

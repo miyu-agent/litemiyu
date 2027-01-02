@@ -1252,11 +1252,17 @@ pub fn dial(dir: &Path, wait: bool) -> std::io::Result<Pipe> {
     }
 }
 
-/// 关掉 [`listen`] 在 `dir` 里开的，等到真的没有人听为止。道理同 [`fsx::let_go`]：别的测试正起子进程的那一瞬间，子进程手里也有它，
-/// 换上要跑的程序才关，这以前还连得上。
+/// 关掉 [`listen`] 在 `dir` 里开的，等到真的没有人听为止，见 [`hushed`]。
 #[cfg(test)]
 pub fn hush(ear: Fd, dir: &Path) {
     close(ear);
+    hushed(dir);
+}
+
+/// `dir` 里的那一个关掉了，等到真的没有人听为止。道理同 [`fsx::let_go`]：别的测试正起子进程的那一瞬间，子进程手里也有它，换上要跑的程序才关，
+/// 这以前还连得上。
+#[cfg(test)]
+pub fn hushed(dir: &Path) {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while dial(dir, false).map_or_else(|e| e.kind() == std::io::ErrorKind::WouldBlock, |_| true) {
         assert!(std::time::Instant::now() < end, "等了一分钟，还有人在听：{dir:?}");

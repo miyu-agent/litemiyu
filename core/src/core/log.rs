@@ -2689,10 +2689,11 @@ pub mod tests {
             disk::wait();
             // 套接字的文件还在：连不连得上，看的是还有没有人拿着它。
             assert!(dir.join("sock").exists(), "{when}");
-            assert_eq!(sys::dial(&dir, false).is_ok(), ear > 0, "{when}");
             if ear > 0 {
+                assert!(sys::dial(&dir, false).is_ok(), "{when}");
                 sys::close(ear);
             }
+            sys::hushed(&dir);
         }
     }
 

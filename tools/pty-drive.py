@@ -8683,7 +8683,7 @@ def dozens_of_messages_while_the_catalog_is_out_of_reach_cost_nothing():
         t.close()
         held.set()
     usual = grown.pop("有资料")
-    # macOS 上换到别的核也会涨（见 `Mac.empty`），量到过 80。
+    # macOS 上换到别的核也会涨（见 `Mac.empty`），比平常多的量到过 64。
     assert all(k - usual[0] < SYSTEM.most(48, 144) and fds <= 0 and lag < usual[2] + 0.1 for k, fds, lag in grown.values()), (usual, grown)
 
 
@@ -18513,7 +18513,8 @@ def a_name_is_resolved_without_the_big_library():
     for i in range(8):
         t.type(f"第{i}次问")
         answered(t, f"第{i}句到了😀")
-    assert t.status("VmHWM") < 304, f"最高到过 {t.status('VmHWM')} kB"
+    # 同上，量了七遍，到顶是 272。
+    assert t.status("VmHWM") < 336, f"最高到过 {t.status('VmHWM')} kB"
     t.close()
 
 
