@@ -121,7 +121,7 @@ In a turn started by a scheduled wakeup, `Esc` twice only interrupts and does no
 
 Scheduled wakeups work only while the program is running. After you exit, a wakeup that was not due no longer exists. When you open the session again, it is not restored, and a missed one is not made up for. `Schedule stopped · mi exited` is shown above the input box until you press a key. When you send the next message in this session, mi tells the AI that the wakeup no longer exists, and the same row stays in the conversation.
 
-With `mi ask`, the program exits when the turn ends and no scheduled wakeup could ever become due, so the AI cannot use `schedule_wakeup`. A call returns `Wakeups are not available in this session.`; see [Command line](cli.md).
+With `mi ask`, the program exits when the turn ends and no scheduled wakeup could ever become due, so the AI cannot use `schedule_wakeup`. A sentence before your message tells the AI that scheduled wakeups and background commands are not available; see [Command line](cli.md).
 
 ## Loops
 

@@ -474,6 +474,16 @@ impl Session {
         all
     }
 
+    /// 说完这一轮就退出的：接一句 [`prompt::ONE_TURN`]。关了教学的、两件工具都关了的不说。
+    #[cold]
+    #[inline(never)]
+    fn brief(&self, context: &mut String) {
+        let on = |bits| self.off & bits != bits;
+        if on(preset::GUIDE) && (on(preset::SHELL) || on(1 << preset::TOOL)) {
+            context.push_str(prompt::ONE_TURN);
+        }
+    }
+
     /// 该讲的几样里还没有讲过的，接在这一句的事实后面。平常的会话头一句走一次，什么都没有关，不去碰少用的代码。
     fn teach(&mut self, context: &mut String) {
         let plain = !cfg!(feature = "agent") && self.shut() == 0 && self.rest.is_empty() && self.single.is_none() && opt::AGENT_DEPTH.get() > 0;
@@ -3417,6 +3427,9 @@ impl Core {
             let used = if s.off != 0 { preset::mute(s.off, &mut facts, &s.facts) } else { String::new() };
             let used = if unsure { pick::UNSURE } else { &used };
             let mut context = prompt::due(facts, &mut s.facts);
+            if s.single.is_some() {
+                s.brief(&mut context);
+            }
             // 平常的会话，头一句以后只看这一格；宿主自己的那一段不在里面。
             if s.taught != prompt::ALL_TAUGHT || cfg!(feature = "agent") {
                 s.teach(&mut context);

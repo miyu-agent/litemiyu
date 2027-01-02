@@ -134,6 +134,37 @@ fn the_guide_is_told_once_and_only_in_a_new_message() {
     assert_eq!(r.taught(once, "只问一句"), FIND);
 }
 
+/// 说完一轮就退出的，每一句前面都说一声后台和定时用不了，关了教学、两件都关了的不说；工具的说明一个字节不变。换到界面里接着说就没有了，补上怎么等。
+#[test]
+fn a_single_turn_says_each_time_that_nothing_runs_after_it() {
+    let fake = serve(|_, _| Canned::whole(text_reply("好😀")));
+    let mut r = rig("p-one-turn", &fake, false);
+    let config = "[presets.mute]\nunlisted = \"on\"\nfeatures.env-tool-guide = false\n[presets.wake]\nunlisted = \"on\"\nfeatures.shell = false\n[presets.look]\nunlisted = \"off\"\nfeatures.env-tool-guide = true\nfeatures.view = true\n";
+    std::fs::write(r.dir.join("config.toml"), config).unwrap();
+    let was = r.core.conf.route.clone();
+    r.core = Core::with(Conf { data: r.dir.join("data"), route: was, ..Conf::at(&r.dir) });
+    let tools = |r: &Rig, s| super::undo::body(r.core.log(s)).split_once(r#""tools""#).unwrap().1.to_owned();
+    let said = |r: &mut Rig, s, text: &str| {
+        r.taught(s, text);
+        let row = r.log_lines(s).into_iter().rfind(|l| l.contains(text)).unwrap();
+        field(&row, &["context"]).matches(prompt::ONE_TURN).count()
+    };
+    let s = r.new_session();
+    r.core.single_turn(s, 0);
+    assert_eq!([said(&mut r, s, "头一句"), said(&mut r, s, "第二句，结尾是表情😀")], [1, 1]);
+    let before = tools(&r, s);
+    r.same_reopened(s);
+    let s = r.reopen(s);
+    assert_eq!(r.taught(s, "到界面里接着说"), WAIT);
+    assert_eq!((said(&mut r, s, "再说一句"), tools(&r, s)), (0, before));
+    for (name, want) in [("mute", 0), ("wake", 1), ("look", 0), ("bare", 0)] {
+        let s = r.new_session();
+        r.core.set_preset(s, name, false, &mut r.lp);
+        r.core.single_turn(s, 0);
+        assert_eq!(said(&mut r, s, "换了预设的一句"), want, "{name}");
+    }
+}
+
 /// 换了预设：新开的几样补讲，讲过的、关掉的不再说。压缩拿走了的，照这时的预设写在检查点后面，只有一份。
 #[test]
 fn the_guide_follows_the_preset_and_comes_back_after_a_compaction() {

@@ -15816,7 +15816,7 @@ def last_said(fake, n=-1):
     """第 n 个请求里最后一条消息说的话，不带前面的事实。"""
     m = json.loads(fake.requests[n])["messages"][-1]
     text = m["content"] if isinstance(m["content"], str) else m["content"][-1]["text"]
-    return re.sub(r"\A(?:The local machine[^\n]*\n|You run in[^\n]*\n|<(?:env|session|model) [^\n]*/>\n|Need the result of [^\n]*\n|\n?Before doing a job [^\n]*\n|(?s:<memory folder=.*?</memory>\n)|Skills you can use[^\n]*\n(?:- [^\n]*\n)*|(?s:<skills-changed>.*?</skills-changed>\n))+", "", text)
+    return re.sub(r"\A(?:The local machine[^\n]*\n|You run in[^\n]*\n|<(?:env|session|model) [^\n]*/>\n|The program exits after[^\n]*\n|Need the result of [^\n]*\n|\n?Before doing a job [^\n]*\n|(?s:<memory folder=.*?</memory>\n)|Skills you can use[^\n]*\n(?:- [^\n]*\n)*|(?s:<skills-changed>.*?</skills-changed>\n))+", "", text)
 
 
 def run_call(description, command, id="c1"):
@@ -22171,7 +22171,7 @@ class Sh(Tui):
         return [f for _, _, files in os.walk(at) for f in files if f == "log.jsonl"]
 
 
-FACTS = r"(?s)^(The local machine runs [^\n]*\n|You run in [^\n]*\n|<(env|session|model) [^\n]*/>\n|<user>.*?</user>\n|Need the result of [^\n]*\n|\n?Before doing a job [^\n]*\n|<memory folder=.*?</memory>\n|Skills you can use[^\n]*\n(- [^\n]*\n)*|<skills-changed>.*?</skills-changed>\n)*"
+FACTS = r"(?s)^(The local machine runs [^\n]*\n|You run in [^\n]*\n|<(env|session|model) [^\n]*/>\n|<user>.*?</user>\n|The program exits after[^\n]*\n|Need the result of [^\n]*\n|\n?Before doing a job [^\n]*\n|<memory folder=.*?</memory>\n|Skills you can use[^\n]*\n(- [^\n]*\n)*|<skills-changed>.*?</skills-changed>\n)*"
 
 
 def words_sent(request):

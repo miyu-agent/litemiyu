@@ -428,6 +428,10 @@ pub fn due(now: [String; FACTS], last: &mut [String; FACTS]) -> String {
     out
 }
 
+/// 说完一轮程序就退出的（`session` 的 `single`），每一句前面都说一声：工具的说明里写着这两样，同一个会话以后可能在界面里接着说，说明不能跟着变，缓存照它的
+/// 字节认。只说这一轮，换到界面里接着说的时候不用收回，所以不算教学，不记带过没有。
+pub const ONE_TURN: &str = apart!("cold", "The program exits after this turn: run_in_background and schedule_wakeup do not work here. Wait for commands in the foreground.\n");
+
 /// 把教学里的 `which` 几样接在 `out` 后面，用不了的那一样不提。平常的会话整段都要，不去碰少用的代码。
 pub fn guide(which: u8, out: &mut String) {
     let lesson = word(word::LESSON);
